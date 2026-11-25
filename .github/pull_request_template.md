@@ -13,7 +13,7 @@
 ## Checklist 自查清单
 
 - [ ] `npx tsc --noEmit`, `npm run lint`, `npm run format:check`, `npm test` and `npm run build` pass locally 本地类型检查、代码检查、格式检查、单元测试与构建通过
-- [ ] New interface text is in both `zh` and `en` in `src/i18n/translations.ts` 新增界面文字已同时加入 `zh` 与 `en`
+- [ ] New interface text is in both `ZH` (`src/i18n/locales/zh.ts`) and `EN_BASE` (`src/i18n/locales/en.ts`) 新增界面文字已同时加入 `src/i18n/locales/zh.ts` 的 `ZH` 与 `src/i18n/locales/en.ts` 的 `EN_BASE`
 - [ ] Model changes in `logic.ts` cite their source 对 `logic.ts` 模型的修改已注明来源
 - [ ] Database changes are a new file in `migrations/` 数据库修改以新迁移文件的形式提交
 - [ ] No health data leaves the device without the user choosing it 未经用户选择，健康数据不会离开设备
