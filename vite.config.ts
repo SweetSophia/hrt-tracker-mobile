@@ -17,10 +17,14 @@ export const createAppConfig =
             ...(mobile
                 ? {
                       base: '/',
-                      build: { outDir: offlineBeta ? 'dist-mobile-offline-beta' : 'dist-mobile' },
                       preview: { proxy: {} },
                   }
                 : {}),
+            build: {
+                // Preserve the Vite 6 syntax targets, including for older Android WebViews.
+                target: ['es2020', 'edge88', 'firefox78', 'chrome87', 'safari14'],
+                ...(mobile ? { outDir: offlineBeta ? 'dist-mobile-offline-beta' : 'dist-mobile' } : {}),
+            },
             define: {
                 __HRT_BUILD_TARGET__: JSON.stringify(target),
                 __HRT_MOBILE_PROBE__: JSON.stringify(mobile && mode === 'mobile-probe'),
