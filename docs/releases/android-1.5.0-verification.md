@@ -7,9 +7,18 @@ The signed APK for `org.askarys.hrttracker` advances the version code from 12 to
 | `hrt-tracker-1.5.0.apk` | `f7e6fe6014868ac796e62744ed50ac848d131d09ef44b167b8e6813d909677e5` |
 | Signing certificate     | `6200ccd2efe6120d78b386298729d98d88dd5c4db4acb5c3adb3bf1d8bd2dac5` |
 
-Android's signing tool verified the v2 and v3 signatures. The certificate matches the published 1.4.0 APK. The APK passed the 16 KiB ZIP alignment check. Every ELF load segment in the four packaged SQLCipher libraries has 16 KiB alignment. The libraries match the published 1.4.0 APK byte for byte. All 208 packaged web assets matched the offline build byte for byte, including the PDF renderer. The release manifest disables Android app backup, cleartext traffic, and app debugging. The packaged Capacitor configuration disables WebView debugging.
+Android's signing tool verified the v2 and v3 signatures. The certificate matches the published 1.4.0 APK. The APK passed the 16 KiB ZIP alignment check. All 208 packaged web assets matched the offline build byte for byte, including the PDF renderer. The release manifest disables Android app backup, cleartext traffic, and app debugging. The packaged Capacitor configuration disables WebView debugging.
 
-On an Android 17 emulator (API 37, x86-64, 16 KiB memory pages), the signed APK displayed the language picker and Overview. With the WebView renderer running, the Android socket table showed no WebView DevTools socket for the app process.
+We extracted `lib/*/libsqlcipher.so` from the signed APK and ran `readelf -lW` on each library. All four libraries match those in the published 1.4.0 APK byte for byte.
+
+| ABI           | Minimum `LOAD` alignment |
+| ------------- | ------------------------ |
+| `arm64-v8a`   | `0x4000` (16 KiB)        |
+| `armeabi-v7a` | `0x4000` (16 KiB)        |
+| `x86`         | `0x4000` (16 KiB)        |
+| `x86_64`      | `0x4000` (16 KiB)        |
+
+On an Android 17 emulator using the non-debuggable Google Play `user` image (API 37, x86-64, 16 KiB memory pages), the signed APK displayed the language picker and Overview. With the WebView renderer running, the Android socket table showed no WebView DevTools socket for the app process.
 
 ## Signed offline upgrade
 
