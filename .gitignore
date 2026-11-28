@@ -11,6 +11,7 @@ node_modules
 dist
 dist-mobile/
 dist-mobile-offline-beta/
+.report-fonts-*/
 dist-ssr
 *.tsbuildinfo
 src-tauri/target
