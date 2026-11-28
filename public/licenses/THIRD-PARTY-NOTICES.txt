@@ -8,8 +8,9 @@ Noto Sans KR
 Licensed under the SIL Open Font License, Version 1.1.
 
 The licence and copyright notice for Noto Sans are in
-noto-sans-OFL-1.1.txt. The five CJK families share the licence, copyright
-notice and Reserved Font Name declaration in noto-sans-cjk-OFL-1.1.txt.
+noto-sans-OFL-1.1.txt. The licence texts, copyright notices and any
+Reserved Font Name declarations for the five CJK families are collected
+in noto-sans-cjk-OFL-1.1.txt.
 
 The font files in this distribution are modified subsets. Each upstream
 variable font was pinned to one weight and cut down to the characters that

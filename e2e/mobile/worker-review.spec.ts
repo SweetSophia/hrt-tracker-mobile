@@ -232,6 +232,66 @@ test('PDF estimates retain recent results across readout refreshes and fence mod
     await expect(page.getByRole('heading', { name: 'Report preview' })).toBeFocused();
 });
 
+test('a report keeps recent estimates on an idle phone and can outlive the first simulation grid', async ({
+    page,
+    context,
+}) => {
+    const hourMs = 3_600_000;
+    const dayMs = 24 * hourMs;
+    const openedAt = Date.parse('2026-05-20T12:00:00Z');
+    await page.setViewportSize({ width: 390, height: 740 });
+    await seedStorage(context, {
+        ...seed(),
+        'hrt-events': JSON.stringify([
+            {
+                id: 'synthetic-older-dose',
+                route: 'injection',
+                ester: 'EV',
+                timeH: (openedAt - 20 * dayMs) / hourMs,
+                doseMG: 4,
+                extras: {},
+            },
+        ]),
+        'hrt-lab-results': '[]',
+    });
+    await observeWorkers(page);
+    await page.clock.install({ time: openedAt });
+    await page.goto('/');
+    await expect.poll(() => resultCount(page)).toBeGreaterThan(0);
+    const outputClock = () =>
+        page.evaluate(() => {
+            const output = window.screenWorkerTest.results.at(-1);
+            return { readoutMs: output?.screen?.nowMs ?? 0, gridEndH: output?.simulation?.timeH.at(-1) ?? 0 };
+        });
+    const first = await outputClock();
+    const save = page.getByRole('button', { name: 'Save PDF', exact: true });
+    const graph = page.getByText('Graphs · Estimated hormone level (Estradiol)', { exact: true });
+    await openMobileReport(page);
+    await page.getByRole('checkbox', { name: 'Estimated hormone level', exact: true }).check();
+    await expect(graph).toBeVisible();
+
+    // A normal refresh updates the accepted readout well after the first result expires.
+    await page.clock.fastForward(4 * 60_000);
+    await expect.poll(async () => (await outputClock()).readoutMs).toBeGreaterThan(first.readoutMs + 3 * 60_000);
+    expect((await outputClock()).gridEndH).toBe(first.gridEndH);
+    await expect(save).toBeEnabled();
+    await page.evaluate(() => {
+        window.screenWorkerTest.hold = true;
+    });
+    await page.clock.fastForward(60_000);
+    await expect.poll(() => page.evaluate(() => window.screenWorkerTest.pending.length)).toBeGreaterThan(0);
+    await expect(graph).toBeVisible();
+    await expect(save).toBeEnabled();
+    await page.evaluate(() => window.screenWorkerTest.release());
+
+    await page.clock.fastForward(3 * dayMs);
+    await expect.poll(async () => (await outputClock()).readoutMs).toBeGreaterThan(openedAt + 2 * dayMs);
+    const later = await outputClock();
+    expect(later.gridEndH).toBeGreaterThan(later.readoutMs / hourMs);
+    await expect(graph).toBeVisible();
+    await expect(save).toBeEnabled();
+});
+
 test('Forecast keeps drafts but stops announcing calculation after worker failure', async ({ page, context }) => {
     test.setTimeout(30_000);
     await seedStorage(context, seed());

@@ -30,9 +30,21 @@ const EXTRA_KEYS = [
     'lab.assay',
     'mode.transfem',
     'mode.transmasc',
+    'settings.hrt_mode',
     'regimen.per_day',
     'route.patchRemove',
 ] as const;
+
+/**
+ * Report copy the options screen shows and the document never prints.
+ *
+ * The subset font only has to carry what reaches the page. The size error is
+ * raised while the file is written, so no page ever carries it: it is shown
+ * in a dialog on the screen, where the app's own fonts are used. A key that
+ * the document starts to print has to come out of this list, and the subset
+ * has to be rebuilt for it.
+ */
+const SCREEN_ONLY_KEYS = ['report.file_too_large'];
 
 /** The catalog the report names things from. */
 const CATALOG_PREFIXES = ['ester.', 'route.', 'regimen.', 'gel.site.', 'lab.assay.'];
@@ -83,6 +95,7 @@ export const reportFontCharacters = (lang: Lang): string => {
         if (pack[key]) parts.push(pack[key]);
     }
     for (const [key, value] of Object.entries(reportCopy)) {
+        if (SCREEN_ONLY_KEYS.includes(key)) continue;
         parts.push(value);
         if (!pack[key]) parts.push(key);
     }

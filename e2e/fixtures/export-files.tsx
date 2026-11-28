@@ -4,14 +4,14 @@ import '../../src/index.css';
 import App from '../../src/App';
 import { ApplicationRuntime, createWebRuntime } from '../../src/application/runtime';
 import { RuntimeProvider } from '../../src/contexts/RecordsContext';
-import type { FileSavePort, FileSaveResult } from '../../src/platform/contracts/files';
+import { DocumentTooLargeError, type FileSavePort, type FileSaveResult } from '../../src/platform/contracts/files';
 
 // This entry point is served only by the test's Vite dev server. Production
 // entries never import it or consult its controls.
 export interface ExportFilesFixture {
     requests: { name: string; mimeType: string; bytes: number[] }[];
     pending: () => number;
-    settle: (result: FileSaveResult | 'reject') => void;
+    settle: (result: FileSaveResult | 'reject' | 'too-large') => void;
     setTheme: (theme: string) => Promise<boolean>;
 }
 
@@ -49,6 +49,7 @@ window.__exportFilesFixture = {
         const operation = pending.shift();
         if (!operation) throw new Error('No pending fixture save');
         if (result === 'reject') operation.reject(new Error('SYNTHETIC-EXPORT-ERROR-PRIVATE-SENTINEL'));
+        else if (result === 'too-large') operation.reject(new DocumentTooLargeError());
         else operation.resolve(result);
     },
     setTheme: theme => runtime.setPreference('app-theme', theme),

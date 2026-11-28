@@ -16,8 +16,9 @@ Run it after a translation changes:
 
     python3 src/reports/fonts/build-fonts.py
 
-It needs `fonttools` and Node 22 on PATH. It downloads the upstream fonts
-once into `node_modules/.cache/report-fonts` and reuses them afterwards.
+Install the pinned fontTools version from requirements.txt and use Node 22.
+The upstream fonts and licences are cached by commit beneath
+`node_modules/.cache/report-fonts`.
 
 Nothing is published until every font, the licence, the notices and the
 manifest are ready, so a failure while preparing them leaves the shipped
@@ -104,24 +105,42 @@ def download(url: str, target: Path) -> None:
         return
     target.parent.mkdir(parents=True, exist_ok=True)
     print(f"  fetching {url}")
-    with urllib.request.urlopen(url) as response:
-        target.write_bytes(response.read())
+    with tempfile.TemporaryDirectory(prefix=".download-", dir=target.parent) as tmp:
+        staged = Path(tmp) / target.name
+        with urllib.request.urlopen(url, timeout=30) as response:
+            contents = response.read()
+        if not contents:
+            raise ValueError(f"Empty upstream font input: {url}")
+        staged.write_bytes(contents)
+        staged.replace(target)
 
 
-def source_font(name: str, cache: Path) -> Path:
-    target = cache / name
+def cached_source(name: str, cache: Path) -> Path:
+    target = cache / UPSTREAM_COMMIT / name
     download(f"{UPSTREAM_BASE}/{name}", target)
     return target
 
 
 def source_licence(font: str, cache: Path) -> bytes:
     name = font.rsplit("/", 1)[0] + "/OFL.txt"
-    target = cache / name
-    download(f"{UPSTREAM_BASE}/{name}", target)
+    target = cached_source(name, cache)
     text = target.read_text(encoding="utf-8")
     if not text.startswith("Copyright ") or "SIL OPEN FONT LICENSE Version 1.1" not in text:
         raise ValueError(f"Invalid font licence: {name}")
     return ("\n".join(line.rstrip() for line in text.splitlines()) + "\n").encode("utf-8")
+
+
+def combine_cjk_licences(licences: dict[str, bytes]) -> bytes:
+    """Preserve each complete licence and group families with identical texts."""
+    families_by_text: dict[bytes, list[str]] = {}
+    for group, contents in licences.items():
+        families_by_text.setdefault(contents, []).append(FONTS[group]["family"])
+    if len(families_by_text) == 1:
+        return next(iter(families_by_text))
+    return b"\n".join(
+        (", ".join(families) + "\n\n").encode("utf-8") + contents
+        for contents, families in families_by_text.items()
+    )
 
 
 def charsets() -> dict[str, str]:
@@ -132,6 +151,7 @@ def charsets() -> dict[str, str]:
         subprocess.run(
             [
                 "npx",
+                "--no-install",
                 "esbuild",
                 str(entry),
                 "--bundle",
@@ -183,23 +203,20 @@ def subset_font(source: Path, characters: str, axes: dict[str, float], out: Path
 
 def format_manifest(manifest_path: Path) -> None:
     """Format the manifest the way the repository formats JSON."""
-    command = ["npx", "prettier"]
-    config = REPO / ".prettierrc.json"
-    if config.exists():
-        # The manifest is formatted where it is staged, which can sit outside
-        # the repository, so the configuration is named rather than looked up.
-        command += ["--config", str(config)]
-    command.append(str(manifest_path))
+    # Use the final manifest's path to select the parser and configuration.
+    # The staging directory itself is ignored by Git and Prettier.
+    command = ["npx", "--no-install", "prettier", "--stdin-filepath", str(FONT_DIR / "manifest.json")]
     try:
+        manifest_text = manifest_path.read_text(encoding="utf-8")
         result = subprocess.run(
             command,
             check=True,
             cwd=REPO,
+            input=manifest_text,
             capture_output=True,
             encoding="utf-8",
         )
-        original = json.loads(manifest_path.read_bytes())
-        if json.loads(result.stdout) != original:
+        if json.loads(result.stdout) != json.loads(manifest_text):
             raise ValueError("Prettier changed the manifest's contents")
     except (subprocess.CalledProcessError, OSError, ValueError) as error:
         raise RuntimeError("Could not format the font manifest") from error
@@ -239,6 +256,9 @@ def main() -> int:
     cache = Path(args.cache)
     out_dir = Path(args.out).resolve()
     per_language = charsets()
+    licences = {group: source_licence(spec["source"], cache) for group, spec in FONTS.items()}
+    latin_licence = licences.pop("latin")
+    cjk_licences = combine_cjk_licences(licences)
 
     manifest = {
         "upstream": {
@@ -269,7 +289,7 @@ def main() -> int:
         for group, spec in FONTS.items():
             languages = spec["langs"]
             characters = "".join(sorted(set("".join(per_language[lang] for lang in languages))))
-            source = source_font(spec["source"], cache)
+            source = cached_source(spec["source"], cache)
             target = staged / spec["file"]
             missing = subset_font(source, characters, spec["axes"], target)
             if missing:
@@ -294,15 +314,9 @@ def main() -> int:
         if incomplete:
             return 1
 
-        # Check the pinned licence of every family before sharing a copy among the CJK subsets.
-        licences = {group: source_licence(spec["source"], cache) for group, spec in FONTS.items()}
-        latin = licences.pop("latin")
-        cjk = set(licences.values())
-        if len(cjk) != 1:
-            raise ValueError("The pinned CJK families no longer share the same licence text")
         for filename, public_name, contents in (
-            ("LICENSE.txt", "noto-sans-OFL-1.1.txt", latin),
-            ("LICENSE-CJK.txt", "noto-sans-cjk-OFL-1.1.txt", cjk.pop()),
+            ("LICENSE.txt", "noto-sans-OFL-1.1.txt", latin_licence),
+            ("LICENSE-CJK.txt", "noto-sans-cjk-OFL-1.1.txt", cjk_licences),
         ):
             (staged / filename).write_bytes(contents)
             (staged_public / public_name).write_bytes(contents)

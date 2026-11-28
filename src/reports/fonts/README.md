@@ -26,16 +26,18 @@ digest of each file.
 The Noto fonts are under the SIL Open Font License 1.1. The Latin subset uses
 `LICENSE.txt`. The five CJK subsets share the copyright and Reserved Font Name
 declaration in `LICENSE-CJK.txt`. The builder checks each pinned upstream licence
-and copies both texts with the third-party notice into `public/licenses/` for the
-web and Android builds.
+and packs distinct CJK licences with their family names if they ever diverge.
+Both licence files and the third-party notice go in `public/licenses/` for the web
+and Android builds.
 
 ## Rebuilding
 
 After a translation changes, the fonts have to be cut again, or the report draws boxes where the
-new wording is:
+new wording is. With Node 22 and dependencies installed via `npm ci`, run:
 
+    python3 -m pip install -r src/reports/fonts/requirements.txt
     python3 src/reports/fonts/build-fonts.py
 
-It needs `fonttools`, Node 22, and the dependencies installed with `npm ci`. It downloads the upstream fonts once into
-`node_modules/.cache/report-fonts` and reuses them afterwards. The test `tests/reportsPdf.test.ts`
-fails when the shipped subsets no longer cover the report's wording.
+The upstream fonts and licences are cached under `node_modules/.cache/report-fonts/<commit>/`.
+Changing the source commit fetches new inputs. The test `tests/reportsPdf.test.ts` fails
+when the shipped subsets no longer cover the report's wording.

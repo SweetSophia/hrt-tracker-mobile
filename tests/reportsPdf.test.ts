@@ -399,7 +399,8 @@ describe('report PDF', () => {
         const text = await render(report, 'en');
         expect(text).toMatch(/^Lab results$/m);
         expect(text).toContain('Graphs · None');
-        expect(text).toContain('No matching lab results can be graphed.');
+        expect(text).toContain('The matching lab results could not be graphed.');
+        expect(text).not.toContain('No matching lab results can be graphed.');
         expect(text).not.toMatch(/^Graphs$/m);
 
         const mixed = prepareReport(records, selection({ measuredGraph: true, estimatedGraph: true }), NOW, estimate());
@@ -407,7 +408,7 @@ describe('report PDF', () => {
         const mixedText = await render(mixed, 'en');
         expect(mixedText).toContain('Graphs · Estradiol (Estimated hormone level)');
         expect(mixedText).toMatch(/^Estimated hormone level$/m);
-        expect(mixedText).toContain('No matching lab results can be graphed.');
+        expect(mixedText).toContain('The matching lab results could not be graphed.');
         expect(mixedText).toMatch(/^Lab results$/m);
     });
 
@@ -419,7 +420,7 @@ describe('report PDF', () => {
         expect(absent.unplottableCharts).toEqual([]);
 
         // One measured value no axis can hold. The record is still a record,
-        // and the report says in the same words that it cannot be graphed.
+        // and the report says in other words that it cannot be graphed.
         const unplottable = prepareReport(
             {
                 events,
@@ -437,11 +438,86 @@ describe('report PDF', () => {
         const absentText = await render(absent, 'en');
         const unplottableText = await render(unplottable, 'en');
         expect(absentText).toContain('No matching lab results can be graphed.');
-        expect(unplottableText).toContain('No matching lab results can be graphed.');
+        // The two say different things: one had nothing to show, the other
+        // had results it could not show.
+        expect(unplottableText).toContain('The matching lab results could not be graphed.');
+        expect(unplottableText).not.toContain('No matching lab results can be graphed.');
         // The record is in the document, value and all. The value is written
         // in a narrow column, so it is read back with the line break taken out.
         expect(unplottableText.replace(/\n/g, '')).toContain('1.7976931348623157e+308');
         expect(unplottableText).toMatch(/^Lab results$/m);
+    });
+
+    it('keeps a result the unit conversion overflows and says the graph could not be drawn', async () => {
+        // A testosterone result in nmol/L that the conversion to ng/dL sends
+        // past the largest number there is.
+        const overflow: LabResult[] = [
+            { id: 'overflow', timeH: at('2026-01-08T09:00:00Z'), concValue: 1e308, unit: 'nmol/l' },
+        ];
+        const report = prepareReport(
+            { events, labResults: overflow },
+            selection({ measuredGraph: true, hormones: ['T'] }),
+            NOW,
+        );
+        // The graph was asked for and there is one to draw. Nothing matched
+        // nothing: the result is there and no axis can hold it.
+        expect(report.charts).toEqual([]);
+        expect(report.unplottableCharts.map(chart => chart.kind)).toEqual(['measured']);
+        // The record behind it is kept.
+        expect(report.labResults).toHaveLength(1);
+
+        const text = await render(report, 'en');
+        expect(text).toContain('The matching lab results could not be graphed.');
+        expect(text).not.toContain('No matching lab results can be graphed.');
+        expect(text).toMatch(/^Lab results$/m);
+        expect(text.replace(/\n/g, '')).toContain('1e+308');
+    });
+
+    it('draws the results it can and says that some of them are not on the graph', async () => {
+        const mixed: LabResult[] = [
+            { id: 'good', timeH: at('2026-01-08T09:00:00Z'), concValue: 640, unit: 'ng/dl' },
+            { id: 'overflow', timeH: at('2026-01-09T09:00:00Z'), concValue: 1e308, unit: 'nmol/l' },
+        ];
+        const report = prepareReport(
+            { events, labResults: mixed },
+            selection({ measuredGraph: true, hormones: ['T'] }),
+            NOW,
+        );
+        // The result that can be drawn is drawn, and the other one is counted.
+        const chart = report.charts.find(c => c.kind === 'measured');
+        expect(chart?.points).toHaveLength(1);
+        expect(chart?.omittedPoints).toBe(1);
+        expect(report.unplottableCharts).toEqual([]);
+        // Both records are in the report.
+        expect(report.labResults).toHaveLength(2);
+
+        const text = await render(report, 'en');
+        expect(text).toContain('Some of the matching lab results could not be graphed.');
+        expect(text).not.toContain('The matching lab results could not be graphed.');
+        expect(text).not.toContain('No matching lab results can be graphed.');
+        expect(text).toMatch(/^Lab results$/m);
+        expect(text.replace(/\n/g, '')).toContain('1e+308');
+    });
+
+    it('says when the estimated curve ends', async () => {
+        const text = await render(prepared({ estimatedGraph: true }, true), 'en');
+        // The curve ends at the last sample the model produced, and the
+        // document says when that is.
+        expect(text.replace(/\n/g, '')).toContain('Estimate through Feb 10, 2026 12:00.');
+    });
+
+    it('tells an estimate it could not draw from one that does not exist', async () => {
+        // An estimate whose curve no axis can hold: the values span the whole
+        // range of a double.
+        const base = estimate();
+        base.simulation.concPGmL_E2 = base.simulation.concPGmL_E2.map((_, index) => (index % 2 === 0 ? -8e307 : 8e307));
+        const report = prepareReport({ events, labResults: [] }, selection({ estimatedGraph: true }), NOW, base);
+        expect(report.charts).toEqual([]);
+        expect(report.unplottableCharts.map(chart => chart.kind)).toEqual(['estimated']);
+
+        const text = await render(report, 'en');
+        expect(text).toContain('The hormone estimate was computed, but it could not be graphed.');
+        expect(text).not.toContain('No hormone estimate is available for these dates and selections.');
     });
 });
 

@@ -54,12 +54,8 @@ export function scaleReportCharts(charts: readonly ReportChart[]): ScaledReportC
             min = Math.min(min, point.value);
             max = Math.max(max, point.value);
         }
-        if (!Number.isFinite(min) || !Number.isFinite(max)) continue;
         if (!buildDomain(min, max)) {
-            // The values are outside every axis the report could draw. The
-            // series is named in the report instead of drawn, and the records
-            // behind it are kept: one impossible number is not a reason to
-            // throw the whole report away.
+            // The report explains the missing plot and keeps its underlying records.
             unplottable.push(chart);
             continue;
         }

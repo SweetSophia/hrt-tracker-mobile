@@ -1,12 +1,15 @@
 import React, { useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import type { HRTMode } from '../../logic';
 import { hormoneLabel, labHormone, medicationLabel } from '../reports/labels';
 import { useTranslation } from '../contexts/LanguageContext';
 import { useDialog } from '../contexts/DialogContext';
+import { useHRTMode } from '../contexts/HRTModeContext';
 import { useApplicationRuntime } from '../contexts/RecordsContext';
 import type { AppModelStatus } from '../hooks/appModelTypes';
 import { useLauncherShortcutBlocker } from '../hooks/useLauncherShortcut';
-import { prepareReport, reportMedicationKey } from '../reports/prepareReport';
+import { measuredGraphState, MEASURED_NOTICE, prepareReport, reportMedicationKey } from '../reports/prepareReport';
 import type { ReportEstimateSource, ReportHormone, ReportRecords, ReportSelection } from '../reports/types';
+import { DocumentTooLargeError } from '../platform/contracts/files';
 import { createDayLabelFormatter, LOCALE_MAP } from '../utils/helpers';
 import { fill } from '../utils/regimenText';
 import CustomSelect from './CustomSelect';
@@ -28,6 +31,8 @@ const estimateHints = {
     error: 'model.error',
     ready: 'report.estimate_unavailable',
 } as const;
+
+const tagReportRows = <T,>(rows: readonly T[], reportMode: HRTMode) => rows.map(row => ({ ...row, reportMode }));
 
 function Choice({
     label,
@@ -74,6 +79,7 @@ export default function ReportOptions({
 }: ReportOptionsProps & { saving: boolean; onSavingChange: (value: boolean) => void }) {
     const { t, lang } = useTranslation();
     const { showDialog } = useDialog();
+    const { mode } = useHRTMode();
     const { files } = useApplicationRuntime();
     const [saveNotice, setSaveNotice] = useState('');
     const [retryFocused, setRetryFocused] = useState(false);
@@ -103,14 +109,18 @@ export default function ReportOptions({
         if (!selection.bothModes) return { records: active, otherModeUnavailable: false };
         try {
             const other = readOtherMode();
+            const otherMode = mode === 'transfem' ? 'transmasc' : 'transfem';
             return {
-                records: { events: [...events, ...other.events], labResults: [...labResults, ...other.labResults] },
+                records: {
+                    events: [...tagReportRows(events, mode), ...tagReportRows(other.events, otherMode)],
+                    labResults: [...tagReportRows(labResults, mode), ...tagReportRows(other.labResults, otherMode)],
+                },
                 otherModeUnavailable: false,
             };
         } catch {
             return { records: active, otherModeUnavailable: true };
         }
-    }, [events, labResults, selection.bothModes, readOtherMode]);
+    }, [events, labResults, mode, selection.bothModes, readOtherMode]);
 
     const medications = useMemo(() => {
         const items = new Map<string, string>();
@@ -128,20 +138,20 @@ export default function ReportOptions({
     const included = selection.medications;
     const checkedMeds = medications.filter(([key]) => included === null || included.includes(key));
     const allMeds = included === null || (medications.length > 0 && checkedMeds.length === medications.length);
-    const measuredDrawn = report.charts.some(chart => chart.kind === 'measured');
     const estimatedDrawn = report.charts.some(chart => chart.kind === 'estimated');
-    const measuredUnplottable = report.unplottableCharts.some(chart => chart.kind === 'measured');
     const estimatedUnplottable = report.unplottableCharts.some(chart => chart.kind === 'estimated');
-    const measuredMissing = selection.measuredGraph && !measuredDrawn;
-    const estimatedMissing = selection.estimatedGraph && !estimatedDrawn;
-    // Reports with unplottable values can still export the underlying records.
-    const missingMeasured = measuredMissing && !measuredUnplottable;
-    const missingEstimate = estimatedMissing && !estimatedUnplottable;
+    const measuredState = measuredGraphState(report);
+    const measuredNotice = MEASURED_NOTICE[measuredState];
+    // Unplottable values can still be exported in the underlying records.
+    const missingMeasured = measuredState === 'absent';
+    const missingEstimate = selection.estimatedGraph && !estimatedDrawn && !estimatedUnplottable;
     const modelFailed = estimateStatus === 'error';
     const retryBusy = estimateStatus === 'pending';
     const pendingRetry = retryBusy && retryFocused;
-    const estimateHint = estimateHints[modelFailed || pendingRetry || !estimate ? estimateStatus : 'ready'];
-    const showEstimateHint = selection.estimatedGraph && (modelFailed || pendingRetry || estimatedMissing);
+    let estimateHint: string | undefined;
+    if (selection.estimatedGraph && (modelFailed || pendingRetry)) estimateHint = estimateHints[estimateStatus];
+    else if (estimatedUnplottable) estimateHint = 'report.estimated_unplottable';
+    else if (missingEstimate) estimateHint = estimateHints[estimate ? 'ready' : estimateStatus];
     // Keep the focused control mounted until the user moves or the report recovers.
     const retryVisible = selection.estimatedGraph && (modelFailed || retryFocused);
     const hasContent = !!(report.events.length || report.labResults.length || report.charts.length);
@@ -181,8 +191,13 @@ export default function ReportOptions({
             if (mounted.current && result !== 'cancelled') {
                 setSaveNotice(result === 'saved' ? 'report.saved' : 'report.downloaded');
             }
-        } catch {
-            if (mounted.current) showDialog('alert', t('export.file_failed'));
+        } catch (error) {
+            if (mounted.current) {
+                showDialog(
+                    'alert',
+                    t(error instanceof DocumentTooLargeError ? 'report.file_too_large' : 'export.file_failed'),
+                );
+            }
         } finally {
             savingRef.current = false;
             if (mounted.current) onSavingChange(false);
@@ -322,8 +337,8 @@ export default function ReportOptions({
                     <p>{t('report.invalid_range')}</p>
                 ) : (
                     <>
-                        {measuredMissing && <p className="field-hint">{t('report.measured_unavailable')}</p>}
-                        {showEstimateHint && <p className="field-hint">{t(estimateHint)}</p>}
+                        {measuredNotice && <p className="field-hint">{t(measuredNotice)}</p>}
+                        {estimateHint && <p className="field-hint">{t(estimateHint)}</p>}
                         {retryVisible && (
                             <button
                                 ref={retryButtonRef}

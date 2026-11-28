@@ -2980,7 +2980,7 @@ const ZH_TW = {
     'storage.device_save_failed': '無法儲存這個設定。目前仍使用你之前的設定。',
     'storage.retry_save': '重試',
     'model.loading': '正在更新估算…',
-    'model.error': '無法計算估算值。記錄仍可使用。',
+    'model.error': '無法計算估算值。紀錄仍可使用。',
     'model.retry': '重新計算',
     'settings.section.model': '估算依據',
     'settings.section.supplies': '庫存',

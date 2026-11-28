@@ -1,5 +1,6 @@
 import { Route, convertToNgDl, convertToPgMl, isEstradiolEster, isTestosteroneEster } from '../../logic';
 import type { DoseEvent, LabResult } from '../../logic';
+import type { ReportCopyKey } from '../i18n/reportCopy';
 import { toDayKey } from '../utils/helpers';
 import { scaleReportCharts } from './chartScale';
 import { labHormone } from './labels';
@@ -175,16 +176,27 @@ function interiorPoints(
     return kept;
 }
 
-function measuredPoints(labs: readonly LabResult[], hormone: ReportHormone): ReportChart['points'] {
+/** The points of one measured series, and the ones that cannot be drawn. */
+interface MeasuredSeries {
+    points: ReportChart['points'];
+    omitted: number;
+}
+
+function measuredPoints(labs: readonly LabResult[], hormone: ReportHormone): MeasuredSeries {
     const points: ReportChart['points'] = [];
+    let omitted = 0;
     for (const lab of labs) {
         if (labHormone(lab) !== hormone) continue;
         const value = hormone === 'T' ? convertToNgDl(lab.concValue, lab.unit) : convertToPgMl(lab.concValue, lab.unit);
-        if (!Number.isFinite(value)) continue;
+        // A conversion can overflow even when the original lab value is finite.
+        if (!Number.isFinite(value)) {
+            omitted += 1;
+            continue;
+        }
         points.push({ timeH: lab.timeH, value });
     }
     points.sort((a, b) => a.timeH - b.timeH);
-    return points;
+    return { points, omitted };
 }
 
 /** Clip the active mode's calibrated, full-history curve to the selected dates and the present. */
@@ -252,16 +264,31 @@ export function prepareReport(
         if (selection.measuredGraph) {
             for (const hormone of HORMONE_ORDER) {
                 if (!selectedHormones.has(hormone)) continue;
-                const points = measuredPoints(labResults, hormone);
-                if (!points.length) continue;
-                charts.push({ kind: 'measured', hormone, unit: CHART_UNITS[hormone], points });
+                const measured = measuredPoints(labResults, hormone);
+                // Nothing matched this hormone: there is no graph to draw and
+                // nothing that failed to draw.
+                if (!measured.points.length && !measured.omitted) continue;
+                charts.push({
+                    kind: 'measured',
+                    hormone,
+                    unit: CHART_UNITS[hormone],
+                    points: measured.points,
+                    omittedPoints: measured.omitted,
+                });
             }
         }
         if (selection.estimatedGraph && estimate) {
             const hormone = modeHormone(estimate.mode);
             if (selectedHormones.has(hormone)) {
                 const points = estimatedPoints(estimate, hormone, range, now.getTime() / HOUR_MS);
-                if (points.length) charts.push({ kind: 'estimated', hormone, unit: CHART_UNITS[hormone], points });
+                if (points.length)
+                    charts.push({
+                        kind: 'estimated',
+                        hormone,
+                        unit: CHART_UNITS[hormone],
+                        points,
+                        mode: estimate.mode,
+                    });
             }
         }
     }
@@ -295,3 +322,32 @@ export function defaultReportSelection(): ReportSelection {
         estimatedGraph: false,
     };
 }
+
+/**
+ * What the measured graph has to say about itself.
+ *
+ * 'absent'  - the selection asked for it and no lab result matched.
+ * 'omitted' - results matched, but no axis could hold them.
+ * 'partial' - some of the matched results are drawn and some are not.
+ * 'drawn'   - every matched result is drawn, or no measured graph was asked for.
+ */
+export type MeasuredGraphState = 'absent' | 'omitted' | 'partial' | 'drawn';
+
+/** The measured graph's own state, so the panel and the document say the same thing. */
+export const measuredGraphState = (report: PreparedReport): MeasuredGraphState => {
+    if (!report.selection.measuredGraph) return 'drawn';
+    const drawn = report.charts.filter(chart => chart.kind === 'measured');
+    const undrawn = report.unplottableCharts.filter(chart => chart.kind === 'measured');
+    if (!drawn.length && !undrawn.length) return 'absent';
+    if (!drawn.length) return 'omitted';
+    const omitted = drawn.reduce((sum, chart) => sum + (chart.omittedPoints ?? 0), 0);
+    return omitted > 0 || undrawn.length > 0 ? 'partial' : 'drawn';
+};
+
+/** The sentence each state of the measured graph is told with. */
+export const MEASURED_NOTICE: Record<MeasuredGraphState, ReportCopyKey | null> = {
+    absent: 'report.measured_unavailable',
+    omitted: 'report.measured_unplottable',
+    partial: 'report.measured_partial',
+    drawn: null,
+};

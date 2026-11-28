@@ -1,7 +1,6 @@
 import { expect, test, type Page, type TestInfo } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { decryptData } from '../src/domain/crypto';
-import type { FileSaveResult } from '../src/platform/contracts/files';
 import type { ExportFilesFixture } from './fixtures/export-files';
 import { reportText } from '../tests/helpers/reportText';
 import {
@@ -81,7 +80,7 @@ async function pendingSave(page: Page) {
     return page.evaluate(() => window.__exportFilesFixture.requests.at(-1)!);
 }
 
-async function settle(page: Page, result: FileSaveResult | 'reject') {
+async function settle(page: Page, result: Parameters<ExportFilesFixture['settle']>[0]) {
     await page.evaluate(outcome => window.__exportFilesFixture.settle(outcome), result);
     await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => resolve())));
 }
@@ -733,23 +732,38 @@ test('the saved PDF carries the selected records and leaves the other mode out',
     expect(text).toContain('Estradiol');
     // The other mode was never asked for, so its lab is not in the file.
     expect(text).not.toContain('437');
+    expect(text).not.toMatch(/^HRT mode$/m);
 });
 
-test('including both HRT modes brings the other mode into the report', async ({ page, context }, testInfo) => {
+test('a combined PDF identifies the source mode of its rows and the estimate', async ({ page, context }, testInfo) => {
     await page.clock.setFixedTime(NOW);
-    await seedStorage(context, reportStorage());
+    await seedStorage(
+        context,
+        reportStorage({
+            'hrt-lab-results': JSON.stringify([
+                reportLab,
+                { ...reportMascLab, id: 'synthetic-report-fem-testosterone', concValue: 28 },
+            ]),
+        }),
+    );
     await gotoApp(page);
     await openReport(page);
 
     await bothModesChoice(page).check();
-    await expectCounts(page, { doses: 2, labs: 2 });
+    await estimatedChoice(page).check();
+    await expectCounts(page, { doses: 2, labs: 3 });
     // Every medication on offer, and the one that takes them all.
     await expect(page.getByRole('group', { name: 'Medications' }).getByRole('checkbox')).toHaveCount(3);
 
     const pdf = await download(page, () => saveReportButton(page).click(), `hrt-report-${DATE}.pdf`, testInfo);
     const text = reportText(pdf);
-    expect(text).toContain('95');
-    expect(text).toContain('437');
+    expect(text.match(/^HRT mode$/gm)).toHaveLength(2);
+    expect(text).toMatch(/Estradiol\s+95\s+pg\/mL\s+Feminizing HRT/);
+    expect(text).toMatch(/Testosterone\s+28\s+ng\/dL\s+Feminizing HRT/);
+    expect(text).toMatch(/Testosterone\s+437\s+ng\/dL\s+Masculinizing HRT/);
+    expect(text).toMatch(/1\.25\s*mg\s+Feminizing HRT/);
+    expect(text).toMatch(/2\.5\s*mg\s+Masculinizing HRT/);
+    expect(text).toContain('HRT mode · Feminizing HRT');
 });
 
 test('an empty current mode can still include the other mode records', async ({ page, context }, testInfo) => {
@@ -857,17 +871,18 @@ test('a graph with nothing to show stops the save', async ({ page, context }) =>
     await expect(saveReportButton(page)).toBeEnabled();
 });
 
-test('a graph that cannot be drawn still leaves a report worth saving', async ({ page, context }, testInfo) => {
+test('a lab value that overflows still leaves a report worth saving', async ({ page, context }, testInfo) => {
     await page.clock.setFixedTime(NOW);
-    // A measured value no axis can hold. The record is still a record.
-    const impossible = { ...reportLab, id: 'synthetic-report-lab-impossible', concValue: Number.MAX_VALUE };
-    await seedStorage(context, reportStorage({ 'hrt-lab-results': JSON.stringify([impossible]) }));
+    const overflow = { ...reportMascLab, id: 'synthetic-report-lab-overflow', concValue: 1e308, unit: 'nmol/l' };
+    await seedStorage(context, reportStorage({ 'hrt-lab-results': JSON.stringify([overflow]) }));
     await gotoApp(page);
     await openReport(page);
 
     await measuredChoice(page).check();
-    // The panel says the graph cannot be drawn.
-    await expect(page.getByText('No matching lab results can be graphed.')).toBeVisible();
+    // The panel says the graph cannot be drawn, in words of its own: there
+    // are results, and they could not be shown.
+    await expect(page.getByText('The matching lab results could not be graphed.')).toBeVisible();
+    await expect(page.getByText('No matching lab results can be graphed.')).toHaveCount(0);
     // The report is still worth writing: the records behind the graph are in
     // it, and one impossible number is not a reason to refuse the export.
     await expect(saveReportButton(page)).toBeEnabled();
@@ -875,8 +890,53 @@ test('a graph that cannot be drawn still leaves a report worth saving', async ({
 
     const pdf = await download(page, () => saveReportButton(page).click(), `hrt-report-${DATE}.pdf`, testInfo);
     const text = reportText(pdf);
-    expect(text).toContain('No matching lab results can be graphed.');
+    expect(text).toContain('The matching lab results could not be graphed.');
     expect(text).toMatch(/^Lab results$/m);
+    expect(text).toMatch(/Testosterone\s+1e\+308\s+nmol\/L/);
+});
+
+test('one overflowing result leaves the other result on the same graph', async ({ page, context }, testInfo) => {
+    await page.clock.setFixedTime(NOW);
+    // A testosterone result in nmol/L that the conversion to ng/dL overflows,
+    // next to a result the graph can hold.
+    const overflow = { ...reportMascLab, id: 'synthetic-report-lab-overflow', concValue: 1e308, unit: 'nmol/l' };
+    await seedStorage(context, reportStorage({ 'hrt-lab-results': JSON.stringify([reportMascLab, overflow]) }));
+    await gotoApp(page);
+    await openReport(page);
+
+    await measuredChoice(page).check();
+    // The result that can be drawn is drawn, and the one that cannot is said
+    // out loud rather than dropped in silence.
+    await expect(page.getByText('Some of the matching lab results could not be graphed.')).toBeVisible();
+    await expect(page.getByText('No matching lab results can be graphed.')).toHaveCount(0);
+    await expect(page.getByText('Graphs · Measured lab results (Testosterone)')).toBeVisible();
+    // One impossible number is not a reason to refuse the export.
+    await expect(saveReportButton(page)).toBeEnabled();
+    await expectCounts(page, { doses: 1, labs: 2 });
+
+    const pdf = await download(page, () => saveReportButton(page).click(), `hrt-report-${DATE}.pdf`, testInfo);
+    const text = reportText(pdf);
+    expect(text).toContain('Some of the matching lab results could not be graphed.');
+    expect(text).toMatch(/^Lab results$/m);
+    expect(text).toMatch(/Testosterone\s+1e\+308\s+nmol\/L/);
+    expect(text).toMatch(/Testosterone\s+437\s+ng\/dL/);
+});
+
+test('a report too large to save says so and asks for a narrower one', async ({ page, context }) => {
+    await page.clock.setFixedTime(NOW);
+    await seedStorage(context, reportStorage());
+    await openFixture(page);
+    await openReport(page);
+
+    await saveReportButton(page).click();
+    await pendingSave(page);
+    await settle(page, 'too-large');
+    await expect(page.locator('[data-prompt="alert"]')).toContainText(
+        'This report is too large to save. Narrow the date range or the selection and try again.',
+    );
+    await dismissAlert(page);
+    // The report can be saved again after the failure.
+    await expect(saveReportButton(page)).toBeEnabled();
 });
 
 test('a cancelled save leaves the options ready for another try', async ({ page, context }) => {

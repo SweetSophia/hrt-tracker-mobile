@@ -9,6 +9,7 @@ import { reportHistoryKey } from '../application/reportHistoryKey';
 import type { AppModelInput, AppModelState } from './appModelTypes';
 
 const REPORT_MAX_AGE_MS = 2 * 60_000;
+const HOUR_MS = 3_600_000;
 
 function recentReportView(view: AppModelView | undefined, nowMs: number): AppModelView | undefined {
     if (view?.modelNowMs === undefined) return undefined;
@@ -42,7 +43,12 @@ export function useWorkerAppModel(props: AppModelInput): AppModelState {
     // A storage commit can reparse unchanged events and labs into new arrays.
     const historyKey = useMemo(() => reportHistoryKey(historyInputs), [historyInputs]);
     const scopeKey = JSON.stringify([scope.backend, scope.owner, scope.mode]);
-    const gridClock = useRef<{ baseline: typeof baseline; scope: AppModelInput['scope']; nowMs: number } | null>(null);
+    const gridClock = useRef<{
+        baseline: typeof baseline;
+        scope: AppModelInput['scope'];
+        nowMs: number;
+        endH?: number;
+    } | null>(null);
     const input = useMemo<Omit<EngineInput, 'nowMs'>>(
         () => ({
             ...historyInputs,
@@ -73,12 +79,12 @@ export function useWorkerAppModel(props: AppModelInput): AppModelState {
     );
     const [attempt, setAttempt] = useState(0);
     const retryModel = useCallback(() => setAttempt(value => value + 1), []);
-    const reportHistory = useMemo(() => ({ historyKey, scopeKey }), [historyKey, scopeKey]);
     const [result, setResult] = useState<{
         input: typeof input;
         scope: AppModelInput['scope'];
         attempt: number;
-        reportHistory: typeof reportHistory;
+        historyKey: string;
+        scopeKey: string;
         lastSuccess?: AppModelView;
         failed: boolean;
     } | null>(null);
@@ -100,21 +106,24 @@ export function useWorkerAppModel(props: AppModelInput): AppModelState {
         if (!runner) return;
         let active = true;
         const abort = new AbortController();
-        // Capture the external clock in the effect, and retain it for readout-only ticks.
-        if (gridClock.current?.baseline !== baseline || gridClock.current.scope !== scope)
-            gridClock.current = { baseline, scope, nowMs: Date.now() };
+        // Reuse the baseline for readout-only ticks while its grid covers them.
+        let grid = gridClock.current;
+        if (
+            !grid ||
+            grid.baseline !== baseline ||
+            grid.scope !== scope ||
+            (grid.endH !== undefined && nowMs / HOUR_MS > grid.endH)
+        ) {
+            grid = { baseline, scope, nowMs: Date.now() };
+            gridClock.current = grid;
+        }
         void runner
-            .calculate({ ...input, nowMs: gridClock.current.nowMs }, { signal: abort.signal })
+            .calculate({ ...input, nowMs: grid.nowMs }, { signal: abort.signal })
             .then(output => {
-                if (active)
-                    setResult({
-                        input,
-                        scope,
-                        attempt,
-                        reportHistory,
-                        lastSuccess: screenModelView(output),
-                        failed: false,
-                    });
+                if (!active) return;
+                const view = screenModelView(output);
+                grid.endH = view.simulation?.timeH.at(-1);
+                setResult({ input, scope, attempt, historyKey, scopeKey, lastSuccess: view, failed: false });
             })
             .catch(() => {
                 if (active)
@@ -122,9 +131,10 @@ export function useWorkerAppModel(props: AppModelInput): AppModelState {
                         input,
                         scope,
                         attempt,
-                        reportHistory,
+                        historyKey,
+                        scopeKey,
                         lastSuccess:
-                            previous?.reportHistory === reportHistory
+                            previous?.scopeKey === scopeKey && previous.historyKey === historyKey
                                 ? recentReportView(previous.lastSuccess, nowMs)
                                 : undefined,
                         failed: true,
@@ -134,11 +144,13 @@ export function useWorkerAppModel(props: AppModelInput): AppModelState {
             active = false;
             abort.abort();
         };
-    }, [input, baseline, scope, attempt, reportHistory, nowMs]);
+    }, [input, baseline, scope, attempt, historyKey, scopeKey, nowMs]);
     const matching = result?.input === input && result.scope === scope && result.attempt === attempt;
     // Retry starts a new request but does not change what the accepted report estimated.
     const reportModel =
-        result?.reportHistory === reportHistory ? recentReportView(result.lastSuccess, nowMs) : undefined;
+        result?.scopeKey === scopeKey && result.historyKey === historyKey
+            ? recentReportView(result.lastSuccess, nowMs)
+            : undefined;
     if (matching && !result.failed && result.lastSuccess)
         return { ...result.lastSuccess, modelStatus: 'ready', reportModel, retryModel, runForecast, runDemo };
     return {

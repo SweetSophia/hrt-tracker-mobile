@@ -1,9 +1,12 @@
 import type { DoseEvent, HRTMode, LabResult, SimulationResult } from '../../logic';
 
 export type ReportHormone = 'E2' | 'T';
+/** The source mode is attached to report rows when both modes are included. */
+type ReportRow<T> = T & { reportMode?: HRTMode };
+
 export interface ReportRecords {
-    events: readonly DoseEvent[];
-    labResults: readonly LabResult[];
+    events: readonly ReportRow<DoseEvent>[];
+    labResults: readonly ReportRow<LabResult>[];
 }
 export interface ReportSelection {
     range: '30' | '90' | 'all' | 'custom';
@@ -16,12 +19,13 @@ export interface ReportSelection {
     measuredGraph: boolean;
     estimatedGraph: boolean;
 }
-export interface ReportChart {
-    kind: 'measured' | 'estimated';
+interface ReportSeries {
     hormone: ReportHormone;
     unit: 'pg/mL' | 'ng/dL';
     points: { timeH: number; value: number }[];
 }
+export type ReportChart = ReportSeries &
+    ({ kind: 'measured'; omittedPoints?: number } | { kind: 'estimated'; mode: HRTMode });
 export interface ReportEstimateSource {
     mode: HRTMode;
     events: readonly DoseEvent[];
@@ -30,8 +34,8 @@ export interface ReportEstimateSource {
     nowH: number;
 }
 export interface PreparedReport {
-    events: DoseEvent[];
-    labResults: LabResult[];
+    events: ReportRow<DoseEvent>[];
+    labResults: ReportRow<LabResult>[];
     selection: ReportSelection;
     /** Inclusive local calendar dates, or null for an unrestricted bound. */
     from: string | null;

@@ -1,6 +1,6 @@
 import { jsPDF } from 'jspdf';
 import { autoTable } from 'jspdf-autotable';
-import { isLabAssay } from '../../logic';
+import { isLabAssay, type HRTMode } from '../../logic';
 import {
     DocumentTooLargeError,
     MAX_DOCUMENT_BYTES,
@@ -25,6 +25,7 @@ import {
     type T,
 } from './labels';
 import type { PreparedReport, ReportChart } from './types';
+import { measuredGraphState, MEASURED_NOTICE } from './prepareReport';
 import { fill } from '../utils/regimenText';
 import { toDayKey } from '../utils/helpers';
 import { loadReportFont, REPORT_FONT_NAME } from './pdf/fonts';
@@ -62,6 +63,33 @@ const chartBounds = (charts: readonly ReportChart[]): { fromH: number; toH: numb
     }
     return Number.isFinite(fromH) && Number.isFinite(toH) ? { fromH, toH } : undefined;
 };
+
+/**
+ * The note under an estimated curve: the moment the curve ends.
+ *
+ * The curve stops at the last sample the model produced, which is not always
+ * now. A dated document says where the curve stops, so that a reader does not
+ * take a curve that ended three days ago for one that ended today.
+ */
+const estimateNote = (
+    chart: Extract<ReportChart, { kind: 'estimated' }>,
+    lang: Lang,
+    t: T,
+    bothModes: boolean,
+): string => {
+    const hint = t('report.estimate_hint');
+    const mode = bothModes ? t('settings.hrt_mode') + ' · ' + t(`mode.${chart.mode}`) + '\n' : '';
+    let last = Number.NEGATIVE_INFINITY;
+    for (const point of chart.points) {
+        if (!Number.isFinite(point.timeH)) continue;
+        last = Math.max(last, point.timeH);
+    }
+    if (!Number.isFinite(last)) return mode + hint;
+    const through = fill(t('report.estimate_through'), { date: formatDayTime(lang, localDate(last)) });
+    return mode + through + ' ' + hint;
+};
+
+const modeCell = (mode: HRTMode | undefined, t: T): string => (mode ? t(`mode.${mode}`) : '—');
 
 /** The date range as the reader sees it: the local days the report covers. */
 const rangeLabel = (report: PreparedReport, lang: Lang, t: T): string => {
@@ -188,8 +216,9 @@ export const buildReportDocument = async (
             hormoneLabel(hormone, t),
         );
         const medications = medicationNames(report, lang, t);
+        const { bothModes } = report.selection;
         const lines: MetaLine[] = [{ label: t('report.range'), value: rangeLabel(report, lang, t) }];
-        if (report.selection.bothModes) lines.push({ label: t('report.scope') });
+        if (bothModes) lines.push({ label: t('report.scope') });
         lines.push({
             label: t('report.hormones'),
             value: hormones.length ? listFormat(lang).format(hormones) : t('report.none'),
@@ -228,7 +257,7 @@ export const buildReportDocument = async (
         if (report.charts.length) {
             const bounds = chartBounds(report.charts);
             for (const [index, chart] of report.charts.entries()) {
-                const note = chart.kind === 'estimated' ? t('report.estimate_hint') : undefined;
+                const note = chart.kind === 'estimated' ? estimateNote(chart, lang, t, bothModes) : undefined;
                 const height = chartHeight(doc, { note, width });
                 if (index === 0) {
                     heading(t('report.graphs'), headingHeight + height);
@@ -249,11 +278,18 @@ export const buildReportDocument = async (
                 y += height + 4;
             }
         }
-        if (report.selection.measuredGraph && !report.charts.some(chart => chart.kind === 'measured')) {
-            paragraph(t('report.measured_unavailable'), TYPE.small, COLORS.muted);
-        }
-        if (report.selection.estimatedGraph && !report.charts.some(chart => chart.kind === 'estimated')) {
-            paragraph(t('report.estimate_unavailable'), TYPE.small, COLORS.muted);
+        // The measured graph says what it can and cannot show: nothing matched
+        // it, nothing could be drawn, or only some of it could be.
+        const measuredNotice = MEASURED_NOTICE[measuredGraphState(report)];
+        if (measuredNotice) paragraph(t(measuredNotice), TYPE.small, COLORS.muted);
+        if (report.selection.estimatedGraph) {
+            // An estimate that was computed but could not be drawn is not the
+            // same as an estimate that does not exist.
+            if (report.unplottableCharts.some(chart => chart.kind === 'estimated')) {
+                paragraph(t('report.estimated_unplottable'), TYPE.small, COLORS.muted);
+            } else if (!report.charts.some(chart => chart.kind === 'estimated')) {
+                paragraph(t('report.estimate_unavailable'), TYPE.small, COLORS.muted);
+            }
         }
 
         // Keep a table heading, its columns and the first row together.
@@ -263,12 +299,14 @@ export const buildReportDocument = async (
             const showAssay = report.labResults.some(lab => isLabAssay(lab.assay));
             const columns = [t('export.col.date'), t('export.col.item'), t('report.level'), t('export.col.unit')];
             if (showAssay) columns.push(t('lab.assay'));
+            if (bothModes) columns.push(t('settings.hrt_mode'));
             const rows = report.labResults.map(lab => [
                 formatDayTime(lang, localDate(lab.timeH)),
                 hormoneLabel(labHormone(lab), t),
                 labValueLabel(lab, lang),
                 labUnitLabel(lab),
                 ...(showAssay ? [isLabAssay(lab.assay) ? t(`lab.assay.${lab.assay}`) : '—'] : []),
+                ...(bothModes ? [modeCell(lab.reportMode, t)] : []),
             ]);
             autoTable(doc, {
                 startY: y,
@@ -298,6 +336,7 @@ export const buildReportDocument = async (
                     1: { cellWidth: 'auto' },
                     2: { cellWidth: 26, halign: 'right' },
                     3: { cellWidth: 20 },
+                    ...(bothModes ? { [columns.length - 1]: { cellWidth: 34 } } : {}),
                 },
             });
             y = tableEnd(doc) + 6;
@@ -305,15 +344,18 @@ export const buildReportDocument = async (
 
         if (report.events.length) {
             heading(t('export.pdf.history'), tableStartHeight);
+            const columns = [t('export.col.date'), t('report.medication'), t('report.route'), t('report.dose')];
+            if (bothModes) columns.push(t('settings.hrt_mode'));
             const rows = report.events.map(event => [
                 formatDayTime(lang, localDate(event.timeH)),
                 medicationLabel(event, t),
                 routeLabel(event, t),
                 doseLabel(event, lang, t),
+                ...(bothModes ? [modeCell(event.reportMode, t)] : []),
             ]);
             autoTable(doc, {
                 startY: y,
-                head: [[t('export.col.date'), t('report.medication'), t('report.route'), t('report.dose')]],
+                head: [columns],
                 body: rows,
                 margin: { left, right: PAGE.marginRight, top: PAGE.marginTop, bottom: PAGE.marginBottom },
                 styles: {
@@ -339,6 +381,7 @@ export const buildReportDocument = async (
                     1: { cellWidth: 'auto' },
                     2: { cellWidth: 38 },
                     3: { cellWidth: 26, halign: 'right' },
+                    ...(bothModes ? { 4: { cellWidth: 34 } } : {}),
                 },
             });
             // The history table is the last thing in the report, so nothing

@@ -5,7 +5,7 @@ export interface AppModelView {
     simulation: SimulationResult | null;
     simulationAhead: SimulationResult | null;
     calibration: CalibrationResult;
-    /** Set only for the finite mobile factor view; the web chart keeps its clock. */
+    /** Mobile screen readout time, independent of the simulation grid clock. */
     modelNowMs?: number;
 }
 

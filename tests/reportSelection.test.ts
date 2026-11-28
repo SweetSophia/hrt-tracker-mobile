@@ -1,6 +1,11 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { Ester, ExtraKey, Route, type DoseEvent, type LabResult, type SimulationResult } from '../logic';
-import { defaultReportSelection, prepareReport, reportMedicationKey } from '../src/reports/prepareReport';
+import {
+    defaultReportSelection,
+    measuredGraphState,
+    prepareReport,
+    reportMedicationKey,
+} from '../src/reports/prepareReport';
 import type { ReportEstimateSource, ReportRecords, ReportSelection } from '../src/reports/types';
 
 const HOUR = 3600000;
@@ -360,6 +365,55 @@ describe('the measured graph', () => {
         expect(chart?.unit).toBe('ng/dL');
         expect(chart?.points[0]).toEqual({ timeH: at(2026, 9, 3, 8), value: 640 });
         expect(chart?.points[1].value).toBeCloseTo(288.42, 6);
+    });
+});
+
+describe('a measured result the report cannot draw', () => {
+    it('keeps the record and names the graph it could not draw', () => {
+        // A testosterone result in nmol/L that the conversion to ng/dL sends
+        // past the largest number there is.
+        const records: ReportRecords = {
+            events: [],
+            labResults: [lab('t-overflow', at(2026, 9, 5, 8), 1e308, 'nmol/l')],
+        };
+        const report = prepareReport(records, selection({ measuredGraph: true, hormones: ['T'] }), NOW);
+        // The record is still a record.
+        expect(report.labResults).toHaveLength(1);
+        // The graph was asked for and there is one to draw, but no axis can
+        // hold it. That is not the same as there being nothing to draw.
+        expect(report.charts).toEqual([]);
+        expect(report.unplottableCharts.map(chart => chart.kind)).toEqual(['measured']);
+        expect(measuredGraphState(report)).toBe('omitted');
+    });
+
+    it('draws the results it can and counts the ones it cannot', () => {
+        const records: ReportRecords = {
+            events: [],
+            labResults: [
+                lab('t-good', at(2026, 9, 3, 8), 640, 'ng/dl'),
+                lab('t-overflow', at(2026, 9, 4, 8), 1e308, 'nmol/l'),
+            ],
+        };
+        const report = prepareReport(records, selection({ measuredGraph: true, hormones: ['T'] }), NOW);
+        // The result that can be drawn is drawn, and the one that cannot is
+        // counted rather than dropped in silence.
+        const chart = report.charts.find(c => c.kind === 'measured');
+        expect(chart?.points).toHaveLength(1);
+        expect(chart?.points[0].value).toBe(640);
+        expect(chart?.omittedPoints).toBe(1);
+        expect(report.unplottableCharts).toEqual([]);
+        expect(measuredGraphState(report)).toBe('partial');
+        // Both records are in the report.
+        expect(report.labResults).toHaveLength(2);
+    });
+
+    it('says nothing about a graph that was not asked for', () => {
+        const records: ReportRecords = {
+            events: [],
+            labResults: [lab('e2-pg', at(2026, 9, 1, 8), 120, 'pg/ml')],
+        };
+        const report = prepareReport(records, selection(), NOW);
+        expect(measuredGraphState(report)).toBe('drawn');
     });
 });
 
