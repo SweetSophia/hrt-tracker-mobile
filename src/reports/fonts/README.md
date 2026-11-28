@@ -33,11 +33,17 @@ and Android builds.
 ## Rebuilding
 
 After a translation changes, the fonts have to be cut again, or the report draws boxes where the
-new wording is. With Node 22 and dependencies installed via `npm ci`, run:
+new wording is. With Node 22 and the dependencies installed, run:
 
     python3 -m pip install -r src/reports/fonts/requirements.txt
     python3 src/reports/fonts/build-fonts.py
 
 The upstream fonts and licences are cached under `node_modules/.cache/report-fonts/<commit>/`.
-Changing the source commit fetches new inputs. The test `tests/reportsPdf.test.ts` fails
-when the shipped subsets no longer cover the report's wording.
+Changing the source commit fetches new inputs. `npm ci` recreates `node_modules` and clears
+the default cache. For a cache that survives dependency installs, pass a directory outside
+`node_modules`.
+
+    python3 src/reports/fonts/build-fonts.py --cache ../report-fonts-cache
+
+The test `tests/reportsPdf.test.ts` fails when the shipped subsets no longer cover the report's
+wording.

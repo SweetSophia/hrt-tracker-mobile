@@ -1,13 +1,19 @@
 import React, { useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { HRTMode } from '../../logic';
-import { hormoneLabel, labHormone, medicationLabel } from '../reports/labels';
+import { hormoneLabel, labHormone, medicationLabel, reportModeLabel } from '../reports/labels';
 import { useTranslation } from '../contexts/LanguageContext';
 import { useDialog } from '../contexts/DialogContext';
 import { useHRTMode } from '../contexts/HRTModeContext';
 import { useApplicationRuntime } from '../contexts/RecordsContext';
 import type { AppModelStatus } from '../hooks/appModelTypes';
 import { useLauncherShortcutBlocker } from '../hooks/useLauncherShortcut';
-import { measuredGraphState, MEASURED_NOTICE, prepareReport, reportMedicationKey } from '../reports/prepareReport';
+import {
+    estimatedGraphState,
+    measuredGraphState,
+    MEASURED_NOTICE,
+    prepareReport,
+    reportMedicationKey,
+} from '../reports/prepareReport';
 import type { ReportEstimateSource, ReportHormone, ReportRecords, ReportSelection } from '../reports/types';
 import { DocumentTooLargeError } from '../platform/contracts/files';
 import { createDayLabelFormatter, LOCALE_MAP } from '../utils/helpers';
@@ -105,15 +111,15 @@ export default function ReportOptions({
     }, []);
 
     const { records, otherModeUnavailable } = useMemo(() => {
-        const active = { events, labResults };
-        if (!selection.bothModes) return { records: active, otherModeUnavailable: false };
+        if (!selection.bothModes) return { records: { events, labResults }, otherModeUnavailable: false };
+        const active = { events: tagReportRows(events, mode), labResults: tagReportRows(labResults, mode) };
         try {
             const other = readOtherMode();
             const otherMode = mode === 'transfem' ? 'transmasc' : 'transfem';
             return {
                 records: {
-                    events: [...tagReportRows(events, mode), ...tagReportRows(other.events, otherMode)],
-                    labResults: [...tagReportRows(labResults, mode), ...tagReportRows(other.labResults, otherMode)],
+                    events: [...active.events, ...tagReportRows(other.events, otherMode)],
+                    labResults: [...active.labResults, ...tagReportRows(other.labResults, otherMode)],
                 },
                 otherModeUnavailable: false,
             };
@@ -138,19 +144,18 @@ export default function ReportOptions({
     const included = selection.medications;
     const checkedMeds = medications.filter(([key]) => included === null || included.includes(key));
     const allMeds = included === null || (medications.length > 0 && checkedMeds.length === medications.length);
-    const estimatedDrawn = report.charts.some(chart => chart.kind === 'estimated');
-    const estimatedUnplottable = report.unplottableCharts.some(chart => chart.kind === 'estimated');
+    const estimatedState = estimatedGraphState(report);
     const measuredState = measuredGraphState(report);
     const measuredNotice = MEASURED_NOTICE[measuredState];
     // Unplottable values can still be exported in the underlying records.
     const missingMeasured = measuredState === 'absent';
-    const missingEstimate = selection.estimatedGraph && !estimatedDrawn && !estimatedUnplottable;
+    const missingEstimate = estimatedState === 'absent';
     const modelFailed = estimateStatus === 'error';
     const retryBusy = estimateStatus === 'pending';
     const pendingRetry = retryBusy && retryFocused;
     let estimateHint: string | undefined;
-    if (selection.estimatedGraph && (modelFailed || pendingRetry)) estimateHint = estimateHints[estimateStatus];
-    else if (estimatedUnplottable) estimateHint = 'report.estimated_unplottable';
+    if (estimatedState === 'omitted') estimateHint = 'report.estimated_unplottable';
+    else if (estimatedState !== 'off' && (modelFailed || pendingRetry)) estimateHint = estimateHints[estimateStatus];
     else if (missingEstimate) estimateHint = estimateHints[estimate ? 'ready' : estimateStatus];
     // Keep the focused control mounted until the user moves or the report recovers.
     const retryVisible = selection.estimatedGraph && (modelFailed || retryFocused);
@@ -214,10 +219,12 @@ export default function ReportOptions({
     const list = useMemo(() => new Intl.ListFormat(LOCALE_MAP[lang]), [lang]);
     const shownMeds = new Set(report.events.map(reportMedicationKey));
     const shownHormones = new Set(report.labResults.map(labHormone));
-    const graphNames = report.charts.map(
-        chart =>
-            `${t(chart.kind === 'measured' ? 'report.measured' : 'report.estimated')} (${hormoneLabel(chart.hormone, t)})`,
-    );
+    const graphNames = report.charts.map(chart => {
+        const kind = t(chart.kind === 'measured' ? 'report.measured' : 'report.estimated');
+        const hormone = hormoneLabel(chart.hormone, t);
+        const mode = selection.bothModes ? ' · ' + reportModeLabel(chart.mode, t) : '';
+        return `${kind} (${hormone}${mode})`;
+    });
 
     return (
         <fieldset disabled={saving} className="min-w-0 space-y-5 py-4">
@@ -339,6 +346,9 @@ export default function ReportOptions({
                     <>
                         {measuredNotice && <p className="field-hint">{t(measuredNotice)}</p>}
                         {estimateHint && <p className="field-hint">{t(estimateHint)}</p>}
+                        {estimatedState === 'omitted' && pendingRetry && (
+                            <p className="field-hint">{t('model.loading')}</p>
+                        )}
                         {retryVisible && (
                             <button
                                 ref={retryButtonRef}

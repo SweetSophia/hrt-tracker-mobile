@@ -735,7 +735,7 @@ test('the saved PDF carries the selected records and leaves the other mode out',
     expect(text).not.toMatch(/^HRT mode$/m);
 });
 
-test('a combined PDF identifies the source mode of its rows and the estimate', async ({ page, context }, testInfo) => {
+test('a combined PDF identifies the source mode of its graphs and rows', async ({ page, context }, testInfo) => {
     await page.clock.setFixedTime(NOW);
     await seedStorage(
         context,
@@ -744,6 +744,10 @@ test('a combined PDF identifies the source mode of its rows and the estimate', a
                 reportLab,
                 { ...reportMascLab, id: 'synthetic-report-fem-testosterone', concValue: 28 },
             ]),
+            'hrt-masc-lab-results': JSON.stringify([
+                reportMascLab,
+                { ...reportLab, id: 'synthetic-report-masc-estradiol', concValue: 1000 },
+            ]),
         }),
     );
     await gotoApp(page);
@@ -751,18 +755,25 @@ test('a combined PDF identifies the source mode of its rows and the estimate', a
 
     await bothModesChoice(page).check();
     await estimatedChoice(page).check();
-    await expectCounts(page, { doses: 2, labs: 3 });
+    await measuredChoice(page).check();
+    await expectCounts(page, { doses: 2, labs: 4 });
     // Every medication on offer, and the one that takes them all.
     await expect(page.getByRole('group', { name: 'Medications' }).getByRole('checkbox')).toHaveCount(3);
+    await expect(page.getByText(/Measured lab results \(Estradiol · Feminizing HRT\)/)).toBeVisible();
+    await expect(page.getByText(/Measured lab results \(Estradiol · Masculinizing HRT\)/)).toBeVisible();
+    await expect(page.getByText(/Estimated hormone level \(Estradiol · Feminizing HRT\)/)).toBeVisible();
 
     const pdf = await download(page, () => saveReportButton(page).click(), `hrt-report-${DATE}.pdf`, testInfo);
     const text = reportText(pdf);
     expect(text.match(/^HRT mode$/gm)).toHaveLength(2);
     expect(text).toMatch(/Estradiol\s+95\s+pg\/mL\s+Feminizing HRT/);
+    expect(text).toMatch(/Estradiol\s+1000\s+pg\/mL\s+Masculinizing HRT/);
     expect(text).toMatch(/Testosterone\s+28\s+ng\/dL\s+Feminizing HRT/);
     expect(text).toMatch(/Testosterone\s+437\s+ng\/dL\s+Masculinizing HRT/);
     expect(text).toMatch(/1\.25\s*mg\s+Feminizing HRT/);
     expect(text).toMatch(/2\.5\s*mg\s+Masculinizing HRT/);
+    expect(text).toMatch(/^Estradiol\nMeasured lab results · Feminizing HRT$/m);
+    expect(text).toMatch(/^Estradiol\nMeasured lab results · Masculinizing HRT$/m);
     expect(text).toContain('HRT mode · Feminizing HRT');
 });
 

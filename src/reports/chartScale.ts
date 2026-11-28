@@ -41,8 +41,8 @@ export interface ScaledReportCharts {
     unplottable: ReportChart[];
 }
 
-/** Use one axis per hormone and unit. Discard unscalable series before comparing ranges. */
-export function scaleReportCharts(charts: readonly ReportChart[]): ScaledReportCharts {
+/** Share an axis for measurements and estimates of the same hormone within each mode. */
+export function scaleReportCharts(charts: readonly ReportChart[], bothModes: boolean): ScaledReportCharts {
     const ranges = new Map<string, { min: number; max: number }>();
     const candidates: { chart: ReportChart; group: string }[] = [];
     const unplottable: ReportChart[] = [];
@@ -59,7 +59,7 @@ export function scaleReportCharts(charts: readonly ReportChart[]): ScaledReportC
             unplottable.push(chart);
             continue;
         }
-        const group = chart.hormone + '|' + chart.unit;
+        const group = chart.hormone + '|' + chart.unit + (bothModes ? '|' + (chart.mode ?? '') : '');
         const range = ranges.get(group);
         ranges.set(group, { min: Math.min(min, range?.min ?? min), max: Math.max(max, range?.max ?? max) });
         candidates.push({ chart, group });

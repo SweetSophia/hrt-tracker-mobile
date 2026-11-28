@@ -1,5 +1,5 @@
 import { Route, convertToNgDl, convertToPgMl, isEstradiolEster, isTestosteroneEster } from '../../logic';
-import type { DoseEvent, LabResult } from '../../logic';
+import type { DoseEvent, HRTMode, LabResult } from '../../logic';
 import type { ReportCopyKey } from '../i18n/reportCopy';
 import { toDayKey } from '../utils/helpers';
 import { scaleReportCharts } from './chartScale';
@@ -14,6 +14,7 @@ import type {
 } from './types';
 
 const HORMONE_ORDER: readonly ReportHormone[] = ['E2', 'T'];
+const REPORT_MODE_ORDER: readonly (HRTMode | undefined)[] = ['transfem', 'transmasc', undefined];
 
 const CHART_UNITS: Record<ReportHormone, ReportChart['unit']> = { E2: 'pg/mL', T: 'ng/dL' };
 
@@ -262,19 +263,23 @@ export function prepareReport(
     const charts: ReportChart[] = [];
     if (!range.invalid) {
         if (selection.measuredGraph) {
+            const groups = selection.bothModes
+                ? REPORT_MODE_ORDER.map(mode => ({ mode, labs: labResults.filter(lab => lab.reportMode === mode) }))
+                : [{ mode: undefined, labs: labResults }];
             for (const hormone of HORMONE_ORDER) {
                 if (!selectedHormones.has(hormone)) continue;
-                const measured = measuredPoints(labResults, hormone);
-                // Nothing matched this hormone: there is no graph to draw and
-                // nothing that failed to draw.
-                if (!measured.points.length && !measured.omitted) continue;
-                charts.push({
-                    kind: 'measured',
-                    hormone,
-                    unit: CHART_UNITS[hormone],
-                    points: measured.points,
-                    omittedPoints: measured.omitted,
-                });
+                for (const { mode, labs } of groups) {
+                    const { points, omitted } = measuredPoints(labs, hormone);
+                    if (!points.length && !omitted) continue;
+                    charts.push({
+                        kind: 'measured',
+                        hormone,
+                        unit: CHART_UNITS[hormone],
+                        mode,
+                        points,
+                        omittedPoints: omitted,
+                    });
+                }
             }
         }
         if (selection.estimatedGraph && estimate) {
@@ -293,7 +298,7 @@ export function prepareReport(
         }
     }
 
-    const scaled = scaleReportCharts(charts);
+    const scaled = scaleReportCharts(charts, selection.bothModes);
     return {
         events,
         labResults,
@@ -351,3 +356,10 @@ export const MEASURED_NOTICE: Record<MeasuredGraphState, ReportCopyKey | null> =
     partial: 'report.measured_partial',
     drawn: null,
 };
+
+/** The estimate available to this report, independent of any worker refresh. */
+export function estimatedGraphState(report: PreparedReport): 'off' | 'absent' | 'omitted' | 'drawn' {
+    if (!report.selection.estimatedGraph) return 'off';
+    if (report.unplottableCharts.some(chart => chart.kind === 'estimated')) return 'omitted';
+    return report.charts.some(chart => chart.kind === 'estimated') ? 'drawn' : 'absent';
+}

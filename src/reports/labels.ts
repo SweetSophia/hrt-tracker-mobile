@@ -9,7 +9,7 @@
  * Pure and free of the PDF library, so a screen can import it without pulling
  * the renderer in.
  */
-import { ExtraKey, Route, isT_LabUnit, type DoseEvent, type LabResult } from '../../logic';
+import { ExtraKey, Route, isT_LabUnit, type DoseEvent, type HRTMode, type LabResult } from '../../logic';
 import type { Lang } from '../i18n/languages';
 import { LOCALE_MAP } from '../utils/helpers';
 import { clinicalUnit } from '../utils/clinicalUnit';
@@ -17,6 +17,8 @@ import { formatRecordDecimal } from '../utils/recordDecimal';
 import { supplyLabel } from '../utils/regimenText';
 
 export type T = (key: string) => string;
+
+export const reportModeLabel = (mode: HRTMode | undefined, t: T): string => (mode ? t(`mode.${mode}`) : '—');
 
 /** The locale the report follows: the app's language, as the app maps it. */
 export const reportLocale = (lang: Lang): string => LOCALE_MAP[lang] ?? 'en-US';

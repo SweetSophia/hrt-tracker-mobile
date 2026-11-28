@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { Ester, ExtraKey, Route, type DoseEvent, type LabResult, type SimulationResult } from '../logic';
 import {
     defaultReportSelection,
+    estimatedGraphState,
     measuredGraphState,
     prepareReport,
     reportMedicationKey,
@@ -366,6 +367,34 @@ describe('the measured graph', () => {
         expect(chart?.points[0]).toEqual({ timeH: at(2026, 9, 3, 8), value: 640 });
         expect(chart?.points[1].value).toBeCloseTo(288.42, 6);
     });
+
+    it('separates two modes and scales the estimate with measurements from its own mode', () => {
+        const { estimate } = estimateSource();
+        const report = prepareReport(
+            {
+                events: [],
+                labResults: [
+                    { ...lab('synthetic-transfem', 110, 12), reportMode: 'transfem' },
+                    { ...lab('synthetic-transmasc', 120, 1000), reportMode: 'transmasc' },
+                ],
+            },
+            selection({ range: 'all', bothModes: true, measuredGraph: true, estimatedGraph: true }),
+            NOW,
+            estimate,
+        );
+        const [feminizing, masculinizing, estimated] = report.charts;
+
+        expect(report.charts).toHaveLength(3);
+        expect(feminizing).toMatchObject({ kind: 'measured', mode: 'transfem', points: [{ timeH: 110, value: 12 }] });
+        expect(masculinizing).toMatchObject({
+            kind: 'measured',
+            mode: 'transmasc',
+            points: [{ timeH: 120, value: 1000 }],
+        });
+        expect(estimated).toMatchObject({ kind: 'estimated', mode: 'transfem', domain: feminizing.domain });
+        expect(estimated.domain[1]).toBeLessThan(1000);
+        expect(masculinizing.domain[1]).toBeGreaterThanOrEqual(1000);
+    });
 });
 
 describe('a measured result the report cannot draw', () => {
@@ -418,6 +447,16 @@ describe('a measured result the report cannot draw', () => {
 });
 
 describe('the estimated graph', () => {
+    it('distinguishes a computed but unplottable estimate from an absent estimate', () => {
+        const { estimate } = estimateSource({ calibrationFn: () => 1 });
+        estimate.simulation.concPGmL_E2 = SAMPLE_TIMES.map(() => Number.MAX_VALUE);
+        const records = { events: [], labResults: [] };
+        const chosen = selection({ range: 'all', estimatedGraph: true });
+
+        expect(estimatedGraphState(prepareReport(records, chosen, NOW))).toBe('absent');
+        expect(estimatedGraphState(prepareReport(records, chosen, NOW, estimate))).toBe('omitted');
+    });
+
     it('draws the Overview line, calibrated, and stops at the present', () => {
         const { estimate } = estimateSource();
         const report = prepareReport(

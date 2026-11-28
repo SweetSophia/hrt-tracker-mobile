@@ -18,7 +18,8 @@ Run it after a translation changes:
 
 Install the pinned fontTools version from requirements.txt and use Node 22.
 The upstream fonts and licences are cached by commit beneath
-`node_modules/.cache/report-fonts`.
+`node_modules/.cache/report-fonts`. Pass `--cache` to store them outside
+`node_modules` across dependency installs.
 
 Nothing is published until every font, the licence, the notices and the
 manifest are ready, so a failure while preparing them leaves the shipped
@@ -218,8 +219,11 @@ def format_manifest(manifest_path: Path) -> None:
         )
         if json.loads(result.stdout) != json.loads(manifest_text):
             raise ValueError("Prettier changed the manifest's contents")
-    except (subprocess.CalledProcessError, OSError, ValueError) as error:
-        raise RuntimeError("Could not format the font manifest") from error
+    except subprocess.CalledProcessError as error:
+        detail = (error.stderr or error.stdout or "").strip() or f"Prettier exited with status {error.returncode}"
+        raise RuntimeError(f"Could not format the font manifest: {detail}") from error
+    except (OSError, ValueError) as error:
+        raise RuntimeError(f"Could not format the font manifest: {error}") from error
     manifest_path.write_bytes(result.stdout.encode("utf-8"))
 
 

@@ -11,11 +11,20 @@ export function saveQualificationPdf(files: FileSavePort): Promise<FileSaveResul
     const report = prepareReport(
         {
             events: [
-                { id: 'synthetic-pdf-dose', route: Route.injection, ester: Ester.EV, doseMG: 12.5, timeH, extras: {} },
+                {
+                    id: 'synthetic-pdf-dose',
+                    route: Route.injection,
+                    ester: Ester.EV,
+                    doseMG: 12.5,
+                    timeH,
+                    extras: {},
+                    // The report covers both modes, so every row names its mode.
+                    reportMode: 'transfem',
+                },
             ],
             labResults: [
-                { id: 'synthetic-pdf-e2', timeH, concValue: 95, unit: 'pg/ml' },
-                { id: 'synthetic-pdf-t', timeH, concValue: 425, unit: 'ng/dl' },
+                { id: 'synthetic-pdf-e2', timeH, concValue: 95, unit: 'pg/ml', reportMode: 'transfem' },
+                { id: 'synthetic-pdf-t', timeH, concValue: 425, unit: 'ng/dl', reportMode: 'transmasc' },
             ],
         },
         { ...defaultReportSelection(), range: 'all', bothModes: true },

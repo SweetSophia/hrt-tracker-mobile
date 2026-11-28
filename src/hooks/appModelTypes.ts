@@ -21,7 +21,7 @@ export interface AppModelInput {
 }
 export interface AppModelState extends AppModelView {
     modelStatus: AppModelStatus;
-    /** Recent worker view for the same recorded inputs, even during a screen refresh or failure. */
+    /** Recent view for the same record scope and model inputs during a worker refresh or failure. */
     reportModel?: AppModelView;
     retryModel(): void;
     runForecast?: ForecastCompute;

@@ -25,7 +25,7 @@ interface ReportSeries {
     points: { timeH: number; value: number }[];
 }
 export type ReportChart = ReportSeries &
-    ({ kind: 'measured'; omittedPoints?: number } | { kind: 'estimated'; mode: HRTMode });
+    ({ kind: 'measured'; mode?: HRTMode; omittedPoints?: number } | { kind: 'estimated'; mode: HRTMode });
 export interface ReportEstimateSource {
     mode: HRTMode;
     events: readonly DoseEvent[];

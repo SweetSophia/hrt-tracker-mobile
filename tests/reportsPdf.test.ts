@@ -14,7 +14,13 @@ import { buildDomain } from '../src/reports/chartScale';
 import { drawChart } from '../src/reports/pdf/charts';
 import { drawParagraph, paragraphHeight } from '../src/reports/pdf/draw';
 import { reportFontCharacters } from '../src/reports/pdf/charset';
-import { MAX_DOCUMENT_BYTES, type FileSaveRequest } from '../src/platform/contracts/files';
+import {
+    DocumentTooLargeError,
+    MAX_DOCUMENT_BYTES,
+    type FileSavePort,
+    type FileSaveRequest,
+} from '../src/platform/contracts/files';
+import { saveQualificationPdf } from '../mobile/storageQualification/documentUi';
 import { reportText } from './helpers/reportText';
 
 const HOUR = 3600000;
@@ -700,5 +706,58 @@ describe('report fonts', () => {
         for (const font of Object.values(manifest.fonts)) {
             expect(font.bytes).toBeLessThan(120 * 1024);
         }
+    });
+});
+
+describe('storage qualification PDF fixture', () => {
+    it('names the mode every synthetic record came from', async () => {
+        const save = vi.fn<FileSavePort['save']>(async () => 'saved');
+        await expect(saveQualificationPdf({ save })).resolves.toBe('saved');
+        expect(save).toHaveBeenCalledOnce();
+        const text = reportText(save.mock.calls[0][0].bytes);
+        expect(text).toContain('Records from both HRT modes');
+        expect(text).toMatch(/Estradiol\n95\npg\/mL\nFeminizing HRT/);
+        expect(text).toMatch(/Testosterone\n425\nng\/dL\nMasculinizing HRT/);
+        expect(text).toMatch(/Estradiol valerate\s+injection\s+Injection\n12\.5 mg\nFeminizing HRT/);
+    });
+});
+
+describe('report PDF size limit', () => {
+    // jsPDF copies enumerable API extensions onto each new document.
+    const withDocumentSize = async (bytes: number, body: () => Promise<void>): Promise<void> => {
+        const original = Object.getOwnPropertyDescriptor(jsPDF.API, 'output');
+        Object.defineProperty(jsPDF.API, 'output', {
+            value: (format: string) => {
+                expect(format).toBe('arraybuffer');
+                return new ArrayBuffer(bytes);
+            },
+            enumerable: true,
+            configurable: true,
+        });
+        try {
+            await body();
+        } finally {
+            if (original) Object.defineProperty(jsPDF.API, 'output', original);
+            else Reflect.deleteProperty(jsPDF.API, 'output');
+        }
+    };
+
+    it('hands a document at the size limit to the file port', async () => {
+        await withDocumentSize(MAX_DOCUMENT_BYTES, async () => {
+            const save = vi.fn<FileSavePort['save']>(async () => 'saved');
+            await expect(saveReport(prepared(), 'en', translator('en'), { save }, NOW)).resolves.toBe('saved');
+            expect(save).toHaveBeenCalledOnce();
+            expect(save.mock.calls[0][0].bytes.byteLength).toBe(MAX_DOCUMENT_BYTES);
+        });
+    });
+
+    it('refuses an over-limit document before the file port is asked to save it', async () => {
+        await withDocumentSize(MAX_DOCUMENT_BYTES + 1, async () => {
+            const save = vi.fn<FileSavePort['save']>(async () => 'saved');
+            const result = saveReport(prepared(), 'en', translator('en'), { save }, NOW);
+            await expect(result).rejects.toBeInstanceOf(DocumentTooLargeError);
+            await expect(result).rejects.toMatchObject({ code: 'DOCUMENT_TOO_LARGE' });
+            expect(save).not.toHaveBeenCalled();
+        });
     });
 });

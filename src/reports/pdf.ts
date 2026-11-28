@@ -1,6 +1,6 @@
 import { jsPDF } from 'jspdf';
 import { autoTable } from 'jspdf-autotable';
-import { isLabAssay, type HRTMode } from '../../logic';
+import { isLabAssay } from '../../logic';
 import {
     DocumentTooLargeError,
     MAX_DOCUMENT_BYTES,
@@ -20,12 +20,13 @@ import {
     medicationLabel,
     parseCalendarDay,
     reportLocale,
+    reportModeLabel,
     resetReportDateFormatters,
     routeLabel,
     type T,
 } from './labels';
 import type { PreparedReport, ReportChart } from './types';
-import { measuredGraphState, MEASURED_NOTICE } from './prepareReport';
+import { estimatedGraphState, measuredGraphState, MEASURED_NOTICE } from './prepareReport';
 import { fill } from '../utils/regimenText';
 import { toDayKey } from '../utils/helpers';
 import { loadReportFont, REPORT_FONT_NAME } from './pdf/fonts';
@@ -42,6 +43,11 @@ const fileName = (generatedAt: Date): string => `hrt-report-${toDayKey(generated
 const HORMONE_ORDER = ['E2', 'T'] as const;
 
 const listFormat = (lang: Lang): Intl.ListFormat => new Intl.ListFormat(reportLocale(lang));
+
+const seriesLabel = (chart: ReportChart, t: T, includeMode: boolean): string => {
+    const name = t(chart.kind === 'measured' ? 'report.measured' : 'report.estimated');
+    return includeMode ? name + ' · ' + reportModeLabel(chart.mode, t) : name;
+};
 
 /**
  * The window every chart on the page shares.
@@ -78,7 +84,7 @@ const estimateNote = (
     bothModes: boolean,
 ): string => {
     const hint = t('report.estimate_hint');
-    const mode = bothModes ? t('settings.hrt_mode') + ' · ' + t(`mode.${chart.mode}`) + '\n' : '';
+    const mode = bothModes ? t('settings.hrt_mode') + ' · ' + reportModeLabel(chart.mode, t) + '\n' : '';
     let last = Number.NEGATIVE_INFINITY;
     for (const point of chart.points) {
         if (!Number.isFinite(point.timeH)) continue;
@@ -88,8 +94,6 @@ const estimateNote = (
     const through = fill(t('report.estimate_through'), { date: formatDayTime(lang, localDate(last)) });
     return mode + through + ' ' + hint;
 };
-
-const modeCell = (mode: HRTMode | undefined, t: T): string => (mode ? t(`mode.${mode}`) : '—');
 
 /** The date range as the reader sees it: the local days the report covers. */
 const rangeLabel = (report: PreparedReport, lang: Lang, t: T): string => {
@@ -201,12 +205,9 @@ export const buildReportDocument = async (
     } else {
         // Each graph is named after the hormone it is about, the way the chart
         // itself names it.
+        const { bothModes } = report.selection;
         const graphs = report.charts.map(
-            chart =>
-                hormoneLabel(chart.hormone, t) +
-                ' (' +
-                (chart.kind === 'measured' ? t('report.measured') : t('report.estimated')) +
-                ')',
+            chart => hormoneLabel(chart.hormone, t) + ' (' + seriesLabel(chart, t, bothModes) + ')',
         );
         // Only what the report actually holds: a selection can name a hormone
         // the report has no rows for, and a report is not a selection. An
@@ -216,7 +217,6 @@ export const buildReportDocument = async (
             hormoneLabel(hormone, t),
         );
         const medications = medicationNames(report, lang, t);
-        const { bothModes } = report.selection;
         const lines: MetaLine[] = [{ label: t('report.range'), value: rangeLabel(report, lang, t) }];
         if (bothModes) lines.push({ label: t('report.scope') });
         lines.push({
@@ -270,7 +270,7 @@ export const buildReportDocument = async (
                     x: left,
                     y,
                     width,
-                    series: chart.kind === 'measured' ? t('report.measured') : t('report.estimated'),
+                    series: seriesLabel(chart, t, bothModes && chart.kind === 'measured'),
                     note,
                     bounds,
                     domain: chart.domain,
@@ -282,14 +282,11 @@ export const buildReportDocument = async (
         // it, nothing could be drawn, or only some of it could be.
         const measuredNotice = MEASURED_NOTICE[measuredGraphState(report)];
         if (measuredNotice) paragraph(t(measuredNotice), TYPE.small, COLORS.muted);
-        if (report.selection.estimatedGraph) {
-            // An estimate that was computed but could not be drawn is not the
-            // same as an estimate that does not exist.
-            if (report.unplottableCharts.some(chart => chart.kind === 'estimated')) {
-                paragraph(t('report.estimated_unplottable'), TYPE.small, COLORS.muted);
-            } else if (!report.charts.some(chart => chart.kind === 'estimated')) {
-                paragraph(t('report.estimate_unavailable'), TYPE.small, COLORS.muted);
-            }
+        const estimatedState = estimatedGraphState(report);
+        if (estimatedState === 'omitted') {
+            paragraph(t('report.estimated_unplottable'), TYPE.small, COLORS.muted);
+        } else if (estimatedState === 'absent') {
+            paragraph(t('report.estimate_unavailable'), TYPE.small, COLORS.muted);
         }
 
         // Keep a table heading, its columns and the first row together.
@@ -306,7 +303,7 @@ export const buildReportDocument = async (
                 labValueLabel(lab, lang),
                 labUnitLabel(lab),
                 ...(showAssay ? [isLabAssay(lab.assay) ? t(`lab.assay.${lab.assay}`) : '—'] : []),
-                ...(bothModes ? [modeCell(lab.reportMode, t)] : []),
+                ...(bothModes ? [reportModeLabel(lab.reportMode, t)] : []),
             ]);
             autoTable(doc, {
                 startY: y,
@@ -351,7 +348,7 @@ export const buildReportDocument = async (
                 medicationLabel(event, t),
                 routeLabel(event, t),
                 doseLabel(event, lang, t),
-                ...(bothModes ? [modeCell(event.reportMode, t)] : []),
+                ...(bothModes ? [reportModeLabel(event.reportMode, t)] : []),
             ]);
             autoTable(doc, {
                 startY: y,
