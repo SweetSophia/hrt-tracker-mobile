@@ -6,7 +6,6 @@ import {
     canChooseFirstPlanDay,
     followingPlanDay,
     isPlanClockTime,
-    localPlanDay,
     planClockCount,
     validFirstPlanDay,
     type PlanScheduleRevision,
@@ -17,20 +16,18 @@ interface PlanClockFieldsProps {
     draft: PlanDraft;
     onChange: (patch: Partial<PlanDraft>) => void;
     schedule?: PlanScheduleRevision[];
-    today?: string;
+    today: string;
 }
 
 export default function PlanClockFields({ draft, onChange, schedule, today }: PlanClockFieldsProps) {
     const { t } = useTranslation();
     const id = React.useId();
-    const [openedDay] = React.useState(() => localPlanDay(Date.now()));
     const rhythm = parseFrequency(draft.freq);
     if (!rhythm) return null;
     const count = planClockCount(rhythm);
     if (!count) return null;
-    const day = today ?? openedDay;
-    const minDay = schedule ? followingPlanDay(day) : day;
-    const chooseFirstDay = canChooseFirstPlanDay(rhythm, schedule, day);
+    const minDay = schedule ? followingPlanDay(today) : today;
+    const chooseFirstDay = canChooseFirstPlanDay(rhythm, schedule, today);
     const latest = schedule?.[schedule.length - 1];
     const defaultDay =
         latest?.clockTimes.length && latest.everyDays === rhythm.everyDays && validFirstPlanDay(latest.firstDay, minDay)

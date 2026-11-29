@@ -201,6 +201,7 @@ interface OnboardingProps {
     session: UiSession;
     onWeightChange: (kg: number) => Promise<boolean>;
     plan: PlanItem[];
+    nowMs: number;
     onAddPlanItem: (item: PlanItem) => Promise<boolean>;
     onDeletePlanItem: (id: string) => Promise<boolean>;
     onDone: () => void;
@@ -229,6 +230,7 @@ const Onboarding: React.FC<OnboardingProps> = ({
     session,
     onWeightChange,
     plan,
+    nowMs,
     onAddPlanItem,
     onDeletePlanItem,
     onDone,
@@ -558,6 +560,7 @@ const Onboarding: React.FC<OnboardingProps> = ({
                     <PageHeader onBack={() => setAddingPlan(false)} title={t('plan.add')} />
                     <PlanWizard
                         plan={plan}
+                        nowMs={nowMs}
                         onAdd={async item => {
                             if (!(await onAddPlanItem(item))) return false;
                             setAddingPlan(false);

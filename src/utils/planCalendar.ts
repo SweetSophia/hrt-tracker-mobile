@@ -2,6 +2,7 @@ import { DoseEvent } from '../../logic';
 import { PlanItem, matchesItem, planStatus } from './plan';
 import {
     followingPlanDay,
+    handledPlanSlots,
     localPlanDay,
     nextClockSlot,
     planAgenda,
@@ -140,16 +141,10 @@ function timedSeries(item: PlanItem, events: DoseEvent[], nowMs: number): Calend
     const today = localPlanDay(nowMs);
     const firstDay = latest.effectiveOn > today ? latest.effectiveOn : today;
     const todayRows = planAgenda(item, events, nowMs)?.today ?? [];
-    const handled = new Set(todayRows.filter(row => row.ms < nowMs || row.status !== 'pending').map(row => row.slot));
-    const eventDays = new Map(
-        events.filter(event => matchesItem(item, event)).map(event => [event.id, localPlanDay(event.timeH * 3600000)]),
-    );
-    for (const outcome of item.outcomes ?? []) {
-        const day = outcome.slot.slice(0, 10);
-        if (day >= today && (outcome.eventId === null || eventDays.get(outcome.eventId) === day)) {
-            handled.add(outcome.slot);
-        }
-    }
+    const handled = new Set([
+        ...handledPlanSlots(item, events, nowMs),
+        ...todayRows.filter(row => row.ms < nowMs).map(row => row.slot),
+    ]);
     const repeating = planClockSeries(latest).map((series): CalendarSeries => {
         let first = nextClockSlot(series, firstDay);
         while (handled.has(`${first.day}T${first.time}`)) {
@@ -172,7 +167,7 @@ function timedSeries(item: PlanItem, events: DoseEvent[], nowMs: number): Calend
     // appointments once, followed by the new repeating series.
     if (firstDay === today) return repeating;
     const remaining = todayRows
-        .filter(row => row.ms >= nowMs && row.status === 'pending')
+        .filter(row => row.ms >= nowMs && !handled.has(row.slot))
         .map(row => ({ start: localSlot(row.day, row.time), key: row.slot }));
     return [...repeating, ...remaining];
 }

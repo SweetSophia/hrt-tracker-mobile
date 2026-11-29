@@ -13,7 +13,14 @@ import {
     isKnownEster,
     UNMODELLED_DRUGS,
 } from '../domain/engine';
-import { localPlanDay, planClockSlotsBetween, planScheduleOn, type PlanScheduleRevision } from './planOccurrences';
+import {
+    localPlanDay,
+    matchPlanDoses,
+    planClockSlotsBetween,
+    planScheduleOn,
+    type PlanOccurrenceOutcome,
+    type PlanScheduleRevision,
+} from './planOccurrences';
 
 /**
  * A regimen: one drug by one route at a steady interval. The forward-looking
@@ -51,7 +58,12 @@ export interface Regimen {
     sinceH: number;
     /** From the plan: its doses are matched by drug and route alone, since a logged amount can drift from the planned one. */
     loose?: boolean;
-    planSchedule?: { revisions: PlanScheduleRevision[]; handled: string[] };
+    planSchedule?: {
+        revisions: PlanScheduleRevision[];
+        handled: string[];
+        activeClock?: PlanScheduleRevision;
+        outcomes?: PlanOccurrenceOutcome[];
+    };
     /** The amounts this regimen was seen at, when the log's doses drift slightly around its usual amount. */
     doseRange?: [number, number];
 }
@@ -343,12 +355,36 @@ export interface Adherence {
     jitterSdH: number;
 }
 
+function variance(values: number[]): number {
+    const mean = values.reduce((sum, value) => sum + value, 0) / values.length;
+    return values.reduce((sum, value) => sum + (value - mean) ** 2, 0) / values.length;
+}
+
+function clockAdherence(
+    r: Regimen,
+    events: DoseEvent[],
+    revision: PlanScheduleRevision,
+    outcomes: PlanOccurrenceOutcome[] | undefined,
+): Adherence {
+    const startH = planDayStartH(revision.effectiveOn);
+    const doses = events.filter(event => regimenMatches(r, event) && event.timeH >= startH && event.timeH <= r.lastH);
+    const item = { id: r.key, route: r.route, ester: r.ester, schedule: [revision], outcomes };
+    const matched = matchPlanDoses(item, doses).sort((a, b) => a.ms - b.ms);
+    if (matched.length < 2) return { missRate: 0, jitterSdH: 0 };
+    // Measure the slots between the first and last observation of this revision.
+    const slots = planClockSlotsBetween([revision], matched[0].ms, matched[matched.length - 1].ms);
+    const missRate = Math.max(0, Math.min(0.5, 1 - (matched.length - 1) / (slots.length - 1)));
+    const offsets = matched.map(({ event, ms }) => event.timeH - ms / 3600000);
+    return { missRate, jitterSdH: Math.sqrt(variance(offsets)) };
+}
+
 /**
- * How this person actually keeps to a schedule, measured from their own log:
- * gaps that span two intervals are a missed dose, and how far each dose lands
- * from its slot is the timing spread.
+ * Measure adherence against the configured slots or infer it from gaps for
+ * regimens without clock times.
  */
 export function adherenceOf(r: Regimen, events: DoseEvent[]): Adherence {
+    const schedule = r.planSchedule;
+    if (schedule?.activeClock) return clockAdherence(r, events, schedule.activeClock, schedule.outcomes);
     const times = events
         .filter(e => regimenMatches(r, e) && e.timeH >= r.sinceH && e.timeH <= r.lastH)
         .map(e => e.timeH)
@@ -362,10 +398,8 @@ export function adherenceOf(r: Regimen, events: DoseEvent[]): Adherence {
         offsets.push(times[i] - times[i - 1] - k * r.intervalH);
     }
     const missRate = Math.max(0, Math.min(0.5, 1 - (times.length - 1) / slots));
-    const mean = offsets.reduce((a, x) => a + x, 0) / offsets.length;
-    const variance = offsets.reduce((a, x) => a + (x - mean) ** 2, 0) / offsets.length;
     // A gap is the difference of two independent slot offsets, so its spread is √2 × one dose's.
-    return { missRate, jitterSdH: Math.sqrt(variance / 2) };
+    return { missRate, jitterSdH: Math.sqrt(variance(offsets) / 2) };
 }
 
 const RUNS = 48;

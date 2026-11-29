@@ -113,6 +113,56 @@ test('a timed plan can log and undo an off-day dose from Overview', async ({ pag
     await expect(take).toBeVisible();
 });
 
+test('the add wizard updates its date validation after local midnight', async ({ page, context }) => {
+    await page.clock.install({ time: `${today}T23:58:00Z` });
+    await seedStorage(context, baseStorage());
+    await gotoApp(page);
+    await page.getByRole('button', { name: 'Medication plan', exact: true }).click();
+    await page.getByRole('button', { name: 'Injection', exact: true }).click();
+    const next = page.getByRole('button', { name: 'Next', exact: true });
+    await next.click();
+    await next.click();
+    await next.click();
+    await page.getByRole('button', { name: 'Weekly', exact: true }).click();
+    await page.getByRole('switch', { name: 'Set dose times' }).click();
+    await page.getByLabel('Dose 1 time', { exact: true }).fill('08:00');
+    const firstDay = page.getByLabel('First scheduled date', { exact: true });
+    const add = page.getByRole('button', { name: 'Add', exact: true });
+    await firstDay.fill('2026-03-02');
+    await firstDay.fill(today);
+    await expect(add).toBeEnabled();
+    await page.clock.fastForward(3 * 60_000);
+    await expect(firstDay).toHaveAttribute('min', tomorrow);
+    await expect(firstDay).toHaveAccessibleDescription('Choose a valid first scheduled date.');
+    await expect(add).toBeDisabled();
+    await firstDay.fill('2026-03-05');
+    await add.click();
+    await expect
+        .poll(() => readStorage(page, 'hrt-plan'))
+        .toEqual([
+            expect.objectContaining({
+                schedule: [expect.objectContaining({ effectiveOn: tomorrow, firstDay: '2026-03-05' })],
+            }),
+        ]);
+});
+
+test('keeps the application site visible for a gel schedule starting tomorrow', async ({ page, context }) => {
+    await page.clock.setFixedTime(now);
+    const gel = {
+        ...weekly,
+        id: 'gel',
+        route: 'gel',
+        ester: 'E2',
+        extras: { gelSite: 1 },
+        everyDays: 1,
+        schedule: [{ effectiveOn: tomorrow, firstDay: tomorrow, everyDays: 1, timesPerDay: 1, clockTimes: ['08:00'] }],
+    };
+    await seedStorage(context, baseStorage({ 'hrt-plan': JSON.stringify([gel]) }));
+    await gotoApp(page);
+    await page.getByRole('button', { name: 'Medication plan', exact: true }).click();
+    await expect(page.getByRole('button', { name: /gel.*Thigh.*From tomorrow.*08:00/i })).toBeVisible();
+});
+
 test('changing a timed cadence asks for a first scheduled date and labels the pending plan', async ({
     page,
     context,

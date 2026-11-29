@@ -2,6 +2,7 @@ import { DoseEvent, Ester, ExtraKey, GNRH_AGONISTS, Route, isDrugCode } from '..
 import { Regimen, hormoneOf, lapseH } from './regimen';
 import {
     followingPlanDay,
+    handledPlanSlots,
     localPlanDay,
     nextPlanOccurrence,
     planAgenda,
@@ -358,31 +359,6 @@ export const planEvent = (item: PlanItem, id: string, nowMs: number): DoseEvent 
     timeH: nowMs / 3600000,
 });
 
-/** Forecasts already include recorded doses. Match each one to a slot on its own day. */
-function handledClockSlots(item: PlanItem, matching: DoseEvent[], nowH: number): string[] {
-    const today = localPlanDay(nowH * 3600000);
-    const todayStart = dayStartH(nowH);
-    const handled =
-        item.outcomes
-            ?.filter(outcome => outcome.eventId === null && outcome.slot.slice(0, 10) >= today)
-            .map(outcome => outcome.slot) ?? [];
-    const byDay = new Map<string, DoseEvent[]>();
-    for (const dose of matching) {
-        if (dose.timeH < todayStart) continue;
-        const day = localPlanDay(dose.timeH * 3600000);
-        const doses = byDay.get(day) ?? [];
-        doses.push(dose);
-        byDay.set(day, doses);
-    }
-    for (const doses of byDay.values()) {
-        const latestH = doses.reduce((latest, dose) => Math.max(latest, dose.timeH), -Infinity);
-        for (const row of planAgenda(item, doses, latestH * 3600000)?.today ?? []) {
-            if (row.status === 'logged') handled.push(row.slot);
-        }
-    }
-    return handled;
-}
-
 /**
  * The plan in the shape the forward-looking features work with (the what-if,
  * blood test timing, supply run-out). With a plan they follow it; they only
@@ -393,7 +369,8 @@ export function regimensFromPlan(plan: PlanItem[], events: DoseEvent[], nowH: nu
         .map(item => {
             const nowMs = nowH * 3600000;
             const today = localPlanDay(nowMs);
-            const rhythm = planScheduleOn(item.schedule, today) ?? item;
+            const active = planScheduleOn(item.schedule, today);
+            const rhythm = active ?? item;
             const intervalH = (rhythm.everyDays * 24) / Math.max(1, rhythm.timesPerDay);
             const matching = events.filter(event => matchesItem(item, event));
             const all = matching.map(event => event.timeH).sort((a, b) => a - b);
@@ -412,7 +389,11 @@ export function regimensFromPlan(plan: PlanItem[], events: DoseEvent[], nowH: nu
             const hasClockTimes = remaining?.some(revision => revision.clockTimes.length);
             const planSchedule =
                 remaining && (remaining.length > 1 || hasClockTimes)
-                    ? { revisions: remaining, handled: hasClockTimes ? handledClockSlots(item, matching, nowH) : [] }
+                    ? {
+                          revisions: remaining,
+                          handled: hasClockTimes ? handledPlanSlots(item, matching, nowMs) : [],
+                          ...(active?.clockTimes.length ? { activeClock: active, outcomes: item.outcomes } : {}),
+                      }
                     : undefined;
             const agenda = hasClockTimes ? planAgenda(item, matching, nowMs) : null;
             const next =

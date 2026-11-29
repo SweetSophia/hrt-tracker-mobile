@@ -22,6 +22,7 @@ import {
     freshDraft,
     patchPlanDraft,
 } from '../utils/plan';
+import { localPlanDay } from '../utils/planOccurrences';
 import { asTitle, frequencyLabel, gelSiteName, productNames, regimenLabel, supplyLabel } from '../utils/regimenText';
 import { scrollParent } from '../utils/scrollParent';
 
@@ -73,6 +74,7 @@ const Row: React.FC<RowProps> = ({ on, onClick, title, desc, note, mark }) => (
 
 interface PlanWizardProps {
     plan: PlanItem[];
+    nowMs: number;
     onAdd: (item: PlanItem) => Promise<boolean>;
     onCancel: () => void;
     /** Its bar of buttons sits above the phone's bottom bar, as on the Plan
@@ -90,7 +92,7 @@ interface PlanWizardProps {
  * route, so the later screens open already answered and Next is enough when
  * the usual fits.
  */
-const PlanWizard: React.FC<PlanWizardProps> = ({ plan, onAdd, onCancel, aboveNav = true }) => {
+const PlanWizard: React.FC<PlanWizardProps> = ({ plan, nowMs, onAdd, onCancel, aboveNav = true }) => {
     const { t } = useTranslation();
     const { mode } = useHRTMode();
 
@@ -128,7 +130,7 @@ const PlanWizard: React.FC<PlanWizardProps> = ({ plan, onAdd, onCancel, aboveNav
     ];
     const step = steps[Math.min(at, steps.length - 1)];
     const isLast = at >= steps.length - 1;
-    const item = draft && draftToItem(draft, 'draft');
+    const item = draft && draftToItem(draft, 'draft', undefined, nowMs);
     // Each step waits only on its own answer. Waiting on the whole item let a
     // half-typed rhythm on the last step disable Next on every step before
     // it, once Back had been pressed, with no way out but Cancel.
@@ -151,11 +153,10 @@ const PlanWizard: React.FC<PlanWizardProps> = ({ plan, onAdd, onCancel, aboveNav
             go(at + 1);
             return;
         }
-        const done = draft && draftToItem(draft, uuidv4());
-        if (done) {
+        if (item) {
             saving.current = true;
             try {
-                await onAdd(done);
+                await onAdd({ ...item, id: uuidv4() });
             } finally {
                 saving.current = false;
             }
@@ -358,7 +359,7 @@ const PlanWizard: React.FC<PlanWizardProps> = ({ plan, onAdd, onCancel, aboveNav
                                 </div>
                             </div>
                             <div className="mt-4 pb-3">
-                                <PlanClockFields draft={draft} onChange={patch} />
+                                <PlanClockFields draft={draft} onChange={patch} today={localPlanDay(nowMs)} />
                             </div>
                         </div>
                     )}

@@ -135,15 +135,16 @@ interface PlanProps {
     onDelete: (id: string) => Promise<boolean>;
     /** The log, for the time of day each drug is usually taken at. */
     events: DoseEvent[];
-    nowH: number;
+    nowMs: number;
 }
 
-const Plan: React.FC<PlanProps> = ({ onBack, plan, onSave, onDelete, events, nowH }) => {
+const Plan: React.FC<PlanProps> = ({ onBack, plan, onSave, onDelete, events, nowMs }) => {
     const { t, lang } = useTranslation();
     const { mode } = useHRTMode();
     const { showDialog } = useDialog();
     const runtime = useApplicationRuntime();
-    const today = localPlanDay(nowH * 3600000);
+    const today = localPlanDay(nowMs);
+    const nowH = nowMs / 3600000;
 
     // Nothing left to add once every drug of every route is in the plan.
     const canAdd = (Object.keys(PLAN_DRUGS[mode]) as Route[]).some(r =>
@@ -166,7 +167,7 @@ const Plan: React.FC<PlanProps> = ({ onBack, plan, onSave, onDelete, events, now
         setEdit(itemToDraft(item));
     };
     const saveEdit = async (item: PlanItem) => {
-        const next = edit && draftToItem(edit, item.id, item);
+        const next = edit && draftToItem(edit, item.id, item, nowMs);
         if (!next) return;
         if (!(await onSave(next))) return;
         setOpenId(null);
@@ -205,6 +206,7 @@ const Plan: React.FC<PlanProps> = ({ onBack, plan, onSave, onDelete, events, now
                 <PageHeader onBack={cancelAdding} title={t('plan.add')} />
                 <PlanWizard
                     plan={plan}
+                    nowMs={nowMs}
                     onAdd={async item => {
                         if (!(await onSave(item))) return false;
                         setAdding(false);
@@ -242,6 +244,11 @@ const Plan: React.FC<PlanProps> = ({ onBack, plan, onSave, onDelete, events, now
                             const latest = item.schedule?.[item.schedule.length - 1];
                             const active = planScheduleOn(item.schedule, today);
                             const pending = latest && latest.effectiveOn > today ? latest : undefined;
+                            const cadence =
+                                active || !pending ? scheduleLabel(active ?? item, t, active?.clockTimes) : '';
+                            const site =
+                                item.route === Route.gel ? gelSiteName(item.extras[ExtraKey.gelSite] ?? 0, t) : '';
+                            const details = [cadence, site].filter(Boolean).join(', ');
                             return (
                                 <div key={item.id}>
                                     <button
@@ -253,12 +260,8 @@ const Plan: React.FC<PlanProps> = ({ onBack, plan, onSave, onDelete, events, now
                                         <Doodle name={item.route} />
                                         <div className="flex-1 min-w-0">
                                             <p className={`text-sm font-medium ${on}`}>{regimenLabel(item, t)}</p>
-                                            {(active || !pending) && (
-                                                <p className={`text-xs mt-0.5 leading-relaxed ${muted}`}>
-                                                    {scheduleLabel(active ?? item, t, active?.clockTimes)}
-                                                    {item.route === Route.gel &&
-                                                        `, ${gelSiteName(item.extras[ExtraKey.gelSite] ?? 0, t)}`}
-                                                </p>
+                                            {details && (
+                                                <p className={`text-xs mt-0.5 leading-relaxed ${muted}`}>{details}</p>
                                             )}
                                             {pending && (
                                                 <p className={`text-xs mt-0.5 leading-relaxed ${muted}`}>
@@ -325,7 +328,7 @@ const Plan: React.FC<PlanProps> = ({ onBack, plan, onSave, onDelete, events, now
                                                     </button>
                                                     <button
                                                         type="button"
-                                                        disabled={!edit || !draftToItem(edit, item.id, item)}
+                                                        disabled={!edit || !draftToItem(edit, item.id, item, nowMs)}
                                                         onClick={() => saveEdit(item)}
                                                         className={`${headerActionAccent} disabled:opacity-40`}
                                                     >

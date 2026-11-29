@@ -11,7 +11,7 @@ import {
 } from '../src/utils/plan';
 import { localPlanDay, planAgenda, planOccurrencesOn } from '../src/utils/planOccurrences';
 import { planToCalendar } from '../src/utils/planCalendar';
-import { dosesAhead } from '../src/utils/regimen';
+import { adherenceOf, dosesAhead } from '../src/utils/regimen';
 
 const initialTimezone = process.env.TZ;
 afterEach(() => {
@@ -176,6 +176,19 @@ describe('timed medication plan', () => {
         expect(planAgenda(item, [moved], at('2026-03-03', '07:00'))?.today[0].status).toBe('pending');
     });
 
+    it('excludes a future slot covered by a dose moved to that day and exports the original slot', () => {
+        const item = { ...timed(), outcomes: [{ slot: '2026-03-03T07:15', eventId: 'corrected-dose' }] };
+        const moved = planEvent(item, 'corrected-dose', at('2026-03-05', '07:00'));
+        const ics = planToCalendar(
+            [item],
+            [moved],
+            { title: () => 'Medicine', note: 'Plan' },
+            at('2026-03-03', '06:45'),
+        );
+        expect(ics).toContain('DTSTART:20260303T071500');
+        expect(ics).toContain('EXDATE:20260305T071500');
+    });
+
     it('projects the remaining scheduled slots without adding exposure for a skip', () => {
         const item = { ...timed(), outcomes: [{ slot: '2026-03-03T07:15', eventId: null }] };
         const from = clock('2026-03-03', '06:45');
@@ -185,6 +198,41 @@ describe('timed medication plan', () => {
             clock('2026-03-04', '07:15'),
             clock('2026-03-04', '19:30'),
         ]);
+    });
+
+    it('measures on-time adherence against uneven clock slots', () => {
+        const item = draftToItem(
+            { ...oral, freq: 'd2', clockTimes: ['08:00', '10:00'] },
+            'plan',
+            undefined,
+            at('2026-03-03', '06:30'),
+        )!;
+        const doses = ['2026-03-03', '2026-03-04', '2026-03-05'].flatMap(day =>
+            ['08:00', '10:00'].map(time => planEvent(item, `${day}T${time}`, at(day, time))),
+        );
+        const [regimen] = regimensFromPlan([item], doses, clock('2026-03-05', '12:00'));
+        expect(adherenceOf(regimen, doses)).toEqual({ missRate: 0, jitterSdH: 0 });
+    });
+
+    it('counts a missing clock slot and uses an explicit link to measure timing spread', () => {
+        const item = draftToItem(
+            { ...oral, freq: 'd2', clockTimes: ['08:00', '10:00'] },
+            'plan',
+            undefined,
+            at('2026-03-03', '06:30'),
+        )!;
+        const doses = [
+            planEvent(item, 'late', at('2026-03-03', '09:30')),
+            planEvent(item, 'on-time', at('2026-03-03', '10:00')),
+            planEvent(item, 'next-day', at('2026-03-04', '10:00')),
+        ];
+        item.outcomes = [{ slot: '2026-03-03T08:00', eventId: 'late' }];
+        const now = at('2026-03-04', '12:00');
+        const pending = draftToItem({ ...itemToDraft(item), clockTimes: ['11:00', '13:00'] }, item.id, item, now)!;
+        const [regimen] = regimensFromPlan([pending], doses, now / 3600000);
+        const habits = adherenceOf(regimen, doses);
+        expect(habits.missRate).toBeCloseTo(1 / 3);
+        expect(habits.jitterSdH).toBeCloseTo(Math.sqrt(0.5));
     });
 
     it('projects earlier slots and replaces only the slot covered by a future entry', () => {
@@ -198,6 +246,18 @@ describe('timed medication plan', () => {
             clock('2026-03-04', '07:15'),
             clock('2026-03-04', '19:30'),
             clock('2026-03-05', '19:30'),
+        ]);
+    });
+
+    it('matches fractional-hour entries without rounding away the most recent dose', () => {
+        process.env.TZ = 'UTC';
+        const item = timed();
+        const from = clock('2026-03-03', '06:45');
+        const recorded = { ...planEvent(item, 'imported', at('2026-03-03', '08:00')), timeH: 492368.00000000023 };
+        expect((recorded.timeH * 3600000) / 3600000).toBeLessThan(recorded.timeH);
+        const regimens = regimensFromPlan([item], [recorded], from);
+        expect(dosesAhead(regimens, from, clock('2026-03-03', '21:00')).map(dose => dose.timeH)).toEqual([
+            clock('2026-03-03', '19:30'),
         ]);
     });
 

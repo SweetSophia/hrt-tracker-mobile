@@ -911,6 +911,7 @@ const AppContent = ({ session }: { session: UiSession }) => {
                     weight={weight}
                     onWeightChange={setWeight}
                     plan={plan}
+                    nowMs={currentTime.getTime()}
                     onAddPlanItem={savePlanItem}
                     onDeletePlanItem={deletePlanItem}
                     onDone={() => {
@@ -1044,7 +1045,7 @@ const AppContent = ({ session }: { session: UiSession }) => {
                                 onSave={savePlanItem}
                                 onDelete={deletePlanItem}
                                 events={events}
-                                nowH={nowH}
+                                nowMs={currentTime.getTime()}
                             />
                         )}
 

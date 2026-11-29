@@ -29,6 +29,8 @@ const minuteClock = (minute: number): string => `${pad(Math.floor(minute / 60))}
 const wallTime = (day: string, time: string): number => new Date(`${day}T${time}:00`).getTime();
 
 type Rhythm = Pick<PlanItem, 'everyDays' | 'timesPerDay'>;
+type ScheduledItem = Pick<PlanItem, 'id' | 'schedule'>;
+type AgendaItem = ScheduledItem & Pick<PlanItem, 'route' | 'ester' | 'outcomes'>;
 
 export interface PlanScheduleRevision extends Rhythm {
     /** Inclusive local date when this revision takes effect. */
@@ -205,7 +207,7 @@ function occurrence(itemId: string, day: string, time: string): PlanOccurrence {
     return { id: JSON.stringify([itemId, slot]), slot, day, time, ms: wallTime(day, time) };
 }
 
-export function planOccurrencesOn(item: PlanItem, day: string): PlanOccurrence[] {
+export function planOccurrencesOn(item: ScheduledItem, day: string): PlanOccurrence[] {
     const revision = planScheduleOn(item.schedule, day);
     if (!revision?.clockTimes.length) return [];
     return planClockSeries(revision).flatMap(series =>
@@ -213,7 +215,7 @@ export function planOccurrencesOn(item: PlanItem, day: string): PlanOccurrence[]
     );
 }
 
-export function nextPlanOccurrence(item: PlanItem, day: string): PlanOccurrence | undefined {
+export function nextPlanOccurrence(item: ScheduledItem, day: string): PlanOccurrence | undefined {
     let next: PlanOccurrence | undefined;
     item.schedule?.forEach((revision, index, schedule) => {
         const end = schedule[index + 1]?.effectiveOn;
@@ -257,7 +259,7 @@ export function planClockSlotsBetween(
 
 /** Use valid links for today's slots first, then match remaining doses to the closest free slot. */
 export function planAgenda(
-    item: PlanItem,
+    item: AgendaItem,
     events: DoseEvent[],
     nowMs: number,
 ): { today: PlanOccurrenceRow[]; next?: PlanOccurrence; offDayDose?: DoseEvent } | null {
@@ -283,18 +285,25 @@ export function planAgenda(
         );
         return { today: [], next, offDayDose };
     }
+    return { today: matchPlanRows(slots, item.outcomes, dosesToday) };
+}
 
-    const outcomes = new Map(item.outcomes?.map(outcome => [outcome.slot, outcome.eventId]));
-    const byId = new Map(dosesToday.map(event => [event.id, event]));
+function matchPlanRows(
+    slots: PlanOccurrence[],
+    outcomes: PlanOccurrenceOutcome[] | undefined,
+    doses: DoseEvent[],
+): PlanOccurrenceRow[] {
+    const outcomeBySlot = new Map(outcomes?.map(outcome => [outcome.slot, outcome.eventId]));
+    const byId = new Map(doses.map(event => [event.id, event]));
     const today = slots.map<PlanOccurrenceRow>(slot => {
-        const id = outcomes.get(slot.slot);
+        const id = outcomeBySlot.get(slot.slot);
         if (id === null) return { ...slot, status: 'skipped' };
         const event = id ? byId.get(id) : undefined;
         return event ? { ...slot, status: 'logged', event } : { ...slot, status: 'pending' };
     });
     // A dose moved to a new day in History is available to that day's agenda.
     const claimed = new Set(today.flatMap(row => (row.event ? [row.event.id] : [])));
-    const manual = dosesToday.filter(event => !claimed.has(event.id));
+    const manual = doses.filter(event => !claimed.has(event.id));
     for (const event of manual.sort((a, b) => a.timeH - b.timeH)) {
         const ms = event.timeH * HOUR_MS;
         let closest: PlanOccurrenceRow | undefined;
@@ -306,5 +315,43 @@ export function planAgenda(
         closest.status = 'logged';
         closest.event = event;
     }
-    return { today };
+    return today;
+}
+
+/** Match records one local day at a time using the same rules as Overview. */
+export function matchPlanDoses(
+    item: AgendaItem,
+    events: DoseEvent[],
+): { slot: string; ms: number; event: DoseEvent }[] {
+    const byDay = new Map<string, { doses: DoseEvent[]; outcomes: PlanOccurrenceOutcome[] }>();
+    for (const event of events) {
+        if (event.route !== item.route || event.ester !== item.ester) continue;
+        const day = localPlanDay(event.timeH * HOUR_MS);
+        const records = byDay.get(day) ?? { doses: [], outcomes: [] };
+        records.doses.push(event);
+        byDay.set(day, records);
+    }
+    for (const outcome of item.outcomes ?? []) byDay.get(outcome.slot.slice(0, 10))?.outcomes.push(outcome);
+    const matched: { slot: string; ms: number; event: DoseEvent }[] = [];
+    for (const [day, { doses, outcomes }] of byDay) {
+        for (const row of matchPlanRows(planOccurrencesOn(item, day), outcomes, doses)) {
+            if (row.event) matched.push({ slot: row.slot, ms: row.ms, event: row.event });
+        }
+    }
+    return matched;
+}
+
+/** Forecasts and exported reminders both account for any dose already in the log. */
+export function handledPlanSlots(item: AgendaItem, events: DoseEvent[], nowMs: number): string[] {
+    const today = localPlanDay(nowMs);
+    const todayStart = wallTime(today, '00:00') / HOUR_MS;
+    const skipped =
+        item.outcomes
+            ?.filter(outcome => outcome.eventId === null && outcome.slot.slice(0, 10) >= today)
+            .map(outcome => outcome.slot) ?? [];
+    const logged = matchPlanDoses(
+        item,
+        events.filter(dose => dose.timeH >= todayStart),
+    );
+    return [...skipped, ...logged.map(row => row.slot)];
 }
