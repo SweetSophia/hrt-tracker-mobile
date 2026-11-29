@@ -9,6 +9,18 @@ export class BackupDocumentError extends Error {}
 type BackupDocument =
     { kind: BackupIntent | 'records'; payload: unknown } | { kind: 'cancelled' | 'invalid-replacement' };
 
+/** Use fixed diagnostic labels because error names and messages can contain record data. */
+export function backupFailureKind(error: unknown): string {
+    if (error instanceof TypeError) return 'TypeError';
+    if (error instanceof RangeError) return 'RangeError';
+    if (error instanceof ReferenceError) return 'ReferenceError';
+    if (error instanceof SyntaxError) return 'SyntaxError';
+    if (error instanceof DOMException) {
+        return error.name === 'QuotaExceededError' ? 'QuotaExceededError' : 'DOMException';
+    }
+    return error instanceof Error ? 'Error' : 'Unknown error';
+}
+
 export async function protectBackupDocument(plaintext: string, password: string): Promise<string> {
     if (!password) throw new Error('A backup password is required.');
     // Reject oversized ciphertext before allocating its base64 representation on the phone.

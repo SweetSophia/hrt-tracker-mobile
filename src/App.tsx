@@ -16,7 +16,7 @@ import PageLoading from './components/PageLoading';
 import { isAppTheme, type AppTheme } from './constants';
 import { isColorPalette, type ColorPalette } from './appearance/palettes';
 import { DoseEvent, encryptData } from '../logic';
-import { protectBackupDocument } from './utils/backupDocument';
+import { backupFailureKind, protectBackupDocument } from './utils/backupDocument';
 import { DocumentTooLargeError } from './platform/contracts/files';
 import { v4 as uuidv4 } from 'uuid';
 import { PlanItem, planEvent } from './utils/plan';
@@ -746,7 +746,8 @@ const AppContent = ({ session }: { session: UiSession }) => {
         let report: ReturnType<typeof buildCompleteBackupBundle>;
         try {
             report = completeBackupRef.current.build();
-        } catch {
+        } catch (err) {
+            console.warn('Complete backup build failed:', backupFailureKind(err));
             showDialog('alert', t('export.complete_failed'));
             return false;
         }
