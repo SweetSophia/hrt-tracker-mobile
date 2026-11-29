@@ -123,12 +123,16 @@ it('commits skips without adding or changing a dose event', () => {
     expect(JSON.parse(updated['hrt-plan'])[0].outcomes).toEqual([]);
 });
 
-it.each([true, false])('blocks a second quick log for a later dose on the same day (linked: %s)', linked => {
+it.each([
+    { linked: true, time: '23:00' },
+    { linked: false, time: '19:31' },
+    { linked: false, time: '20:00' },
+])('blocks a second quick log for the $time entry (linked: $linked)', ({ linked, time }) => {
     const day = '2026-03-05';
-    const stamp = new Date(`${day}T09:00:00`).getTime();
-    const item = draftToItem({ ...freshDraft(Route.oral, Ester.E2), clockTimes: ['20:00'] }, 'pill', undefined, stamp)!;
-    const slot = `${day}T20:00`;
-    const scheduled = { ...event('scheduled'), timeH: new Date(`${slot}:00`).getTime() / 3600000 };
+    const slot = `${day}T19:30`;
+    const stamp = new Date(`${slot}:00`).getTime();
+    const item = draftToItem({ ...freshDraft(Route.oral, Ester.E2), clockTimes: ['19:30'] }, 'pill', undefined, stamp)!;
+    const scheduled = { ...event('scheduled'), timeH: new Date(`${day}T${time}:00`).getTime() / 3600000 };
     if (linked) item.outcomes = [{ slot, eventId: scheduled.id }];
     const input = context({ 'hrt-plan': JSON.stringify([item]), 'hrt-events': JSON.stringify([scheduled]) });
     for (const action of [{ kind: 'take', eventId: 'duplicate', removalId: 'remove' }, { kind: 'skip' }] as const) {

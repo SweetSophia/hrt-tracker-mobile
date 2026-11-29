@@ -90,6 +90,7 @@ export const YUE = {
     'plan.clock_early': '呢次用藥原定喺 {time}。而家記錄？',
     'plan.clock_logged': '已記錄',
     'plan.clock_logged_today': '今日已記低',
+    'plan.clock_scheduled_today': '計劃今日 {time} 用藥',
     'plan.clock_off_day_confirm': '而家記低今次用藥？下次仍然係{day} {time}。',
     'plan.clock_skipped': '已跳過',
     'plan.clock_skip': '跳過',

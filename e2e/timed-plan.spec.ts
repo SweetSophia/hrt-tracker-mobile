@@ -134,7 +134,9 @@ test('an off-day dose planned for later is editable from Overview', async ({ pag
     );
     await gotoApp(page);
     await expect(page.getByRole('button', { name: 'Done', exact: true })).toHaveCount(0);
-    await page.getByRole('button', { name: /Planned.*20:00.*Edit dose/ }).click();
+    const planned = page.getByRole('button', { name: 'Planned today at 20:00 Edit dose', exact: true });
+    await expect(planned).toBeVisible();
+    await planned.click();
     await expect(
         page.locator('[data-event-id="scheduled-off-day"]').getByRole('button', { name: 'Save', exact: true }),
     ).toBeVisible();
@@ -177,7 +179,7 @@ test('a later History entry has its own edit action and does not inherit the qui
     ).toBeVisible();
 });
 
-test('a later dose already in History opens for editing from its planned slot', async ({ page, context }) => {
+test('a future dose entered near a slot opens for editing from that slot', async ({ page, context }) => {
     await page.clock.setFixedTime(now);
     const scheduled = {
         id: 'scheduled-dose',
@@ -198,7 +200,6 @@ test('a later dose already in History opens for editing from its planned slot', 
         schedule: [
             { effectiveOn: today, firstDay: today, everyDays: 1, timesPerDay: 2, clockTimes: ['08:00', '19:30'] },
         ],
-        outcomes: [{ slot: `${today}T19:30`, eventId: scheduled.id }],
     };
     await seedStorage(
         context,

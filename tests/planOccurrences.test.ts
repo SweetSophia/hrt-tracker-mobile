@@ -9,7 +9,7 @@ import {
     regimensFromPlan,
     type PlanItem,
 } from '../src/utils/plan';
-import { localPlanDay, planAgenda, planOccurrencesOn } from '../src/utils/planOccurrences';
+import { handledPlanSlots, localPlanDay, planAgenda, planOccurrencesOn } from '../src/utils/planOccurrences';
 import { planToCalendar } from '../src/utils/planCalendar';
 import { adherenceOf, dosesAhead } from '../src/utils/regimen';
 
@@ -176,9 +176,9 @@ describe('timed medication plan', () => {
         expect(planAgenda(item, [moved], at('2026-03-03', '07:00'))?.today[0].status).toBe('pending');
     });
 
-    it('exports today’s pending reminder even when that dose was entered with a future time', () => {
+    it('only omits today’s reminders for slots covered by a future entry', () => {
         const original = timed();
-        const now = at('2026-03-03', '15:00');
+        const now = at('2026-03-03', '06:45');
         const revised = draftToItem(
             { ...itemToDraft(original), clockTimes: ['08:00', '20:00'] },
             original.id,
@@ -186,10 +186,13 @@ describe('timed medication plan', () => {
             now,
         )!;
         const scheduled = planEvent(original, 'tonight', at('2026-03-03', '20:00'));
+        const unrelated = planEvent(original, 'other-time', at('2026-03-03', '14:00'));
         const words = { title: () => 'Medicine', note: 'Plan' };
         for (const item of [original, revised]) {
             const ics = planToCalendar([item], [scheduled], words, now);
-            expect(ics).toContain('DTSTART:20260303T193000');
+            expect(ics).toContain('DTSTART:20260303T071500');
+            expect(ics).not.toContain('DTSTART:20260303T193000');
+            expect(planToCalendar([item], [unrelated], words, now)).toContain('DTSTART:20260303T193000');
         }
     });
 
@@ -254,8 +257,13 @@ describe('timed medication plan', () => {
 
     it('projects earlier slots and replaces only the slot covered by a future entry', () => {
         const item = timed();
-        const from = clock('2026-03-03', '06:45');
-        const future = planEvent(item, 'future-dose', at('2026-03-05', '07:15'));
+        const now = at('2026-03-03', '06:45');
+        const from = now / 3600000;
+        const future = planEvent(item, 'future-dose', at('2026-03-05', '07:45'));
+        expect(handledPlanSlots(item, [future], now)).toEqual(['2026-03-05T07:15']);
+        expect(planToCalendar([item], [future], { title: () => 'Medicine', note: 'Plan' }, now)).toContain(
+            'EXDATE:20260305T071500',
+        );
         const regimens = regimensFromPlan([item], [future], from);
         expect(dosesAhead(regimens, from, clock('2026-03-05', '21:00')).map(dose => dose.timeH)).toEqual([
             clock('2026-03-03', '07:15'),
@@ -276,6 +284,26 @@ describe('timed medication plan', () => {
             clock('2026-03-03', '07:15'),
             clock('2026-03-03', '19:30'),
         ]);
+    });
+
+    it('keeps a nearby slot open when a future entry is closer to a skipped slot', () => {
+        const day = '2026-03-03';
+        const now = at(day, '06:45');
+        const item = draftToItem({ ...oral, freq: 'd2', clockTimes: ['08:00', '09:00'] }, 'nearby', undefined, now)!;
+        item.outcomes = [{ slot: `${day}T08:00`, eventId: null }];
+        const future = planEvent(item, 'future-dose', at(day, '08:20'));
+        expect(handledPlanSlots(item, [future], now)).toEqual([`${day}T08:00`]);
+        expect(planAgenda(item, [future], now)?.today[1]).toMatchObject({ time: '09:00', status: 'pending' });
+        expect(planAgenda(item, [future], now)?.today[1].scheduledEvent).toBeUndefined();
+    });
+
+    it('matches an on-the-minute future entry when converting hours back rounds down', () => {
+        process.env.TZ = 'UTC';
+        const day = '2030-01-01';
+        const now = at(day, '19:00');
+        const item = draftToItem({ ...oral, clockTimes: ['19:40'] }, 'future-plan', undefined, now)!;
+        const future = planEvent(item, 'future-dose', at(day, '19:40'));
+        expect(handledPlanSlots(item, [future], now)).toEqual([`${day}T19:40`]);
     });
 
     it('keeps overdue clock slots available to log and projects remaining slots at their configured times', () => {

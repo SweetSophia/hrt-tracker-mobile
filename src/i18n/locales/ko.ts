@@ -45,6 +45,7 @@ export const KO = {
     'plan.clock_early': '{time}에 예정된 투약입니다. 지금 기록할까요?',
     'plan.clock_logged': '기록됨',
     'plan.clock_logged_today': '오늘 기록됨',
+    'plan.clock_scheduled_today': '오늘 {time} 예정',
     'plan.clock_off_day_confirm': '지금 투약을 기록할까요? 다음 투약 예정은 그대로 {day} {time}입니다.',
     'plan.clock_skipped': '건너뜀',
     'plan.clock_skip': '건너뛰기',

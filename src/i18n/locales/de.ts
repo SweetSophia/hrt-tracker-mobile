@@ -42,6 +42,7 @@ export const DE = {
     'plan.clock_early': 'Diese Dosis ist für {time} geplant. Jetzt eintragen?',
     'plan.clock_logged': 'Erfasst',
     'plan.clock_logged_today': 'Heute erfasst',
+    'plan.clock_scheduled_today': 'Heute um {time} geplant',
     'plan.clock_off_day_confirm': 'Jetzt eine Dosis eintragen? Die nächste Dosis bleibt für {day} um {time} geplant.',
     'plan.clock_skipped': 'Übersprungen',
     'plan.clock_skip': 'Überspringen',

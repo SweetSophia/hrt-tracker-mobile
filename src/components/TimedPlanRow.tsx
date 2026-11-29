@@ -2,6 +2,7 @@ import React from 'react';
 import type { DoseEvent } from '../domain/types';
 import { useDialog } from '../contexts/DialogContext';
 import { useTranslation } from '../contexts/LanguageContext';
+import { formatTime } from '../utils/helpers';
 import type { PlanItem } from '../utils/plan';
 import type { PlanOccurrence, PlanOccurrenceRow, planAgenda } from '../utils/planOccurrences';
 import { dueLabel, fill } from '../utils/regimenText';
@@ -73,7 +74,9 @@ export default function TimedPlanRow({
                             className="tap-target text-start text-xs text-muted"
                         >
                             {offDayDose.timeH > nowH
-                                ? `${t('timeline.future')} ${dueLabel(offDayDose.timeH, lang, true, nowH)}`
+                                ? fill(t('plan.clock_scheduled_today'), {
+                                      time: formatTime(new Date(Math.round(offDayDose.timeH * 3600000))),
+                                  })
                                 : t('plan.clock_logged_today')}
                             <span className="sr-only"> {t('modal.dose.edit_title')}</span>
                         </button>

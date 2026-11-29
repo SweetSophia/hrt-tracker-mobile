@@ -47,6 +47,7 @@ export const UK = {
     'plan.clock_early': 'Цю дозу заплановано на {time}. Записати зараз?',
     'plan.clock_logged': 'Записано',
     'plan.clock_logged_today': 'Дозу записано сьогодні',
+    'plan.clock_scheduled_today': 'Заплановано на сьогодні о {time}',
     'plan.clock_off_day_confirm': 'Записати дозу зараз? Наступна доза, як і заплановано, буде {day} о {time}.',
     'plan.clock_skipped': 'Пропущено',
     'plan.clock_skip': 'Пропустити',

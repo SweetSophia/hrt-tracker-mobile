@@ -3,6 +3,7 @@ import type { PlanItem } from './plan';
 
 const DAY_MS = 86_400_000;
 const HOUR_MS = 3_600_000;
+const doseTimeMs = (event: DoseEvent): number => Math.round(event.timeH * HOUR_MS);
 const pad = (n: number) => String(n).padStart(2, '0');
 
 /** Local calendar dates are compared on a civil-day axis, independent of DST. */
@@ -324,14 +325,23 @@ function matchPlanRows(
     const claimed = new Set(today.flatMap(row => (row.event ? [row.event.id] : [])));
     const unassigned = doses.filter(event => !claimed.has(event.id));
     for (const event of unassigned.sort((a, b) => a.timeH - b.timeH)) {
-        const ms = event.timeH * HOUR_MS;
-        // A future entry without a plan link only belongs to an appointment at the same minute.
-        const needsExactMinute = event.timeH > nowH && !links.eventIds.has(event.id);
-        const minute = Math.floor(ms / 60000);
+        const ms = doseTimeMs(event);
+        const inferFutureMatch = event.timeH > nowH && !links.eventIds.has(event.id);
         let closest: PlanOccurrenceRow | undefined;
+        let closestOffset = Infinity;
         for (const row of today) {
-            if (row.status !== 'pending' || (needsExactMinute && Math.floor(row.ms / 60000) !== minute)) continue;
-            if (!closest || Math.abs(row.ms - ms) < Math.abs(closest.ms - ms)) closest = row;
+            if (row.status !== 'pending') continue;
+            const offset = Math.abs(row.ms - ms);
+            if (offset >= closestOffset) continue;
+            // Limit inferred matches for future entries, even beside a skipped or occupied slot.
+            if (
+                inferFutureMatch &&
+                (offset > 2 * HOUR_MS ||
+                    today.some(neighbor => neighbor !== row && offset > Math.abs(neighbor.ms - row.ms) / 2))
+            )
+                continue;
+            closest = row;
+            closestOffset = offset;
         }
         if (!closest) continue;
         closest.status = 'logged';
@@ -349,7 +359,7 @@ export function matchPlanDoses(
     const byDay = new Map<string, DoseEvent[]>();
     for (const event of events) {
         if (event.route !== item.route || event.ester !== item.ester) continue;
-        const day = localPlanDay(event.timeH * HOUR_MS);
+        const day = localPlanDay(doseTimeMs(event));
         const doses = byDay.get(day) ?? [];
         doses.push(event);
         byDay.set(day, doses);

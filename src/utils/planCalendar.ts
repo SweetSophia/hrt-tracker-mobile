@@ -141,10 +141,10 @@ function timedSeries(item: PlanItem, events: DoseEvent[], nowMs: number): Calend
     const today = localPlanDay(nowMs);
     const firstDay = latest.effectiveOn > today ? latest.effectiveOn : today;
     const todayRows = planAgenda(item, events, nowMs)?.today ?? [];
-    // Reminders for today follow the agenda. Later days account for pre-entered doses.
+    // Exclude covered slots and any remaining appointments that have already passed.
     const handled = new Set([
-        ...handledPlanSlots(item, events, nowMs).filter(slot => slot.slice(0, 10) > today),
-        ...todayRows.filter(row => row.ms < nowMs || row.status !== 'pending').map(row => row.slot),
+        ...handledPlanSlots(item, events, nowMs),
+        ...todayRows.filter(row => row.ms < nowMs).map(row => row.slot),
     ]);
     const repeating = planClockSeries(latest).map((series): CalendarSeries => {
         let first = nextClockSlot(series, firstDay);
@@ -168,7 +168,7 @@ function timedSeries(item: PlanItem, events: DoseEvent[], nowMs: number): Calend
     // appointments once, followed by the new repeating series.
     if (firstDay === today) return repeating;
     const remaining = todayRows
-        .filter(row => row.ms >= nowMs && row.status === 'pending')
+        .filter(row => !handled.has(row.slot))
         .map(row => ({ start: localSlot(row.day, row.time), key: row.slot }));
     return [...repeating, ...remaining];
 }
