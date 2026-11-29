@@ -68,6 +68,14 @@ describe('ordinary mobile artifact', () => {
         }
     });
 
+    it('keeps the theme palette swatch in OKLCH in the packaged stylesheets', () => {
+        const css = names()
+            .filter(name => name.startsWith('assets/public/') && name.endsWith('.css'))
+            .map(name => unpack(name).toString('utf8'))
+            .join('\n');
+        expect(css).toMatch(/--palette-swatch-plum:\s*oklch\(/);
+    });
+
     it('uses only the bundled origin with bridge logging and HTTP patching disabled', () => {
         const config = JSON.parse(unpack('assets/capacitor.config.json').toString());
         expect(config.webDir).toBe('dist-mobile');

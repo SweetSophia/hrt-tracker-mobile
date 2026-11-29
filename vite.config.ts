@@ -1,8 +1,8 @@
 import { defineConfig, loadEnv, type UserConfigFnObject } from 'vite';
 import react from '@vitejs/plugin-react';
 import { VitePWA } from 'vite-plugin-pwa';
-import { resolveApiOrigin } from './e2e/apiOrigin';
-import { mobileContentPolicy } from './scripts/mobile/contentPolicy';
+import { resolveApiOrigin } from './e2e/apiOrigin.ts';
+import { mobileContentPolicy } from './scripts/mobile/contentPolicy.ts';
 
 export const createAppConfig =
     (target: 'web' | 'mobile'): UserConfigFnObject =>
