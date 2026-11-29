@@ -1,6 +1,13 @@
 import { DoseEvent } from '../../logic';
 import { PlanItem, matchesItem, planStatus } from './plan';
-import { followingPlanDay, localPlanDay, nextClockSlot, planAgenda, planClockSeries } from './planOccurrences';
+import {
+    followingPlanDay,
+    localPlanDay,
+    nextClockSlot,
+    planAgenda,
+    planClockSeries,
+    planScheduleOn,
+} from './planOccurrences';
 
 /**
  * The plan as a calendar file (RFC 5545), for the calendar app on the phone
@@ -103,6 +110,28 @@ interface CalendarSeries {
     excluded?: string[];
 }
 
+function untimedSeries(item: PlanItem, events: DoseEvent[], nowMs: number): { start: Date; rule: string }[] {
+    const first = firstDose(item, events, nowMs);
+    if (item.everyDays <= 1) {
+        // Spread the doses around the logged time on the first due day.
+        const count = Math.max(1, item.timesPerDay);
+        const from = first.getHours() * 60 + first.getMinutes();
+        return Array.from({ length: count }, (_, index) => {
+            const start = new Date(first);
+            start.setHours(0, (from + Math.round((index * 1440) / count)) % 1440, 0, 0);
+            return { start, rule: 'FREQ=DAILY' };
+        });
+    }
+    if (Math.abs(item.everyDays * 2 - Math.round(item.everyDays * 2)) < 1e-9 && item.everyDays % 1 !== 0) {
+        const rule = `FREQ=DAILY;INTERVAL=${Math.round(item.everyDays * 2)}`;
+        return [
+            { start: first, rule },
+            { start: later(first, item.everyDays), rule },
+        ];
+    }
+    return [{ start: first, rule: `FREQ=DAILY;INTERVAL=${Math.max(1, Math.round(item.everyDays))}` }];
+}
+
 const localSlot = (day: string, time: string) => `${day.replace(/-/g, '')}T${time.replace(':', '')}00`;
 
 function timedSeries(item: PlanItem, events: DoseEvent[], nowMs: number): CalendarSeries[] {
@@ -112,7 +141,7 @@ function timedSeries(item: PlanItem, events: DoseEvent[], nowMs: number): Calend
     const firstDay = latest.effectiveOn > today ? latest.effectiveOn : today;
     const todayRows = planAgenda(item, events, nowMs)?.today ?? [];
     const handled = new Set(todayRows.filter(row => row.ms < nowMs || row.status !== 'pending').map(row => row.slot));
-    const knownEvents = new Set(events.map(event => event.id));
+    const knownEvents = new Set(events.filter(event => matchesItem(item, event)).map(event => event.id));
     for (const outcome of item.outcomes ?? []) {
         if (outcome.slot.slice(0, 10) >= today && (outcome.eventId === null || knownEvents.has(outcome.eventId))) {
             handled.add(outcome.slot);
@@ -151,38 +180,23 @@ export function planToCalendar(plan: PlanItem[], events: DoseEvent[], words: Cal
     for (const item of plan) {
         const title = words.title(item);
         const latest = item.schedule?.[item.schedule.length - 1];
-        const timed = timedSeries(item, events, nowMs);
-        // Several doses a day: one series per dose, spread through the day.
-        // Every 3.5 days (a patch twice a week): two weekly series 84 hours
-        // apart, which every calendar can repeat. Any other part day rounds
-        // to whole days, which is how the plan reads it anyway.
-        const legacy: { start: Date; rule: string }[] = [];
+        const series = timedSeries(item, events, nowMs);
         if (!latest?.clockTimes.length) {
             const effectiveMs = latest ? new Date(`${latest.effectiveOn}T00:00:00`).getTime() : nowMs;
-            const first = firstDose(item, events, Math.max(nowMs, effectiveMs));
-            if (item.everyDays <= 1) {
-                // All from the first day, at times spread round the clock from
-                // the last dose's, so one earlier in the day than that (this
-                // morning's, after last night's) is reminded too.
-                const n = Math.max(1, item.timesPerDay);
-                const from = first.getHours() * 60 + first.getMinutes();
-                for (let k = 0; k < n; k++) {
-                    const start = new Date(first);
-                    start.setHours(0, (from + Math.round((k * 1440) / n)) % 1440, 0, 0);
-                    legacy.push({ start, rule: 'FREQ=DAILY' });
-                }
-            } else if (
-                Math.abs(item.everyDays * 2 - Math.round(item.everyDays * 2)) < 1e-9 &&
-                item.everyDays % 1 !== 0
-            ) {
-                const span = Math.round(item.everyDays * 2);
-                legacy.push({ start: first, rule: `FREQ=DAILY;INTERVAL=${span}` });
-                legacy.push({ start: later(first, item.everyDays), rule: `FREQ=DAILY;INTERVAL=${span}` });
-            } else {
-                legacy.push({ start: first, rule: `FREQ=DAILY;INTERVAL=${Math.max(1, Math.round(item.everyDays))}` });
+            const legacy = untimedSeries(item, events, Math.max(nowMs, effectiveMs));
+            series.unshift(...legacy.map(({ start, rule }) => ({ start: local(start), rule })));
+        } else {
+            const today = localPlanDay(nowMs);
+            const active = planScheduleOn(item.schedule, today);
+            if (active && !active.clockTimes.length && latest.effectiveOn > today) {
+                // Today's inferred reminders still apply until the clock revision starts.
+                const current = { ...item, everyDays: active.everyDays, timesPerDay: active.timesPerDay };
+                const remaining = untimedSeries(current, events, nowMs)
+                    .filter(({ start }) => start.getTime() > nowMs && localPlanDay(start.getTime()) === today)
+                    .map(({ start }) => ({ start: local(start), key: local(start) }));
+                series.push(...remaining);
             }
         }
-        const series: CalendarSeries[] = [...legacy.map(s => ({ start: local(s.start), rule: s.rule })), ...timed];
         series.forEach((s, k) => {
             lines.push(
                 'BEGIN:VEVENT',

@@ -34,7 +34,7 @@ import { useTranslation } from '../contexts/LanguageContext';
 import { getShareCopy } from '../i18n/share';
 import { Regimen, Supply, supplyStatus } from '../utils/regimen';
 import { PlanItem, planStatus, matchesItem } from '../utils/plan';
-import { planAgenda, type PlanOccurrence } from '../utils/planOccurrences';
+import { localPlanDay, planAgenda, planScheduleOn, type PlanOccurrence } from '../utils/planOccurrences';
 import { planItemLabel, supplyLabel, dueLabel, fill, fillNodes } from '../utils/regimenText';
 import { headerAction, headerActionAccent } from '../components/PageHeader';
 
@@ -581,14 +581,17 @@ const Home: React.FC<HomeProps> = ({
                                         );
                                     }
                                     const st = planStatus(item, events, exactH);
+                                    const cadence =
+                                        planScheduleOn(item.schedule, localPlanDay(exactMs))?.everyDays ??
+                                        item.everyDays;
                                     const sentence =
                                         st.kind === 'taken'
                                             ? 'plan.taken'
                                             : st.kind === 'rest'
-                                              ? st.yesterday && item.everyDays === 2
+                                              ? st.yesterday && cadence === 2
                                                   ? 'plan.rest_yesterday'
                                                   : 'plan.rest'
-                                              : item.everyDays > 1
+                                              : cadence > 1
                                                 ? 'plan.due_interval'
                                                 : st.done > 0
                                                   ? 'plan.due_partial'

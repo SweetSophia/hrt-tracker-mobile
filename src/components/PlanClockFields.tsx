@@ -2,29 +2,46 @@ import React from 'react';
 import { useTranslation } from '../contexts/LanguageContext';
 import { parseFrequency, type PlanDraft } from '../utils/plan';
 import { fill } from '../utils/regimenText';
-import { followingPlanDay, localPlanDay, planClockCount } from '../utils/planOccurrences';
+import {
+    canChooseFirstPlanDay,
+    followingPlanDay,
+    isPlanClockTime,
+    localPlanDay,
+    planClockCount,
+    validFirstPlanDay,
+    type PlanScheduleRevision,
+} from '../utils/planOccurrences';
 import Switch from './Switch';
 
 interface PlanClockFieldsProps {
     draft: PlanDraft;
     onChange: (patch: Partial<PlanDraft>) => void;
-    startsTomorrow?: boolean;
-    hasTimedRhythm?: boolean;
+    schedule?: PlanScheduleRevision[];
+    today?: string;
 }
 
-export default function PlanClockFields({ draft, onChange, startsTomorrow, hasTimedRhythm }: PlanClockFieldsProps) {
+export default function PlanClockFields({ draft, onChange, schedule, today }: PlanClockFieldsProps) {
     const { t } = useTranslation();
     const id = React.useId();
-    const [openedAt] = React.useState(() => Date.now());
+    const [openedDay] = React.useState(() => localPlanDay(Date.now()));
     const rhythm = parseFrequency(draft.freq);
     if (!rhythm) return null;
     const count = planClockCount(rhythm);
     if (!count) return null;
-    const today = localPlanDay(openedAt);
-    const minDay = startsTomorrow ? followingPlanDay(today) : today;
+    const day = today ?? openedDay;
+    const minDay = schedule ? followingPlanDay(day) : day;
+    const chooseFirstDay = canChooseFirstPlanDay(rhythm, schedule, day);
+    const latest = schedule?.[schedule.length - 1];
+    const defaultDay =
+        latest?.clockTimes.length && latest.everyDays === rhythm.everyDays && validFirstPlanDay(latest.firstDay, minDay)
+            ? latest.firstDay
+            : minDay;
+    const firstDay = draft.firstDay ?? defaultDay;
+    const invalidFirstDay = chooseFirstDay && !validFirstPlanDay(firstDay, minDay);
     const times = draft.clockTimes;
-    const distinctTimes = new Set(times?.filter(Boolean));
-    const duplicates = distinctTimes.size < (times?.filter(Boolean).length ?? 0);
+    const filled = times?.filter(isPlanClockTime) ?? [];
+    const missing = !!times && filled.length < count;
+    const duplicates = new Set(filled).size < filled.length;
     return (
         <fieldset className="space-y-3 border-t-(length:--hairline) border-[var(--border)] pt-3">
             <div className="flex items-center justify-between gap-4">
@@ -46,18 +63,27 @@ export default function PlanClockFields({ draft, onChange, startsTomorrow, hasTi
             </div>
             {times && (
                 <div className="grid grid-cols-2 gap-3">
-                    {rhythm.everyDays > 1 && !hasTimedRhythm && (
-                        <label className="col-span-2 block min-w-0">
-                            <span className="field-label">{t('plan.clock_first_day')}</span>
-                            <input
-                                type="date"
-                                min={minDay}
-                                value={draft.firstDay ?? minDay}
-                                className="input-base min-w-0"
-                                style={{ fontSize: 16 }}
-                                onChange={event => onChange({ firstDay: event.currentTarget.value })}
-                            />
-                        </label>
+                    {chooseFirstDay && (
+                        <div className="col-span-2 min-w-0">
+                            <label className="block">
+                                <span className="field-label">{t('plan.clock_first_day')}</span>
+                                <input
+                                    type="date"
+                                    min={minDay}
+                                    value={firstDay}
+                                    className="input-base min-w-0"
+                                    style={{ fontSize: 16 }}
+                                    aria-invalid={invalidFirstDay || undefined}
+                                    aria-describedby={invalidFirstDay ? `${id}-date-error` : undefined}
+                                    onChange={event => onChange({ firstDay: event.currentTarget.value })}
+                                />
+                            </label>
+                            {invalidFirstDay && (
+                                <p id={`${id}-date-error`} className="field-hint is-error" role="status">
+                                    {t('plan.clock_date_required')}
+                                </p>
+                            )}
+                        </div>
                     )}
                     {Array.from({ length: count }, (_, index) => (
                         <label key={index} className="block min-w-0">
@@ -67,7 +93,12 @@ export default function PlanClockFields({ draft, onChange, startsTomorrow, hasTi
                                 value={times[index] ?? ''}
                                 className="input-base min-w-0 tabular-nums"
                                 style={{ fontSize: 16 }}
-                                aria-invalid={duplicates || undefined}
+                                aria-invalid={
+                                    !isPlanClockTime(times[index]) ||
+                                    filled.filter(time => time === times[index]).length > 1 ||
+                                    undefined
+                                }
+                                aria-describedby={missing || duplicates ? `${id}-time-error` : undefined}
                                 onChange={event => {
                                     const next = [...times];
                                     next[index] = event.currentTarget.value;
@@ -79,14 +110,14 @@ export default function PlanClockFields({ draft, onChange, startsTomorrow, hasTi
                     {!Number.isInteger(rhythm.everyDays) && (
                         <p className="field-hint col-span-2">{t('plan.clock_alternating')}</p>
                     )}
-                    {duplicates && (
-                        <p className="field-hint is-error col-span-2" role="status">
-                            {t('plan.clock_distinct')}
+                    {(missing || duplicates) && (
+                        <p id={`${id}-time-error`} className="field-hint is-error col-span-2" role="status">
+                            {t(missing ? 'plan.clock_required' : 'plan.clock_distinct')}
                         </p>
                     )}
                 </div>
             )}
-            {startsTomorrow && <p className="field-hint">{t('plan.clock_edit_tomorrow')}</p>}
+            {schedule && <p className="field-hint">{t('plan.clock_edit_tomorrow')}</p>}
         </fieldset>
     );
 }

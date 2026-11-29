@@ -1,12 +1,24 @@
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
-import { baseStorage, dismissAlert, gotoApp, readStorage, seedStorage } from './helpers';
+import { baseStorage, confirmDialog, dismissAlert, gotoApp, readStorage, seedStorage } from './helpers';
 
 test.use({ timezoneId: 'UTC', viewport: { width: 412, height: 900 }, hasTouch: true });
 
 const today = '2026-03-03';
 const tomorrow = '2026-03-04';
 const now = `${today}T15:00:00.000Z`;
+const weekly = {
+    id: 'weekly',
+    route: 'injection',
+    ester: 'EV',
+    doseMG: 1,
+    extras: {},
+    everyDays: 7,
+    timesPerDay: 1,
+    schedule: [
+        { effectiveOn: '2026-03-01', firstDay: '2026-03-06', everyDays: 7, timesPerDay: 1, clockTimes: ['08:00'] },
+    ],
+};
 
 test('adds dose times, records a late dose, skips a slot and keeps today when the plan is edited', async ({
     page,
@@ -30,7 +42,11 @@ test('adds dose times, records a late dose, skips a slot and keeps today when th
     const firstTime = page.getByLabel('Dose 1 time', { exact: true });
     const secondTime = page.getByLabel('Dose 2 time', { exact: true });
     const add = page.getByRole('button', { name: 'Add', exact: true });
+    await expect(add).toBeDisabled();
+    await expect(page.getByText('Set a time for each dose.')).toBeVisible();
     await firstTime.fill('07:15');
+    await expect(firstTime).not.toHaveAttribute('aria-invalid', 'true');
+    await expect(secondTime).toHaveAttribute('aria-invalid', 'true');
     await secondTime.fill('07:15');
     await expect(add).toBeDisabled();
     await expect(page.getByText('Choose a different time for each dose.')).toBeVisible();
@@ -66,7 +82,9 @@ test('adds dose times, records a late dose, skips a slot and keeps today when th
     await firstTime.fill('08:00');
     await secondTime.fill('20:00');
     await page.getByRole('button', { name: 'Save', exact: true }).click();
-    await expect(page.getByRole('button', { name: /08:00.*20:00/, expanded: false })).toBeVisible();
+    await expect(
+        page.getByRole('button', { name: /07:15.*19:30.*From tomorrow.*08:00.*20:00/i, expanded: false }),
+    ).toBeVisible();
     await back();
     await expect(rowAt('07:15')).toContainText('Logged');
     await expect(rowAt('19:30')).toContainText('Skipped');
@@ -75,4 +93,58 @@ test('adds dose times, records a late dose, skips a slot and keeps today when th
     await expect(rowAt('08:00').getByRole('button', { name: 'Took it' })).toBeVisible();
     await expect(rowAt('20:00').getByRole('button', { name: 'Skip' })).toBeVisible();
     await expect(rowAt('07:15')).toHaveCount(0);
+});
+
+test('a timed plan can log and undo an off-day dose from Overview', async ({ page, context }) => {
+    await page.clock.setFixedTime(now);
+    await seedStorage(context, baseStorage({ 'hrt-plan': JSON.stringify([weekly]) }));
+    await gotoApp(page);
+    await expect(page.getByText(/Next dose .* at 08:00/)).toBeVisible();
+    const take = page.getByRole('button', { name: 'Done', exact: true });
+    await take.click();
+    await confirmDialog(page, 'Log a dose');
+    await expect
+        .poll(() => readStorage(page, 'hrt-events'))
+        .toEqual([expect.objectContaining({ timeH: Date.parse(now) / 3600000 })]);
+    await expect(take).toHaveCount(0);
+    expect(await readStorage(page, 'hrt-plan')).toEqual([weekly]);
+    await page.getByRole('button', { name: 'Undo', exact: true }).click();
+    await expect.poll(() => readStorage(page, 'hrt-events')).toEqual([]);
+    await expect(take).toBeVisible();
+});
+
+test('changing a timed cadence asks for a first scheduled date and labels the pending plan', async ({
+    page,
+    context,
+}) => {
+    await page.clock.setFixedTime(now);
+    await seedStorage(context, baseStorage({ 'hrt-plan': JSON.stringify([weekly]) }));
+    await gotoApp(page);
+    await page.getByRole('button', { name: 'Medication plan', exact: true }).click();
+    await page.getByRole('button', { name: /Weekly.*08:00/i, expanded: false }).click();
+    await page.getByRole('button', { name: /How often/ }).click();
+    await page.getByRole('option', { name: 'Every 2 weeks', exact: true }).click();
+    const firstDay = page.getByLabel('First scheduled date', { exact: true });
+    await expect(firstDay).toHaveValue(tomorrow);
+    await firstDay.fill('');
+    const save = page.getByRole('button', { name: 'Save', exact: true });
+    await expect(save).toBeDisabled();
+    await expect(page.getByText('Choose a valid first scheduled date.')).toBeVisible();
+    await expect(firstDay).toHaveAttribute('aria-invalid', 'true');
+    await expect(firstDay).toHaveAccessibleDescription('Choose a valid first scheduled date.');
+    await firstDay.fill('2026-03-10');
+    await save.click();
+    await expect(
+        page.getByRole('button', { name: /Weekly.*08:00.*From tomorrow.*Every 2 weeks.*08:00/i, expanded: false }),
+    ).toBeVisible();
+    await expect
+        .poll(() => readStorage(page, 'hrt-plan'))
+        .toEqual([
+            expect.objectContaining({
+                schedule: [
+                    weekly.schedule[0],
+                    expect.objectContaining({ effectiveOn: tomorrow, firstDay: '2026-03-10' }),
+                ],
+            }),
+        ]);
 });

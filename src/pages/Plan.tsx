@@ -27,7 +27,8 @@ import {
     itemToDraft,
     patchPlanDraft,
 } from '../utils/plan';
-import { asTitle, regimenLabel, frequencyLabel, gelSiteName } from '../utils/regimenText';
+import { asTitle, dueLabel, fill, regimenLabel, frequencyLabel, gelSiteName } from '../utils/regimenText';
+import { localPlanDay, planScheduleOn } from '../utils/planOccurrences';
 import { inertWhen } from '../utils/inert';
 
 const on = 'text-[var(--text)]';
@@ -36,6 +37,11 @@ const muted = 'text-[var(--text-muted)]';
 // field label over a line, so the paired fields read as one form.
 const inputCls = 'input-base tabular-nums';
 const labelCls = 'field-label';
+const scheduleLabel = (
+    rhythm: Pick<PlanItem, 'everyDays' | 'timesPerDay'>,
+    t: (key: string) => string,
+    times: string[] = [],
+) => [asTitle(frequencyLabel(rhythm, t)), ...times].join(', ');
 
 /** Amount, rhythm and, for a gel, where it goes; for a sublingual dose, how long it is held. */
 const AmountFields: React.FC<{
@@ -129,13 +135,15 @@ interface PlanProps {
     onDelete: (id: string) => Promise<boolean>;
     /** The log, for the time of day each drug is usually taken at. */
     events: DoseEvent[];
+    nowH: number;
 }
 
-const Plan: React.FC<PlanProps> = ({ onBack, plan, onSave, onDelete, events }) => {
-    const { t } = useTranslation();
+const Plan: React.FC<PlanProps> = ({ onBack, plan, onSave, onDelete, events, nowH }) => {
+    const { t, lang } = useTranslation();
     const { mode } = useHRTMode();
     const { showDialog } = useDialog();
     const runtime = useApplicationRuntime();
+    const today = localPlanDay(nowH * 3600000);
 
     // Nothing left to add once every drug of every route is in the plan.
     const canAdd = (Object.keys(PLAN_DRUGS[mode]) as Route[]).some(r =>
@@ -231,7 +239,9 @@ const Plan: React.FC<PlanProps> = ({ onBack, plan, onSave, onDelete, events }) =
                     <div className={settingsSection}>
                         {plan.map(item => {
                             const open = openId === item.id;
-                            const clockTimes = item.schedule?.[item.schedule.length - 1].clockTimes;
+                            const latest = item.schedule?.[item.schedule.length - 1];
+                            const active = planScheduleOn(item.schedule, today);
+                            const pending = latest && latest.effectiveOn > today ? latest : undefined;
                             return (
                                 <div key={item.id}>
                                     <button
@@ -243,12 +253,27 @@ const Plan: React.FC<PlanProps> = ({ onBack, plan, onSave, onDelete, events }) =
                                         <Doodle name={item.route} />
                                         <div className="flex-1 min-w-0">
                                             <p className={`text-sm font-medium ${on}`}>{regimenLabel(item, t)}</p>
-                                            <p className={`text-xs mt-0.5 leading-relaxed ${muted}`}>
-                                                {asTitle(frequencyLabel(item, t))}
-                                                {item.route === Route.gel &&
-                                                    `, ${gelSiteName(item.extras[ExtraKey.gelSite] ?? 0, t)}`}
-                                                {!!clockTimes?.length && `, ${clockTimes.join(', ')}`}
-                                            </p>
+                                            {(active || !pending) && (
+                                                <p className={`text-xs mt-0.5 leading-relaxed ${muted}`}>
+                                                    {scheduleLabel(active ?? item, t, active?.clockTimes)}
+                                                    {item.route === Route.gel &&
+                                                        `, ${gelSiteName(item.extras[ExtraKey.gelSite] ?? 0, t)}`}
+                                                </p>
+                                            )}
+                                            {pending && (
+                                                <p className={`text-xs mt-0.5 leading-relaxed ${muted}`}>
+                                                    {fill(t('plan.clock_from'), {
+                                                        day: dueLabel(
+                                                            new Date(`${pending.effectiveOn}T00:00:00`).getTime() /
+                                                                3600000,
+                                                            lang,
+                                                            false,
+                                                            nowH,
+                                                        ),
+                                                        schedule: scheduleLabel(pending, t, pending.clockTimes),
+                                                    })}
+                                                </p>
+                                            )}
                                         </div>
                                         <ChevronDown
                                             size={16}
@@ -273,8 +298,8 @@ const Plan: React.FC<PlanProps> = ({ onBack, plan, onSave, onDelete, events }) =
                                                                 onChange={patch =>
                                                                     setEdit(d => d && patchPlanDraft(d, patch))
                                                                 }
-                                                                startsTomorrow={!!item.schedule}
-                                                                hasTimedRhythm={!!clockTimes?.length}
+                                                                schedule={item.schedule}
+                                                                today={today}
                                                             />
                                                         </div>
                                                     </div>

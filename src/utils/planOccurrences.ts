@@ -20,6 +20,7 @@ const isPlanDay = (value: unknown): value is string => {
     const day = dayNumber(value);
     return Number.isFinite(day) && dayString(day) === value;
 };
+export const validFirstPlanDay = (value: string, minimum: string): boolean => isPlanDay(value) && value >= minimum;
 export const isPlanClockTime = (value: unknown): value is string =>
     typeof value === 'string' && /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(value);
 
@@ -113,6 +114,19 @@ export function readPlanOutcomes(value: unknown): PlanOccurrenceOutcome[] | unde
     return [...outcomes].map(([slot, eventId]) => ({ slot, eventId }));
 }
 
+export function canChooseFirstPlanDay(
+    rhythm: Rhythm,
+    schedule: PlanScheduleRevision[] | undefined,
+    today: string,
+): boolean {
+    if (rhythm.everyDays <= 1) return false;
+    const latest = schedule?.[schedule.length - 1];
+    if (!latest?.clockTimes.length || latest.everyDays !== rhythm.everyDays) return true;
+    if (latest.effectiveOn <= today) return false;
+    const active = planScheduleOn(schedule, today);
+    return !active?.clockTimes.length || active.everyDays !== latest.everyDays;
+}
+
 /** Undefined is an untimed legacy plan. Null tells the editor to keep the draft open. */
 export function revisePlanSchedule(
     rhythm: Rhythm,
@@ -127,12 +141,16 @@ export function revisePlanSchedule(
 
     const times = clockTimes ? [...clockTimes].sort() : [];
     const sameRhythm = last?.everyDays === rhythm.everyDays && last.timesPerDay === rhythm.timesPerDay;
-    if (sameRhythm && times.join(',') === last.clockTimes.join(',')) return previous;
-
     const today = localPlanDay(nowMs);
     const effectiveOn = last ? followingPlanDay(today) : today;
-    const starting = times.length > 0 && rhythm.everyDays > 1 && !last?.clockTimes.length ? firstDay : undefined;
-    if (starting !== undefined && (!isPlanDay(starting) || starting < effectiveOn)) return null;
+    const starting = times.length > 0 && canChooseFirstPlanDay(rhythm, previous, today) ? firstDay : undefined;
+    if (starting !== undefined && !validFirstPlanDay(starting, effectiveOn)) return null;
+    if (
+        sameRhythm &&
+        times.join(',') === last.clockTimes.join(',') &&
+        (starting === undefined || starting === last.firstDay)
+    )
+        return previous;
     const anchor = starting ?? (sameRhythm && last.clockTimes.length ? last.firstDay : effectiveOn);
     const retained = previous?.filter(revision => revision.effectiveOn < effectiveOn) ?? [];
     return [...retained, { ...rhythm, effectiveOn, firstDay: anchor, clockTimes: times }];
@@ -242,22 +260,28 @@ export function planAgenda(
     item: PlanItem,
     events: DoseEvent[],
     nowMs: number,
-): { today: PlanOccurrenceRow[]; next?: PlanOccurrence } | null {
+): { today: PlanOccurrenceRow[]; next?: PlanOccurrence; offDayDose?: DoseEvent } | null {
+    if (!item.schedule) return null;
     const day = localPlanDay(nowMs);
     const active = planScheduleOn(item.schedule, day);
-    if (!active) {
-        const next = nextPlanOccurrence(item, day);
-        return next ? { today: [], next } : null;
-    }
-    if (!active.clockTimes.length) return null;
+    if (active && !active.clockTimes.length) return null;
     const slots = planOccurrencesOn(item, day);
-    if (!slots.length) return { today: [], next: nextPlanOccurrence(item, followingPlanDay(day)) };
-
-    const outcomes = new Map(item.outcomes?.map(outcome => [outcome.slot, outcome.eventId]));
-    const claimed = new Set(outcomes.values());
     const matching = events.filter(
         event => event.route === item.route && event.ester === item.ester && event.timeH <= nowMs / HOUR_MS,
     );
+    const todayStart = wallTime(day, '00:00') / HOUR_MS;
+    if (!slots.length) {
+        const next = nextPlanOccurrence(item, active ? followingPlanDay(day) : day);
+        if (!active && !next) return null;
+        const offDayDose = matching.reduce<DoseEvent | undefined>(
+            (latest, event) => (event.timeH >= todayStart && (!latest || event.timeH > latest.timeH) ? event : latest),
+            undefined,
+        );
+        return { today: [], next, offDayDose };
+    }
+
+    const outcomes = new Map(item.outcomes?.map(outcome => [outcome.slot, outcome.eventId]));
+    const claimed = new Set(outcomes.values());
     const byId = new Map(matching.map(event => [event.id, event]));
     const today = slots.map<PlanOccurrenceRow>(slot => {
         const id = outcomes.get(slot.slot);
@@ -265,7 +289,6 @@ export function planAgenda(
         const event = id ? byId.get(id) : undefined;
         return event ? { ...slot, status: 'logged', event } : { ...slot, status: 'pending' };
     });
-    const todayStart = wallTime(day, '00:00') / HOUR_MS;
     const manual = matching.filter(event => event.timeH >= todayStart && !claimed.has(event.id));
     for (const event of manual.sort((a, b) => a.timeH - b.timeH)) {
         const ms = event.timeH * HOUR_MS;

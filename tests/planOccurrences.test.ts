@@ -77,6 +77,30 @@ describe('timed medication plan', () => {
         expect(planOccurrencesOn(revised, '2026-03-04').map(o => o.time)).toEqual(['08:15', '20:30']);
     });
 
+    it('uses the chosen first date when a timed plan changes its cadence', () => {
+        const dose = freshDraft(Route.injection, Ester.EV);
+        const original = draftToItem(
+            { ...dose, clockTimes: ['08:00'] },
+            'weekly',
+            undefined,
+            at('2026-03-03', '07:00'),
+        )!;
+        const edit = { ...itemToDraft(original), freq: 'e14', firstDay: '2026-03-10' };
+        const revised = draftToItem(edit, original.id, original, at('2026-03-03', '08:00'))!;
+        expect(revised.schedule?.[1]).toMatchObject({ effectiveOn: '2026-03-04', firstDay: '2026-03-10' });
+        expect(planOccurrencesOn(revised, '2026-03-03')).toEqual(planOccurrencesOn(original, '2026-03-03'));
+        expect(planOccurrencesOn(revised, '2026-03-04')).toEqual([]);
+        expect(planOccurrencesOn(revised, '2026-03-10')[0].time).toBe('08:00');
+        const moved = draftToItem(
+            { ...itemToDraft(revised), firstDay: '2026-03-11' },
+            revised.id,
+            revised,
+            at('2026-03-03', '10:00'),
+        )!;
+        expect(moved.schedule).toHaveLength(2);
+        expect(moved.schedule?.[1].firstDay).toBe('2026-03-11');
+    });
+
     it('keeps alternate patch times across DST and retains only one instance of an ambiguous slot', () => {
         process.env.TZ = 'Europe/Berlin';
         const start = '2026-03-25';
@@ -112,6 +136,15 @@ describe('timed medication plan', () => {
         expect(ics).not.toContain('T134700');
     });
 
+    it('exports a pending slot when its linked dose was corrected to a different drug', () => {
+        const now = at('2026-03-03', '14:00');
+        const item = { ...timed(), outcomes: [{ slot: '2026-03-03T19:30', eventId: 'corrected-dose' }] };
+        const corrected = { ...planEvent(item, 'corrected-dose', at('2026-03-03', '13:47')), ester: Ester.CPA };
+        expect(planAgenda(item, [corrected], now)?.today[1].status).toBe('pending');
+        const ics = planToCalendar([item], [corrected], { title: () => 'Medicine', note: 'Plan' }, now);
+        expect(ics).toContain('DTSTART:20260303T193000');
+    });
+
     it('projects the remaining scheduled slots without adding exposure for a skip', () => {
         const item = { ...timed(), outcomes: [{ slot: '2026-03-03T07:15', eventId: null }] };
         const from = clock('2026-03-03', '06:45');
@@ -135,5 +168,32 @@ describe('timed medication plan', () => {
         expect(today).not.toContain('RRULE:');
         expect(ics).toContain('DTSTART:20260304T080000');
         expect(ics).toContain('DTSTART:20260304T200000');
+    });
+
+    it('keeps the remaining inferred reminders as one-offs when clock times resume tomorrow', () => {
+        const started = timed('2026-03-01');
+        const untimed = draftToItem(
+            { ...itemToDraft(started), clockTimes: undefined },
+            started.id,
+            started,
+            at('2026-03-01', '08:00'),
+        )!;
+        const now = at('2026-03-03', '08:00');
+        const pending = draftToItem(
+            { ...itemToDraft(untimed), clockTimes: ['07:15', '19:30'] },
+            untimed.id,
+            untimed,
+            now,
+        )!;
+        const ics = planToCalendar([pending], [], { title: () => 'Medicine', note: 'Plan' }, now);
+        const interim = ics.split('BEGIN:VEVENT').filter(entry => entry.includes('DTSTART:20260303T'));
+        expect(interim).toHaveLength(2);
+        expect(interim.map(entry => entry.match(/DTSTART:\w+/)?.[0])).toEqual([
+            'DTSTART:20260303T090000',
+            'DTSTART:20260303T210000',
+        ]);
+        expect(interim.join('\n')).not.toContain('RRULE:');
+        expect(ics).toContain('DTSTART:20260304T071500');
+        expect(ics).toContain('DTSTART:20260304T193000');
     });
 });

@@ -14,7 +14,7 @@ interface TimedPlanRowProps {
     agenda: NonNullable<ReturnType<typeof planAgenda>>;
     nowH: number;
     undoableIds: string[];
-    onLog: (item: PlanItem, occurrence: PlanOccurrence) => void;
+    onLog: (item: PlanItem, occurrence?: PlanOccurrence) => void;
     onSkip: (item: PlanItem, occurrence: PlanOccurrence, restore: boolean) => void;
     onUndo: (id: string) => void;
     onEdit: (event: DoseEvent) => void;
@@ -34,6 +34,8 @@ export default function TimedPlanRow({
     const { t, lang } = useTranslation();
     const { showDialog } = useDialog();
     const labelId = React.useId();
+    const { next, offDayDose } = agenda;
+    const nextDay = next ? dueLabel(next.ms / 3600000, lang, false, nowH) : '';
 
     const logDose = (row: PlanOccurrenceRow) => {
         if (row.ms <= Date.now()) {
@@ -46,25 +48,68 @@ export default function TimedPlanRow({
         });
     };
 
+    const logOffDay = () => {
+        if (!next) return;
+        showDialog(
+            'confirm',
+            fill(t('plan.early_confirm'), {
+                verb: t(`plan.verb.${item.route}`),
+                day: `${nextDay} ${next.time}`,
+            }),
+            () => onLog(item),
+            { title: label, confirmLabel: t('home.empty_cta') },
+        );
+    };
+
     return (
         <section aria-labelledby={labelId} className="py-1.5">
             <div className="flex items-center gap-3">
                 <Doodle name={item.route} size={1.75} asleep={!agenda.today.length} />
-                <div className="min-w-0">
+                <div className="min-w-0 flex-1">
                     <p id={labelId} className="break-words text-sm text-body">
                         {label}
                     </p>
                     {!agenda.today.length && (
                         <p className="text-xs text-muted">
-                            {agenda.next
+                            {next
                                 ? fill(t('plan.clock_next'), {
-                                      day: dueLabel(agenda.next.ms / 3600000, lang, false, nowH),
-                                      time: agenda.next.time,
+                                      day: nextDay,
+                                      time: next.time,
                                   })
                                 : t('plan.clock_rest')}
                         </p>
                     )}
+                    {offDayDose && (
+                        <button
+                            type="button"
+                            onClick={() => onEdit(offDayDose)}
+                            className="tap-target text-start text-xs text-muted"
+                        >
+                            {t('plan.clock_logged')}
+                            <span className="sr-only"> {t('modal.dose.edit_title')}</span>
+                        </button>
+                    )}
                 </div>
+                {!agenda.today.length && !offDayDose && next && (
+                    <button
+                        type="button"
+                        onClick={logOffDay}
+                        aria-describedby={labelId}
+                        className={`${headerAction} tap-target`}
+                    >
+                        {t(`plan.done.${item.route}`)}
+                    </button>
+                )}
+                {offDayDose && undoableIds.includes(item.id) && (
+                    <button
+                        type="button"
+                        onClick={() => onUndo(item.id)}
+                        aria-describedby={labelId}
+                        className={`${headerAction} tap-target`}
+                    >
+                        {t('plan.undo')}
+                    </button>
+                )}
             </div>
             {!!agenda.today.length && (
                 <ul className="ms-8">

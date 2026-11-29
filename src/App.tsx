@@ -1044,6 +1044,7 @@ const AppContent = ({ session }: { session: UiSession }) => {
                                 onSave={savePlanItem}
                                 onDelete={deletePlanItem}
                                 events={events}
+                                nowH={nowH}
                             />
                         )}
 
