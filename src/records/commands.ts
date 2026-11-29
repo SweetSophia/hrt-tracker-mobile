@@ -15,7 +15,8 @@ import {
 } from '../utils/backupState';
 import { mergeImportedDataToStorage, processImportedDataToStorage } from '../utils/backupImport';
 import { normalizeSupply, type Supply } from '../utils/regimen';
-import type { PlanItem } from '../utils/plan';
+import { planEvent, type PlanItem } from '../utils/plan';
+import { planAgenda } from '../utils/planOccurrences';
 import type { RecordKind } from '../utils/syncMerge';
 
 const suffixes = {
@@ -118,6 +119,48 @@ export function planPatchReplacement(
     }
     const { changes } = planEdit(context, { kind: 'events', action: 'add', records }, now);
     return { changes, result: records.map(record => record.id) };
+}
+
+export type PlanOccurrenceAction = { kind: 'take'; eventId: string; removalId: string } | { kind: 'skip' | 'restore' };
+
+/** Decide against the queued snapshot and commit the plan and dose changes together. */
+export function planOccurrenceEdit(
+    context: RecordContext,
+    itemId: string,
+    slot: string,
+    action: PlanOccurrenceAction,
+    now: number,
+) {
+    const active = readRecordState(context);
+    const item = active.plan.find(candidate => candidate.id === itemId);
+    const row = item && planAgenda(item, active.events, now)?.today.find(candidate => candidate.slot === slot);
+    if (!item || row?.status !== (action.kind === 'restore' ? 'skipped' : 'pending')) {
+        return planRecordOperation(context, () => null);
+    }
+
+    const outcomes = (item.outcomes ?? []).filter(outcome => outcome.slot !== slot);
+    if (action.kind !== 'restore') outcomes.push({ slot, eventId: action.kind === 'take' ? action.eventId : null });
+    const update = planEdit(context, { kind: 'plan', action: 'upsert', records: [{ ...item, outcomes }] }, now);
+    const staged = [...update.changes];
+    let addedIds: string[] = [];
+    if (action.kind === 'take') {
+        if (active.events.some(event => event.id === action.eventId)) return planRecordOperation(context, () => null);
+        const event = planEvent(item, action.eventId, now);
+        const dose = item.replacePreviousPatch
+            ? planPatchReplacement(context, [event], [action.removalId], now)
+            : { ...planEdit(context, { kind: 'events', action: 'add', records: [event] }, now), result: [event.id] };
+        staged.push(...dose.changes);
+        addedIds = dose.result;
+    }
+
+    // Plan and event edits touch disjoint keys within the same record namespace.
+    return planRecordOperation(context, storage => {
+        for (const change of staged) {
+            for (const key of change.removes) storage.removeItem(key);
+            for (const [key, value] of Object.entries(change.puts)) storage.setItem(key, value);
+        }
+        return addedIds;
+    });
 }
 
 /** Copy untrusted input and allocate nondeterministic defaults once, before planning. */

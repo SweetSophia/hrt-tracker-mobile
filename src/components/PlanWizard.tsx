@@ -6,6 +6,7 @@ import Tick from './Tick';
 import Doodle from './Doodle';
 import DoseRings from './DoseRings';
 import PatchReplacementSwitch from './PatchReplacementSwitch';
+import PlanClockFields from './PlanClockFields';
 import { useTranslation } from '../contexts/LanguageContext';
 import { useHRTMode } from '../contexts/HRTModeContext';
 import CustomRhythm from './CustomRhythm';
@@ -19,7 +20,7 @@ import {
     draftDoseOk,
     draftToItem,
     freshDraft,
-    parseFrequency,
+    patchPlanDraft,
 } from '../utils/plan';
 import { asTitle, frequencyLabel, gelSiteName, productNames, regimenLabel, supplyLabel } from '../utils/regimenText';
 import { scrollParent } from '../utils/scrollParent';
@@ -132,13 +133,7 @@ const PlanWizard: React.FC<PlanWizardProps> = ({ plan, onAdd, onCancel, aboveNav
     // half-typed rhythm on the last step disable Next on every step before
     // it, once Back had been pressed, with no way out but Cancel.
     const ready =
-        step === 'route'
-            ? !!draft
-            : step === 'dose'
-              ? !!draft && draftDoseOk(draft)
-              : step === 'freq'
-                ? !!draft && !!parseFrequency(draft.freq)
-                : true;
+        step === 'route' ? !!draft : step === 'dose' ? !!draft && draftDoseOk(draft) : step === 'freq' ? !!item : true;
 
     const go = (next: number) => {
         setDirection(next > at ? 'forward' : 'backward');
@@ -176,7 +171,7 @@ const PlanWizard: React.FC<PlanWizardProps> = ({ plan, onAdd, onCancel, aboveNav
         setDraft(d => d && freshDraft(d.route, ester));
         setCustom(false);
     };
-    const patch = (p: Partial<PlanDraft>) => setDraft(d => d && { ...d, ...p });
+    const patch = (p: Partial<PlanDraft>) => setDraft(d => d && patchPlanDraft(d, p));
 
     useEffect(() => {
         const onKey = (e: KeyboardEvent) => {
@@ -361,6 +356,9 @@ const PlanWizard: React.FC<PlanWizardProps> = ({ plan, onAdd, onCancel, aboveNav
                                         </div>
                                     )}
                                 </div>
+                            </div>
+                            <div className="mt-4 pb-3">
+                                <PlanClockFields draft={draft} onChange={patch} />
                             </div>
                         </div>
                     )}

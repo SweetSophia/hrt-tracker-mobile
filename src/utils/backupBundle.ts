@@ -42,6 +42,7 @@ import { isAppTheme, type AppTheme } from '../constants';
 import { isColorPalette, type ColorPalette } from '../appearance/palettes';
 import { isLangCode, type Lang } from '../i18n/languages';
 import { legacyCpaItem, normalizePlanItem, type PlanItem } from './plan';
+import { readPlanOutcomes, readPlanSchedule } from './planOccurrences';
 import { normalizeSupply, type Pack, type Supply } from './regimen';
 import { cleanDoseMG } from './cleanDose';
 import { canonical, conflictingPatchRemovals, isObject } from './backupRecords';
@@ -539,6 +540,11 @@ const validatePlan = (raw: unknown, path: string): Validation<PlanItem> => {
     if (timesPerDay < 1 || timesPerDay > PLAN_TIMES_PER_DAY_MAX) {
         return { error: `${path}: timesPerDay must be between 1 and ${PLAN_TIMES_PER_DAY_MAX}` };
     }
+    const rhythm = { everyDays, timesPerDay: everyDays > 1 ? 1 : timesPerDay };
+    const schedule = readPlanSchedule(raw.schedule, rhythm);
+    if (raw.schedule !== undefined && !schedule) return { error: `${path}: schedule is invalid` };
+    const outcomes = readPlanOutcomes(raw.outcomes);
+    if (raw.outcomes !== undefined && (!schedule || !outcomes)) return { error: `${path}: outcomes are invalid` };
     return {
         value: {
             id: raw.id,
@@ -546,8 +552,9 @@ const validatePlan = (raw: unknown, path: string): Validation<PlanItem> => {
             ester: raw.ester,
             doseMG: raw.doseMG,
             extras: extras as PlanItem['extras'],
-            everyDays,
-            timesPerDay: everyDays > 1 ? 1 : timesPerDay,
+            ...rhythm,
+            ...(schedule ? { schedule } : {}),
+            ...(outcomes ? { outcomes } : {}),
             // A patch plan may carry the opt-in to retire the previous patch
             // when its dose is logged; anything else, on any other route, is
             // read as off and dropped.

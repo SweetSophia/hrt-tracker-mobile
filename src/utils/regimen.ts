@@ -13,6 +13,7 @@ import {
     isKnownEster,
     UNMODELLED_DRUGS,
 } from '../domain/engine';
+import { localPlanDay, planClockSlotsBetween, planScheduleOn, type PlanScheduleRevision } from './planOccurrences';
 
 /**
  * A regimen: one drug by one route at a steady interval. The forward-looking
@@ -50,6 +51,7 @@ export interface Regimen {
     sinceH: number;
     /** From the plan: its doses are matched by drug and route alone, since a logged amount can drift from the planned one. */
     loose?: boolean;
+    clockSchedule?: { revisions: PlanScheduleRevision[]; handled: string[] };
     /** The amounts this regimen was seen at, when the log's doses drift slightly around its usual amount. */
     doseRange?: [number, number];
 }
@@ -206,18 +208,33 @@ export function detectRegimens(events: DoseEvent[], nowH: number): Regimen[] {
 function continuation(r: Regimen, untilH: number, fromH = -Infinity): DoseEvent[] {
     const out: DoseEvent[] = [];
     const lastLogged = Math.max(r.lastH, ...r.scheduledH);
+    const asDose = (timeH: number, suffix: string | number): DoseEvent => ({
+        id: `proj-${r.key}-${suffix}`,
+        route: r.route,
+        ester: r.ester,
+        timeH,
+        doseMG: r.doseMG,
+        extras: r.extras,
+    });
+    const timing = r.clockSchedule;
+    if (timing) {
+        const handled = new Set(timing.handled);
+        for (const slot of planClockSlotsBetween(
+            timing.revisions,
+            Math.max(fromH, lastLogged) * 3600000,
+            untilH * 3600000,
+        )) {
+            const timeH = slot.ms / 3600000;
+            if (timeH > lastLogged && !handled.has(slot.slot)) out.push(asDose(timeH, slot.slot));
+        }
+        if (timing.revisions.every(revision => revision.clockTimes.length > 0)) return out;
+    }
     for (let t = lastLogged + r.intervalH; t <= untilH; t += r.intervalH) {
         if (t < fromH) continue;
-        out.push({
-            id: `proj-${r.key}-${t}`,
-            route: r.route,
-            ester: r.ester,
-            timeH: t,
-            doseMG: r.doseMG,
-            extras: r.extras,
-        });
+        if (timing && planScheduleOn(timing.revisions, localPlanDay(t * 3600000))?.clockTimes.length !== 0) continue;
+        out.push(asDose(t, t));
     }
-    return out;
+    return timing ? out.sort((a, b) => a.timeH - b.timeH) : out;
 }
 
 /**
@@ -228,11 +245,13 @@ function continuation(r: Regimen, untilH: number, fromH = -Infinity): DoseEvent[
  * plan rows above the chart call it still due, so here it goes in on the next
  * whole hour (whole, so the projection reruns hourly rather than every minute
  * it waits). Not when the next one on the rhythm is under half an interval
- * away; that one stands in for it.
+ * away; that one stands in for it. Clock schedules project pending slots at
+ * their chosen times.
  */
 export const dosesAhead = (regimens: Regimen[], nowH: number, untilH: number): DoseEvent[] =>
     regimens.flatMap(r => {
         const out = continuation(r, untilH, nowH);
+        if (r.clockSchedule) return out;
         const dueH = Math.max(r.lastH, ...r.scheduledH) + r.intervalH;
         const atH = Math.ceil(nowH);
         if (dueH < nowH && atH <= untilH && !(out.length && out[0].timeH - atH < r.intervalH / 2)) {

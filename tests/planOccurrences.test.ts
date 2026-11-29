@@ -1,0 +1,139 @@
+import { afterEach, describe, expect, it } from 'vitest';
+import { Ester, Route } from '../logic';
+import {
+    draftToItem,
+    freshDraft,
+    itemToDraft,
+    planEvent,
+    planStatus,
+    regimensFromPlan,
+    type PlanItem,
+} from '../src/utils/plan';
+import { localPlanDay, planAgenda, planOccurrencesOn } from '../src/utils/planOccurrences';
+import { planToCalendar } from '../src/utils/planCalendar';
+import { dosesAhead } from '../src/utils/regimen';
+
+const initialTimezone = process.env.TZ;
+afterEach(() => {
+    if (initialTimezone === undefined) delete process.env.TZ;
+    else process.env.TZ = initialTimezone;
+});
+
+const at = (day: string, time: string) => new Date(`${day}T${time}:00`).getTime();
+const clock = (day: string, time: string) => at(day, time) / 3600000;
+const oral = freshDraft(Route.oral, Ester.E2);
+const timed = (day = '2026-03-03') =>
+    draftToItem({ ...oral, freq: 'd2', clockTimes: ['19:30', '07:15'] }, 'p1', undefined, at(day, '06:30'))!;
+
+describe('timed medication plan', () => {
+    it('keeps the day-based rules for plans saved without times', () => {
+        const item = draftToItem({ ...oral, freq: 'd2' }, 'older')!;
+        const now = at('2026-03-03', '17:00');
+        expect(item.schedule).toBeUndefined();
+        expect(planAgenda(item, [], now)).toBeNull();
+        const event = planEvent(item, 'manual', at('2026-03-03', '10:00'));
+        expect(planStatus(item, [event], now / 3600000)).toEqual({ kind: 'due', done: 1, total: 2 });
+    });
+
+    it('keeps twice-daily slot identities distinct and the actual timestamp of a late dose', () => {
+        const item = timed();
+        const now = at('2026-03-03', '14:40');
+        const two = planOccurrencesOn(item, '2026-03-03');
+        expect(two.map(o => o.slot)).toEqual(['2026-03-03T07:15', '2026-03-03T19:30']);
+        expect(two[0].id).not.toBe(two[1].id);
+        const dose = planEvent(item, 'record-1', now);
+        const resolved: PlanItem = { ...item, outcomes: [{ slot: two[0].slot, eventId: dose.id }] };
+        const agenda = planAgenda(resolved, [dose], now)!;
+        expect(agenda.today.map(o => o.status)).toEqual(['logged', 'pending']);
+        expect(agenda.today[0].event?.timeH).toBe(clock('2026-03-03', '14:40'));
+        expect(planOccurrencesOn(resolved, '2026-03-04').map(o => o.time)).toEqual(['07:15', '19:30']);
+    });
+
+    it('counts a manually logged dose toward the closest free slot and keeps skips explicit', () => {
+        const item = timed();
+        const dose = planEvent(item, 'manual', at('2026-03-03', '19:35'));
+        const now = at('2026-03-03', '20:00');
+        expect(planAgenda(item, [dose], now)?.today.map(o => o.status)).toEqual(['pending', 'logged']);
+        const skip = { slot: '2026-03-03T07:15', eventId: null };
+        expect(planAgenda({ ...item, outcomes: [skip] }, [dose], now)?.today.map(o => o.status)).toEqual([
+            'skipped',
+            'logged',
+        ]);
+    });
+
+    it('applies a timing edit tomorrow and keeps the old occurrence identities', () => {
+        const original = timed();
+        const draft = { ...itemToDraft(original), clockTimes: ['06:15', '18:30'] };
+        const edit = draftToItem(draft, original.id, original, at('2026-03-03', '15:00'))!;
+        expect(planOccurrencesOn(edit, '2026-03-03')).toEqual(planOccurrencesOn(original, '2026-03-03'));
+        expect(planOccurrencesOn(edit, '2026-03-04').map(o => o.time)).toEqual(['06:15', '18:30']);
+        const revised = draftToItem(
+            { ...draft, clockTimes: ['08:15', '20:30'] },
+            edit.id,
+            edit,
+            at('2026-03-03', '16:00'),
+        )!;
+        expect(revised.schedule).toHaveLength(2);
+        expect(planOccurrencesOn(revised, '2026-03-04').map(o => o.time)).toEqual(['08:15', '20:30']);
+    });
+
+    it('keeps alternate patch times across DST and retains only one instance of an ambiguous slot', () => {
+        process.env.TZ = 'Europe/Berlin';
+        const start = '2026-03-25';
+        const patch = draftToItem(
+            { ...freshDraft(Route.patchApply, Ester.E2), clockTimes: ['09:15'], firstDay: start },
+            'patch',
+            undefined,
+            at(start, '06:00'),
+        )!;
+        expect(planOccurrencesOn(patch, start)[0].slot).toBe('2026-03-25T09:15');
+        expect(planOccurrencesOn(patch, '2026-03-28')[0].slot).toBe('2026-03-28T21:15');
+        expect(planOccurrencesOn(patch, '2026-04-01')[0].slot).toBe('2026-04-01T09:15');
+        const startFold = at('2026-10-24', '09:00');
+        const repeated = draftToItem({ ...oral, clockTimes: ['02:30'] }, 'fold', undefined, startFold)!;
+        const [fold] = planOccurrencesOn(repeated, '2026-10-25');
+        expect(fold.ms).toBe(Date.parse('2026-10-25T00:30:00Z'));
+        expect(planOccurrencesOn(repeated, '2026-10-25')).toHaveLength(1);
+        const gap = draftToItem({ ...oral, clockTimes: ['02:30'] }, 'gap', undefined, at('2026-03-28', '12:00'))!;
+        expect(planOccurrencesOn(gap, '2026-03-29')[0]).toMatchObject({
+            time: '02:30',
+            ms: Date.parse('2026-03-29T01:30:00Z'),
+        });
+        expect(localPlanDay(at('2026-03-29', '23:45'))).toBe('2026-03-29');
+    });
+
+    it('exports chosen local times and omits a skipped occurrence even with a late matching dose', () => {
+        const now = at('2026-03-03', '14:00');
+        const item = { ...timed(), outcomes: [{ slot: '2026-03-03T19:30', eventId: null }] };
+        const event = planEvent(item, 'late', at('2026-03-03', '13:47'));
+        const ics = planToCalendar([item], [event], { title: () => 'Medicine', note: 'Plan' }, now);
+        expect(ics).toContain('DTSTART:20260304T071500');
+        expect(ics).toContain('DTSTART:20260304T193000');
+        expect(ics).not.toContain('T134700');
+    });
+
+    it('projects the remaining scheduled slots without adding exposure for a skip', () => {
+        const item = { ...timed(), outcomes: [{ slot: '2026-03-03T07:15', eventId: null }] };
+        const from = clock('2026-03-03', '06:45');
+        const regimens = regimensFromPlan([item], [], from);
+        expect(dosesAhead(regimens, from, clock('2026-03-04', '21:00')).map(dose => dose.timeH)).toEqual([
+            clock('2026-03-03', '19:30'),
+            clock('2026-03-04', '07:15'),
+            clock('2026-03-04', '19:30'),
+        ]);
+    });
+
+    it('exports the last slot of the day once before tomorrow’s edited schedule', () => {
+        const now = at('2026-03-03', '14:00');
+        const original = timed();
+        const draft = { ...itemToDraft(original), clockTimes: ['08:00', '20:00'] };
+        const item = draftToItem(draft, original.id, original, now)!;
+        const ics = planToCalendar([item], [], { title: () => 'Medicine', note: 'Plan' }, now);
+        const entries = ics.split('BEGIN:VEVENT').slice(1);
+        const today = entries.find(entry => entry.includes('DTSTART:20260303T193000'));
+        expect(today).toBeDefined();
+        expect(today).not.toContain('RRULE:');
+        expect(ics).toContain('DTSTART:20260304T080000');
+        expect(ics).toContain('DTSTART:20260304T200000');
+    });
+});

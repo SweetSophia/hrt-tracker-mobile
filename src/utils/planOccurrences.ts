@@ -1,0 +1,282 @@
+import type { DoseEvent } from '../domain/types';
+import type { PlanItem } from './plan';
+
+const DAY_MS = 86_400_000;
+const HOUR_MS = 3_600_000;
+const pad = (n: number) => String(n).padStart(2, '0');
+
+/** Local calendar dates are compared on a civil-day axis, independent of DST. */
+export function localPlanDay(ms: number): string {
+    const local = new Date(ms);
+    return `${String(local.getFullYear()).padStart(4, '0')}-${pad(local.getMonth() + 1)}-${pad(local.getDate())}`;
+}
+
+const dayNumber = (day: string): number => Date.parse(`${day}T00:00:00Z`) / DAY_MS;
+const dayString = (day: number): string => new Date(day * DAY_MS).toISOString().slice(0, 10);
+export const followingPlanDay = (day: string): string => dayString(dayNumber(day) + 1);
+
+const isPlanDay = (value: unknown): value is string => {
+    if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+    const day = dayNumber(value);
+    return Number.isFinite(day) && dayString(day) === value;
+};
+export const isPlanClockTime = (value: unknown): value is string =>
+    typeof value === 'string' && /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(value);
+
+const minutesOf = (time: string): number => Number(time.slice(0, 2)) * 60 + Number(time.slice(3));
+const minuteClock = (minute: number): string => `${pad(Math.floor(minute / 60))}:${pad(minute % 60)}`;
+const wallTime = (day: string, time: string): number => new Date(`${day}T${time}:00`).getTime();
+
+type Rhythm = Pick<PlanItem, 'everyDays' | 'timesPerDay'>;
+
+export interface PlanScheduleRevision extends Rhythm {
+    /** Inclusive local date when this revision takes effect. */
+    effectiveOn: string;
+    /** The civil date of the first rotation in this rhythm. */
+    firstDay: string;
+    /** Empty uses the day-based plan. Half-day rotations derive the second clock time. */
+    clockTimes: string[];
+}
+
+export interface PlanOccurrenceOutcome {
+    /** Local appointment key, independent of when the dose was actually taken. */
+    slot: string;
+    /** Null is a skip. A recorded dose is identified by its existing event ID. */
+    eventId: string | null;
+}
+
+export interface PlanOccurrence {
+    id: string;
+    slot: string;
+    day: string;
+    time: string;
+    ms: number;
+}
+
+export interface PlanOccurrenceRow extends PlanOccurrence {
+    status: 'pending' | 'logged' | 'skipped';
+    event?: DoseEvent;
+}
+
+export const planClockCount = (rhythm: Rhythm): number =>
+    Number.isInteger(rhythm.everyDays * 2) ? (rhythm.everyDays === 1 ? rhythm.timesPerDay : 1) : 0;
+
+const validTimes = (rhythm: Rhythm, times: unknown[]): times is string[] =>
+    times.length === planClockCount(rhythm) && times.every(isPlanClockTime) && new Set(times).size === times.length;
+
+const isObject = (value: unknown): value is Record<string, unknown> =>
+    value !== null && typeof value === 'object' && !Array.isArray(value);
+
+/** Read the optional plan fields at the storage and complete-backup boundaries. */
+export function readPlanSchedule(value: unknown, expected: Rhythm): PlanScheduleRevision[] | undefined {
+    if (!Array.isArray(value) || !value.length) return undefined;
+    const list: PlanScheduleRevision[] = [];
+    for (const raw of value as unknown[]) {
+        if (!isObject(raw)) return undefined;
+        const { effectiveOn, firstDay, everyDays, timesPerDay, clockTimes } = raw;
+        if (!isPlanDay(effectiveOn) || !isPlanDay(firstDay)) return undefined;
+        if (list.length && list[list.length - 1].effectiveOn >= effectiveOn) return undefined;
+        if (typeof everyDays !== 'number' || !Number.isFinite(everyDays) || everyDays < 1 || everyDays > 3650)
+            return undefined;
+        if (typeof timesPerDay !== 'number' || !Number.isInteger(timesPerDay) || timesPerDay < 1 || timesPerDay > 24)
+            return undefined;
+        if (everyDays > 1 && timesPerDay !== 1) return undefined;
+        const rhythm = { everyDays, timesPerDay };
+        if (!Array.isArray(clockTimes) || (clockTimes.length > 0 && !validTimes(rhythm, clockTimes))) return undefined;
+        list.push({ effectiveOn, firstDay, ...rhythm, clockTimes: [...clockTimes].sort() });
+    }
+    const latest = list[list.length - 1];
+    return latest.everyDays === expected.everyDays && latest.timesPerDay === expected.timesPerDay ? list : undefined;
+}
+
+export function readPlanOutcomes(value: unknown): PlanOccurrenceOutcome[] | undefined {
+    if (!Array.isArray(value)) return undefined;
+    const outcomes = new Map<string, string | null>();
+    const linkedEvents = new Set<string>();
+    for (const raw of value as unknown[]) {
+        if (!isObject(raw)) return undefined;
+        const { slot, eventId } = raw;
+        if (
+            typeof slot !== 'string' ||
+            slot.length !== 16 ||
+            slot[10] !== 'T' ||
+            !isPlanDay(slot.slice(0, 10)) ||
+            !isPlanClockTime(slot.slice(11)) ||
+            outcomes.has(slot)
+        )
+            return undefined;
+        const linked = typeof eventId === 'string' && eventId ? eventId : null;
+        if (eventId !== null && (!linked || linkedEvents.has(linked))) return undefined;
+        if (linked) linkedEvents.add(linked);
+        outcomes.set(slot, linked);
+    }
+    return [...outcomes].map(([slot, eventId]) => ({ slot, eventId }));
+}
+
+/** Undefined is an untimed legacy plan. Null tells the editor to keep the draft open. */
+export function revisePlanSchedule(
+    rhythm: Rhythm,
+    clockTimes: string[] | undefined,
+    firstDay: string | undefined,
+    previous: PlanScheduleRevision[] | undefined,
+    nowMs: number,
+): PlanScheduleRevision[] | undefined | null {
+    const last = previous?.[previous.length - 1];
+    if (clockTimes !== undefined && (!clockTimes.length || !validTimes(rhythm, clockTimes))) return null;
+    if (!last && !clockTimes) return undefined;
+
+    const times = clockTimes ? [...clockTimes].sort() : [];
+    const sameRhythm = last?.everyDays === rhythm.everyDays && last.timesPerDay === rhythm.timesPerDay;
+    if (sameRhythm && times.join(',') === last.clockTimes.join(',')) return previous;
+
+    const today = localPlanDay(nowMs);
+    const effectiveOn = last ? followingPlanDay(today) : today;
+    const starting = times.length > 0 && rhythm.everyDays > 1 && !last?.clockTimes.length ? firstDay : undefined;
+    if (starting !== undefined && (!isPlanDay(starting) || starting < effectiveOn)) return null;
+    const anchor = starting ?? (sameRhythm && last.clockTimes.length ? last.firstDay : effectiveOn);
+    const retained = previous?.filter(revision => revision.effectiveOn < effectiveOn) ?? [];
+    return [...retained, { ...rhythm, effectiveOn, firstDay: anchor, clockTimes: times }];
+}
+
+export function planScheduleOn(
+    schedule: PlanScheduleRevision[] | undefined,
+    day: string,
+): PlanScheduleRevision | undefined {
+    if (!schedule) return undefined;
+    for (let index = schedule.length - 1; index >= 0; index--) {
+        if (schedule[index].effectiveOn <= day) return schedule[index];
+    }
+    return undefined;
+}
+
+export interface PlanClockSeries {
+    firstDay: number;
+    intervalDays: number;
+    time: string;
+}
+
+export function planClockSeries(revision: PlanScheduleRevision): PlanClockSeries[] {
+    const firstDay = dayNumber(revision.firstDay);
+    const halfDayRotation = !Number.isInteger(revision.everyDays);
+    const series = revision.clockTimes.map(time => ({
+        firstDay,
+        intervalDays: halfDayRotation ? revision.everyDays * 2 : revision.everyDays,
+        time,
+    }));
+    if (!halfDayRotation || !series.length) return series;
+    const alternate = minutesOf(series[0].time) + 720;
+    return [
+        ...series,
+        {
+            firstDay: firstDay + Math.floor(revision.everyDays) + Math.floor(alternate / 1440),
+            intervalDays: revision.everyDays * 2,
+            time: minuteClock(alternate % 1440),
+        },
+    ];
+}
+
+export function nextClockSlot(series: PlanClockSeries, fromDay: string): { day: string; time: string } {
+    const elapsed = dayNumber(fromDay) - series.firstDay;
+    const cycles = Math.max(0, Math.ceil(elapsed / series.intervalDays));
+    return { day: dayString(series.firstDay + cycles * series.intervalDays), time: series.time };
+}
+
+function occurrence(itemId: string, day: string, time: string): PlanOccurrence {
+    const slot = `${day}T${time}`;
+    // Date chooses the earlier copy of a repeated wall time and advances a missing time by the gap.
+    return { id: JSON.stringify([itemId, slot]), slot, day, time, ms: wallTime(day, time) };
+}
+
+export function planOccurrencesOn(item: PlanItem, day: string): PlanOccurrence[] {
+    const revision = planScheduleOn(item.schedule, day);
+    if (!revision?.clockTimes.length) return [];
+    return planClockSeries(revision).flatMap(series =>
+        nextClockSlot(series, day).day === day ? [occurrence(item.id, day, series.time)] : [],
+    );
+}
+
+export function nextPlanOccurrence(item: PlanItem, day: string): PlanOccurrence | undefined {
+    let next: PlanOccurrence | undefined;
+    item.schedule?.forEach((revision, index, schedule) => {
+        const end = schedule[index + 1]?.effectiveOn;
+        const from = revision.effectiveOn > day ? revision.effectiveOn : day;
+        if (end && from >= end) return;
+        for (const series of planClockSeries(revision)) {
+            const slot = nextClockSlot(series, from);
+            if (end && slot.day >= end) continue;
+            const candidate = occurrence(item.id, slot.day, slot.time);
+            if (!next || candidate.slot < next.slot) next = candidate;
+        }
+    });
+    return next;
+}
+
+/** Enumerate only the requested window, including edits whose effective date falls inside it. */
+export function planClockSlotsBetween(
+    schedule: PlanScheduleRevision[],
+    fromMs: number,
+    untilMs: number,
+): { slot: string; ms: number }[] {
+    const fromDay = dayNumber(localPlanDay(fromMs));
+    const lastDay = dayNumber(localPlanDay(untilMs));
+    const slots: { slot: string; ms: number }[] = [];
+    schedule.forEach((revision, index) => {
+        const start = Math.max(fromDay, dayNumber(revision.effectiveOn));
+        const next = schedule[index + 1];
+        const end = next ? Math.min(lastDay, dayNumber(next.effectiveOn) - 1) : lastDay;
+        if (start > end) return;
+        for (const series of planClockSeries(revision)) {
+            const first = dayNumber(nextClockSlot(series, dayString(start)).day);
+            for (let ordinal = first; ordinal <= end; ordinal += series.intervalDays) {
+                const day = dayString(ordinal);
+                const ms = wallTime(day, series.time);
+                if (ms >= fromMs && ms <= untilMs) slots.push({ slot: `${day}T${series.time}`, ms });
+            }
+        }
+    });
+    return slots.sort((a, b) => a.ms - b.ms || a.slot.localeCompare(b.slot));
+}
+
+/** Explicit outcomes win. Unlinked entries satisfy the closest available slot on their local day. */
+export function planAgenda(
+    item: PlanItem,
+    events: DoseEvent[],
+    nowMs: number,
+): { today: PlanOccurrenceRow[]; next?: PlanOccurrence } | null {
+    const day = localPlanDay(nowMs);
+    const active = planScheduleOn(item.schedule, day);
+    if (!active) {
+        const next = nextPlanOccurrence(item, day);
+        return next ? { today: [], next } : null;
+    }
+    if (!active.clockTimes.length) return null;
+    const slots = planOccurrencesOn(item, day);
+    if (!slots.length) return { today: [], next: nextPlanOccurrence(item, followingPlanDay(day)) };
+
+    const outcomes = new Map(item.outcomes?.map(outcome => [outcome.slot, outcome.eventId]));
+    const claimed = new Set(outcomes.values());
+    const matching = events.filter(
+        event => event.route === item.route && event.ester === item.ester && event.timeH <= nowMs / HOUR_MS,
+    );
+    const byId = new Map(matching.map(event => [event.id, event]));
+    const today = slots.map<PlanOccurrenceRow>(slot => {
+        const id = outcomes.get(slot.slot);
+        if (id === null) return { ...slot, status: 'skipped' };
+        const event = id ? byId.get(id) : undefined;
+        return event ? { ...slot, status: 'logged', event } : { ...slot, status: 'pending' };
+    });
+    const todayStart = wallTime(day, '00:00') / HOUR_MS;
+    const manual = matching.filter(event => event.timeH >= todayStart && !claimed.has(event.id));
+    for (const event of manual.sort((a, b) => a.timeH - b.timeH)) {
+        const ms = event.timeH * HOUR_MS;
+        let closest: PlanOccurrenceRow | undefined;
+        for (const row of today) {
+            if (row.status === 'pending' && (!closest || Math.abs(row.ms - ms) < Math.abs(closest.ms - ms)))
+                closest = row;
+        }
+        if (!closest) break;
+        closest.status = 'logged';
+        closest.event = event;
+    }
+    return { today };
+}

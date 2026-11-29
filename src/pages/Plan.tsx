@@ -6,6 +6,7 @@ import PageHeader, { PAGE_COLUMN, headerAction, headerActionAccent } from '../co
 import CustomSelect from '../components/CustomSelect';
 import Doodle from '../components/Doodle';
 import PlanWizard from '../components/PlanWizard';
+import PlanClockFields from '../components/PlanClockFields';
 import PatchReplacementSwitch from '../components/PatchReplacementSwitch';
 import { SettingsListItem, settingsSection } from '../components/SettingsListItem';
 import { planToCalendar } from '../utils/planCalendar';
@@ -24,6 +25,7 @@ import {
     draftToItem,
     isPresetFrequency,
     itemToDraft,
+    patchPlanDraft,
 } from '../utils/plan';
 import { asTitle, regimenLabel, frequencyLabel, gelSiteName } from '../utils/regimenText';
 import { inertWhen } from '../utils/inert';
@@ -229,6 +231,7 @@ const Plan: React.FC<PlanProps> = ({ onBack, plan, onSave, onDelete, events }) =
                     <div className={settingsSection}>
                         {plan.map(item => {
                             const open = openId === item.id;
+                            const clockTimes = item.schedule?.[item.schedule.length - 1].clockTimes;
                             return (
                                 <div key={item.id}>
                                     <button
@@ -244,6 +247,7 @@ const Plan: React.FC<PlanProps> = ({ onBack, plan, onSave, onDelete, events }) =
                                                 {asTitle(frequencyLabel(item, t))}
                                                 {item.route === Route.gel &&
                                                     `, ${gelSiteName(item.extras[ExtraKey.gelSite] ?? 0, t)}`}
+                                                {!!clockTimes?.length && `, ${clockTimes.join(', ')}`}
                                             </p>
                                         </div>
                                         <ChevronDown
@@ -259,10 +263,20 @@ const Plan: React.FC<PlanProps> = ({ onBack, plan, onSave, onDelete, events }) =
                                                         <AmountFields
                                                             draft={edit}
                                                             onChange={patch =>
-                                                                setEdit(d => (d ? { ...d, ...patch } : d))
+                                                                setEdit(d => (d ? patchPlanDraft(d, patch) : d))
                                                             }
                                                             t={t}
                                                         />
+                                                        <div className="col-span-2">
+                                                            <PlanClockFields
+                                                                draft={edit}
+                                                                onChange={patch =>
+                                                                    setEdit(d => d && patchPlanDraft(d, patch))
+                                                                }
+                                                                startsTomorrow={!!item.schedule}
+                                                                hasTimedRhythm={!!clockTimes?.length}
+                                                            />
+                                                        </div>
                                                     </div>
                                                 )}
                                                 <div className="flex items-center justify-end gap-1">
@@ -286,7 +300,7 @@ const Plan: React.FC<PlanProps> = ({ onBack, plan, onSave, onDelete, events }) =
                                                     </button>
                                                     <button
                                                         type="button"
-                                                        disabled={!edit || !draftToItem(edit, item.id)}
+                                                        disabled={!edit || !draftToItem(edit, item.id, item)}
                                                         onClick={() => saveEdit(item)}
                                                         className={`${headerActionAccent} disabled:opacity-40`}
                                                     >

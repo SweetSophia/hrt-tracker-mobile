@@ -932,6 +932,41 @@ describe('complete backup bundle data layer', () => {
         );
     });
 
+    it('round-trips timed plan revisions and outcomes from both modes through merge and replace', async () => {
+        const source = seed();
+        const revisions = [
+            {
+                everyDays: 1,
+                timesPerDay: 2,
+                effectiveOn: '2029-12-28',
+                firstDay: '2029-12-28',
+                clockTimes: ['07:15', '19:30'],
+            },
+            {
+                everyDays: 1,
+                timesPerDay: 2,
+                effectiveOn: '2030-01-01',
+                firstDay: '2029-12-28',
+                clockTimes: ['08:00', '20:00'],
+            },
+        ];
+        const outcomes = [{ slot: '2029-12-30T19:30', eventId: null }];
+        const fem = plan('fem-schedule', { schedule: revisions, outcomes });
+        const masc = plan('masc-schedule', { route: Route.gel, ester: Ester.T, schedule: revisions, outcomes });
+        source.setItem(key('transfem', 'plan'), JSON.stringify([fem]));
+        source.setItem(key('transmasc', 'plan'), JSON.stringify([masc]));
+        const bundle = build(source);
+        for (const strategy of ['merge', 'replace'] as const) {
+            const destination = new MemoryStorage();
+            const store = new WebRecordStore(destination, 'offline');
+            const restored = planCompleteBackup(await planningContext(store), bundle, strategy, NOW);
+            await store.commit(restored.changes);
+            const backedUpAgain = build(destination);
+            expect(backedUpAgain.modes.transfem.plan).toEqual([fem]);
+            expect(backedUpAgain.modes.transmasc.plan).toEqual([masc]);
+        }
+    });
+
     it('rejects an array above the shared import entry cap', () => {
         const bundle = build(seed());
         bundle.modes.transfem.events = Array.from({ length: MAX_IMPORT_ENTRIES + 1 }, (_, index) =>

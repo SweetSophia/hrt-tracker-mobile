@@ -24,6 +24,7 @@ import DoseDoodle from '../components/DoseDoodle';
 import CommunityVotePrompt from '../components/CommunityVotePrompt';
 import { getCapabilities } from '../platform/runtime';
 import Doodle from '../components/Doodle';
+import TimedPlanRow from '../components/TimedPlanRow';
 import Tick from '../components/Tick';
 import { useHRTMode } from '../contexts/HRTModeContext';
 import { usePixelCats } from '../contexts/PixelCatContext';
@@ -33,6 +34,7 @@ import { useTranslation } from '../contexts/LanguageContext';
 import { getShareCopy } from '../i18n/share';
 import { Regimen, Supply, supplyStatus } from '../utils/regimen';
 import { PlanItem, planStatus, matchesItem } from '../utils/plan';
+import { planAgenda, type PlanOccurrence } from '../utils/planOccurrences';
 import { planItemLabel, supplyLabel, dueLabel, fill, fillNodes } from '../utils/regimenText';
 import { headerAction, headerActionAccent } from '../components/PageHeader';
 
@@ -70,7 +72,8 @@ interface HomeProps {
     supplyLeadDays: number;
     /** The medication plan; each item gets a line saying where today stands, and a button that logs its dose. */
     plan: PlanItem[];
-    onLogPlanItem: (item: PlanItem) => void;
+    onLogPlanItem: (item: PlanItem, occurrence?: PlanOccurrence) => void;
+    onSkipPlanOccurrence: (item: PlanItem, occurrence: PlanOccurrence, restore: boolean) => void;
     /** Plan items with a dose tapped in from here that can still be taken back. */
     undoableIds: string[];
     onUndoPlanLog: (itemId: string) => void;
@@ -111,6 +114,7 @@ const Home: React.FC<HomeProps> = ({
     supplyLeadDays,
     plan,
     onLogPlanItem,
+    onSkipPlanOccurrence,
     undoableIds,
     onUndoPlanLog,
     onNavigateToPlan,
@@ -543,8 +547,8 @@ const Home: React.FC<HomeProps> = ({
                         )}
 
                         {/* Where today stands for each item of the plan, and any medicine
-                    about to run out. By calendar day: no clock times, and a dose
-                    that is late is simply still due. Each item is a list row:
+                    about to run out. Untimed plans still count by calendar day.
+                    Each untimed item is a list row:
                     the drug, where today stands under it, its button beside
                     both. Written as one sentence ("Today's Estradiol Valerate:
                     1 of 2 done") every row wrapped to two ragged lines on a
@@ -556,7 +560,26 @@ const Home: React.FC<HomeProps> = ({
                             <div className={hasReading || hasAdvisory ? 'mt-2' : ''}>
                                 {plan.map(item => {
                                     // The real moment, not the minute clock: a dose tapped just now must count at once.
-                                    const exactH = Date.now() / 3600000;
+                                    const exactMs = Date.now();
+                                    const exactH = exactMs / 3600000;
+                                    const label = planItemLabel(item, plan, t);
+                                    const agenda = planAgenda(item, events, exactMs);
+                                    if (agenda) {
+                                        return (
+                                            <TimedPlanRow
+                                                key={item.id}
+                                                item={item}
+                                                label={label}
+                                                agenda={agenda}
+                                                nowH={exactH}
+                                                undoableIds={undoableIds}
+                                                onLog={onLogPlanItem}
+                                                onSkip={onSkipPlanOccurrence}
+                                                onUndo={onUndoPlanLog}
+                                                onEdit={onEditEvent}
+                                            />
+                                        );
+                                    }
                                     const st = planStatus(item, events, exactH);
                                     const sentence =
                                         st.kind === 'taken'
@@ -570,7 +593,6 @@ const Home: React.FC<HomeProps> = ({
                                                 : st.done > 0
                                                   ? 'plan.due_partial'
                                                   : 'plan.due';
-                                    const label = planItemLabel(item, plan, t);
                                     const labelId = `${rowIdBase}-${item.id}`;
                                     const taken = st.kind === 'taken';
                                     // Once some of today's doses are in, the row opens the latest of

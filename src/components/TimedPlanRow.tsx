@@ -1,0 +1,152 @@
+import React from 'react';
+import type { DoseEvent } from '../domain/types';
+import { useDialog } from '../contexts/DialogContext';
+import { useTranslation } from '../contexts/LanguageContext';
+import type { PlanItem } from '../utils/plan';
+import type { PlanOccurrence, PlanOccurrenceRow, planAgenda } from '../utils/planOccurrences';
+import { dueLabel, fill } from '../utils/regimenText';
+import Doodle from './Doodle';
+import { headerAction, headerActionAccent } from './PageHeader';
+
+interface TimedPlanRowProps {
+    item: PlanItem;
+    label: string;
+    agenda: NonNullable<ReturnType<typeof planAgenda>>;
+    nowH: number;
+    undoableIds: string[];
+    onLog: (item: PlanItem, occurrence: PlanOccurrence) => void;
+    onSkip: (item: PlanItem, occurrence: PlanOccurrence, restore: boolean) => void;
+    onUndo: (id: string) => void;
+    onEdit: (event: DoseEvent) => void;
+}
+
+export default function TimedPlanRow({
+    item,
+    label,
+    agenda,
+    nowH,
+    undoableIds,
+    onLog,
+    onSkip,
+    onUndo,
+    onEdit,
+}: TimedPlanRowProps) {
+    const { t, lang } = useTranslation();
+    const { showDialog } = useDialog();
+    const labelId = React.useId();
+
+    const logDose = (row: PlanOccurrenceRow) => {
+        if (row.ms <= Date.now()) {
+            onLog(item, row);
+            return;
+        }
+        showDialog('confirm', fill(t('plan.clock_early'), { time: row.time }), () => onLog(item, row), {
+            title: label,
+            confirmLabel: t(`plan.done.${item.route}`),
+        });
+    };
+
+    return (
+        <section aria-labelledby={labelId} className="py-1.5">
+            <div className="flex items-center gap-3">
+                <Doodle name={item.route} size={1.75} asleep={!agenda.today.length} />
+                <div className="min-w-0">
+                    <p id={labelId} className="break-words text-sm text-body">
+                        {label}
+                    </p>
+                    {!agenda.today.length && (
+                        <p className="text-xs text-muted">
+                            {agenda.next
+                                ? fill(t('plan.clock_next'), {
+                                      day: dueLabel(agenda.next.ms / 3600000, lang, false, nowH),
+                                      time: agenda.next.time,
+                                  })
+                                : t('plan.clock_rest')}
+                        </p>
+                    )}
+                </div>
+            </div>
+            {!!agenda.today.length && (
+                <ul className="ms-8">
+                    {agenda.today.map((row, index) => {
+                        const timeId = `${labelId}-${index}`;
+                        const description = `${labelId} ${timeId}`;
+                        const status = row.status !== 'pending' && (
+                            <span className="block text-xs text-muted">{t(`plan.clock_${row.status}`)}</span>
+                        );
+                        const timing = (
+                            <span id={timeId} className="tabular-nums">
+                                {row.time}
+                            </span>
+                        );
+                        return (
+                            <li
+                                key={row.id}
+                                className="flex min-h-12 flex-wrap items-center justify-between gap-x-2 py-1 text-sm"
+                            >
+                                {row.event ? (
+                                    <button
+                                        className="tap-target min-h-8 text-start"
+                                        type="button"
+                                        onClick={() => onEdit(row.event!)}
+                                    >
+                                        {timing}
+                                        {status}
+                                        <span className="sr-only">{t('modal.dose.edit_title')}</span>
+                                    </button>
+                                ) : (
+                                    <span>
+                                        {timing}
+                                        {status}
+                                    </span>
+                                )}
+                                <div className="flex flex-wrap items-center gap-1">
+                                    {row.status === 'pending' && (
+                                        <>
+                                            <button
+                                                type="button"
+                                                className={`${headerAction} tap-target`}
+                                                aria-describedby={description}
+                                                onClick={() => onSkip(item, row, false)}
+                                            >
+                                                {t('plan.clock_skip')}
+                                            </button>
+                                            <button
+                                                type="button"
+                                                className={`${headerActionAccent} tap-target`}
+                                                aria-describedby={description}
+                                                onClick={() => logDose(row)}
+                                            >
+                                                {t(`plan.done.${item.route}`)}
+                                            </button>
+                                        </>
+                                    )}
+                                    {row.status === 'skipped' && (
+                                        <button
+                                            type="button"
+                                            className={`${headerAction} tap-target`}
+                                            aria-describedby={description}
+                                            onClick={() => onSkip(item, row, true)}
+                                        >
+                                            {t('plan.clock_restore')}
+                                        </button>
+                                    )}
+                                    {row.status === 'logged' && undoableIds.includes(row.id) && (
+                                        <button
+                                            type="button"
+                                            className={`${headerAction} tap-target`}
+                                            aria-describedby={description}
+                                            onClick={() => onUndo(row.id)}
+                                        >
+                                            {t('plan.undo')}
+                                        </button>
+                                    )}
+                                </div>
+                            </li>
+                        );
+                    })}
+                </ul>
+            )}
+        </section>
+    );
+}

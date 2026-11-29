@@ -13,6 +13,8 @@ import {
 import type { RecordScope } from '../../src/records/scope';
 import { emptySyncState, emptyTombstones } from '../../src/utils/syncMerge';
 import { COMPLETE_BACKUP_FORMAT } from '../../src/utils/backupBundle';
+import { planOccurrenceEdit } from '../../src/records/commands';
+import { draftToItem, freshDraft } from '../../src/utils/plan';
 
 export const scope: RecordScope = { backend: 'offline', owner: 'local', mode: 'transfem' };
 const ns = recordNamespace(scope);
@@ -50,6 +52,75 @@ const context = (entries: Record<string, string> = {}) => ({
         [ns]: { revision: 7, entries },
         [PREFERENCES_NAMESPACE]: { revision: 3, entries: { 'hrt-lang': 'en' } },
     },
+});
+
+it('commits a scheduled patch and its paired removal with the occurrence outcome', () => {
+    const day = '2026-03-05';
+    const takenAt = new Date(`${day}T10:20:00`).getTime();
+    const item = draftToItem(
+        { ...freshDraft(Route.patchApply, Ester.E2), freq: 'd1', clockTimes: ['07:15'], replacePreviousPatch: true },
+        'patch',
+        undefined,
+        takenAt,
+    )!;
+    const existing = {
+        ...event('previous'),
+        route: Route.patchApply,
+        doseMG: 0,
+        extras: { releaseRateUGPerDay: 100 },
+        timeH: takenAt / 3600000 - 24,
+    };
+    const entries = { 'hrt-plan': JSON.stringify([item]), 'hrt-events': JSON.stringify([existing]) };
+    const slot = `${day}T07:15`;
+    const result = planOccurrenceEdit(
+        context(entries),
+        item.id,
+        slot,
+        { kind: 'take', eventId: 'new', removalId: 'remove' },
+        takenAt,
+    );
+    const puts = result.changes.find(change => change.namespace === ns)!.puts;
+    expect(result.result).toEqual(['remove', 'new']);
+    expect(JSON.parse(puts['hrt-plan'])[0].outcomes).toEqual([{ slot, eventId: 'new' }]);
+    const added = JSON.parse(puts['hrt-events']).slice(1);
+    expect(added).toEqual([
+        expect.objectContaining({
+            id: 'remove',
+            route: Route.patchRemove,
+            patchApplicationId: 'previous',
+            timeH: takenAt / 3600000,
+        }),
+        expect.objectContaining({ id: 'new', route: Route.patchApply, timeH: takenAt / 3600000 }),
+    ]);
+    const retry = planOccurrenceEdit(
+        context({ ...entries, ...puts }),
+        item.id,
+        slot,
+        { kind: 'take', eventId: 'duplicate', removalId: 'duplicate-removal' },
+        takenAt,
+    );
+    expect(retry.result).toBeNull();
+    expect(retry.changes.every(change => !Object.keys(change.puts).length && !change.removes.length)).toBe(true);
+});
+
+it('commits skips without adding or changing a dose event', () => {
+    const day = '2026-03-05';
+    const stamp = new Date(`${day}T06:00:00`).getTime();
+    const item = draftToItem({ ...freshDraft(Route.oral, Ester.E2), clockTimes: ['07:15'] }, 'pill', undefined, stamp)!;
+    const slot = `${day}T07:15`;
+    const result = planOccurrenceEdit(
+        context({ 'hrt-plan': JSON.stringify([item]) }),
+        item.id,
+        slot,
+        { kind: 'skip' },
+        stamp,
+    );
+    const puts = result.changes.find(change => change.namespace === ns)!.puts;
+    expect(puts['hrt-events']).toBeUndefined();
+    expect(JSON.parse(puts['hrt-plan'])[0].outcomes).toEqual([{ slot, eventId: null }]);
+    const restored = planOccurrenceEdit(context({ ...puts }), item.id, slot, { kind: 'restore' }, stamp + 1000);
+    const updated = restored.changes.find(change => change.namespace === ns)!.puts;
+    expect(JSON.parse(updated['hrt-plan'])[0].outcomes).toEqual([]);
 });
 
 it('separates backend/account namespaces but shares both modes of one account', () => {
