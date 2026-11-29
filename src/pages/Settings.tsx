@@ -14,10 +14,12 @@ import Tabs, { useSwitchAnimation } from '../components/Tabs';
 import { fill } from '../utils/regimenText';
 import { voteStatusAt } from '../../communityVote';
 import type { AndroidUpdates } from '../hooks/useAndroidUpdates';
+import type { AndroidDoseReminders } from '../hooks/useAndroidDoseReminders';
 import { navDepth, pushNavEntry, readNavEntry, replaceNavEntry, stepBack, TAB_RESELECT } from '../hooks/navHistory';
 
 interface SettingsProps {
     androidUpdates?: AndroidUpdates;
+    doseReminders?: AndroidDoseReminders | null;
     t: (key: string) => string;
     lang: Lang;
     theme: AppTheme;
@@ -177,6 +179,43 @@ const AndroidUpdateSection = ({ updates, t }: { updates: AndroidUpdates; t: Sett
     );
 };
 
+const DoseReminderSection = ({ reminders, t }: { reminders: AndroidDoseReminders; t: SettingsProps['t'] }) => {
+    const { status, pending, error } = reminders;
+    return (
+        <div>
+            <SectionHeading title={t('doseReminder.channel')} />
+            <div className={section}>
+                <SwitchRow
+                    label={t('doseReminder.title')}
+                    desc={t('doseReminder.description')}
+                    checked={status?.enabled ?? false}
+                    disabled={!status || pending}
+                    onChange={reminders.setEnabled}
+                />
+                {status?.enabled && !status.notificationsAllowed && (
+                    <NavRow
+                        label={t('doseReminder.notificationsSettings')}
+                        onClick={() => reminders.openSettings('notifications')}
+                    />
+                )}
+                {status?.enabled && status.notificationsAllowed && !status.exactAlarmsAllowed && (
+                    <NavRow label={t('doseReminder.allowExact')} onClick={() => reminders.openSettings('exact')} />
+                )}
+                {error && <NavRow label={t('doseReminder.retry')} onClick={reminders.retry} />}
+            </div>
+            {status?.enabled && (
+                <p role="status" className={`mt-1 text-sm ${muted}`}>
+                    {!status.notificationsAllowed
+                        ? t('doseReminder.blocked')
+                        : !status.exactAlarmsAllowed
+                          ? t('doseReminder.approximate')
+                          : null}
+                </p>
+            )}
+        </div>
+    );
+};
+
 // Hard stops rather than a smooth blend, in equal fifths — the flag's stripes
 // are even, and anything else reads as a lopsided swatch.
 const CAT_STYLE_SWATCHES: { id: CatStyle; background: string }[] = [
@@ -215,6 +254,7 @@ const leaveMobileCat = (setMobileView: (v: MobileView) => void) => {
 
 const Settings: React.FC<SettingsProps> = ({
     androidUpdates,
+    doseReminders,
     t,
     lang,
     theme,
@@ -402,6 +442,8 @@ const Settings: React.FC<SettingsProps> = ({
                     onClick={() => navTo(onNavigateToSupplies, 'general')}
                 />
             </div>
+
+            {doseReminders && <DoseReminderSection reminders={doseReminders} t={t} />}
 
             {/* How the app looks and speaks. */}
             <SectionHeading title={t('settings.section.display')} />

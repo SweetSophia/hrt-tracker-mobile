@@ -94,6 +94,7 @@ export const useAppData = (showDialog: ShowDialog, { withPrediction = false }: {
     // The mobile shared model installs its own captured parameters inside its worker.
     applyPKOverrides(pkParams);
     const [currentTime, setCurrentTime] = useState(new Date());
+    const refreshCurrentTime = useCallback(() => setCurrentTime(new Date()), []);
     const dispatch = <T>(operation: RecordOperation<T>) => {
         liveContext(); // A retained UI callback cannot redirect a write to a new account/mode.
         return controller.dispatch(operation);
@@ -116,15 +117,15 @@ export const useAppData = (showDialog: ShowDialog, { withPrediction = false }: {
     const setPkParams = (value: PKCustomParams) => edit({ kind: 'scalar', key: 'pk-params', value });
     const clearPkParams = () => edit({ kind: 'scalar', key: 'pk-params', value: null });
     useEffect(() => {
-        const timer = setInterval(() => setCurrentTime(new Date()), 60000);
+        const timer = setInterval(refreshCurrentTime, 60000);
         return () => clearInterval(timer);
-    }, []);
+    }, [refreshCurrentTime]);
     // The clock only ticks once a minute, so a dose logged "now" is later than
     // it and reads as scheduled for the future until the next tick. Catch the
     // clock up whenever the log changes.
     useEffect(() => {
-        setCurrentTime(new Date());
-    }, [events]);
+        refreshCurrentTime();
+    }, [events, refreshCurrentTime]);
 
     const regimens = useMemo(() => {
         const nowH = currentTime.getTime() / 3600000;
@@ -557,5 +558,6 @@ export const useAppData = (showDialog: ShowDialog, { withPrediction = false }: {
         // scopes agree before this hook and its cloud-sync caller can run.
         scope,
         readyScope,
+        refreshCurrentTime,
     };
 };

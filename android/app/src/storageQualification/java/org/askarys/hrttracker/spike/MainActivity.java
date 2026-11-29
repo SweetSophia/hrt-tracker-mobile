@@ -4,6 +4,7 @@ import android.os.Bundle;
 import com.getcapacitor.BridgeActivity;
 import org.askarys.hrttracker.storage.HrtNativeStoragePlugin;
 import org.askarys.hrttracker.files.HrtNativeDocumentsPlugin;
+import org.askarys.hrttracker.reminders.HrtDoseRemindersPlugin;
 import org.askarys.hrttracker.shortcuts.HrtLauncherShortcutPlugin;
 import org.askarys.hrttracker.updates.HrtReleaseUpdatesPlugin;
 
@@ -13,6 +14,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(HrtNativeStoragePlugin.class);
         registerPlugin(HrtNativeDocumentsPlugin.class);
         registerPlugin(HrtLauncherShortcutPlugin.class);
+        registerPlugin(HrtDoseRemindersPlugin.class);
         // Update checks exist only in the released application id, never in qualification builds.
         if ("org.askarys.hrttracker".equals(getPackageName())) registerPlugin(HrtReleaseUpdatesPlugin.class);
         super.onCreate(state);

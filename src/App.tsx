@@ -21,6 +21,8 @@ import { DocumentTooLargeError } from './platform/contracts/files';
 import { v4 as uuidv4 } from 'uuid';
 import { PlanItem, planEvent } from './utils/plan';
 import type { PlanOccurrence } from './utils/planOccurrences';
+import { resolveReminder } from './utils/doseReminders';
+import type { DoseReminderTarget } from './platform/contracts/doseReminders';
 import { parseCloudBackup } from './utils/cloudBackup';
 import {
     classifyCompleteBackupOutcome,
@@ -45,6 +47,8 @@ import { useAppNavigation, tabForView, ViewKey } from './hooks/useAppNavigation'
 import { isSteppingBack } from './hooks/navHistory';
 import { appBackOwners } from './application/backNavigation';
 import { hasLauncherShortcutBlocker, useLauncherShortcut } from './hooks/useLauncherShortcut';
+import { useAndroidDoseReminders } from './hooks/useAndroidDoseReminders';
+import DoseReminderReview from './components/DoseReminderReview';
 import { useLiveShareSync } from './hooks/useLiveShareSync';
 import { describeSyncError, useCloudSync } from './hooks/useCloudSync';
 
@@ -185,6 +189,7 @@ const AppContent = ({ session }: { session: UiSession }) => {
         scope,
         readyScope,
         currentTime,
+        refreshCurrentTime,
         regimens,
         supplies,
         saveSupply,
@@ -295,6 +300,7 @@ const AppContent = ({ session }: { session: UiSession }) => {
 
     // --- First run ---
     const [showOnboarding, setShowOnboarding] = useState(() => shouldShowOnboarding(runtime));
+    const [reminderTarget, setReminderTarget] = useState<DoseReminderTarget | null>(null);
     const [shortcutNotice, setShortcutNotice] = useState(0);
     useEffect(() => {
         if (shortcutNotice === 0) return;
@@ -321,6 +327,33 @@ const AppContent = ({ session }: { session: UiSession }) => {
         }
         openDoseEntry();
     });
+    const doseReminders = useAndroidDoseReminders(
+        mode,
+        plan,
+        events,
+        currentTime.getTime(),
+        {
+            title: t('doseReminder.notificationTitle'),
+            body: t('doseReminder.notificationBody'),
+            channel: t('doseReminder.channel'),
+        },
+        target => {
+            if (showOnboarding) return;
+            refreshCurrentTime();
+            setReminderTarget(target);
+            // Keep an existing editor intact. The reminder will be waiting in Overview.
+            if (
+                isSteppingBack() ||
+                hasLauncherShortcutBlocker() ||
+                isQuickAddOpen ||
+                isQuickAddLabOpen ||
+                editFromOverview ||
+                appBackOwners.hasActiveOwner()
+            )
+                return;
+            handleViewChange('home');
+        },
+    );
 
     // --- Developer mode (unlocks the milk tea easter egg) ---
     const [devMode, setDevMode] = useDevicePreference('app-dev-mode', raw => raw === 'true');
@@ -988,6 +1021,24 @@ const AppContent = ({ session }: { session: UiSession }) => {
                     key={currentView}
                     className={`main-view flex-1 flex flex-col overflow-y-auto scrollbar-hide scroll-pb-nav bg-[var(--bg)] ${supportsViewTransitions || (move !== 'push' && move !== 'pop') ? '' : `view-in-${move}`}`}
                 >
+                    {currentView === 'home' && reminderTarget && (
+                        <DoseReminderReview
+                            key={JSON.stringify(reminderTarget)}
+                            match={resolveReminder(reminderTarget, mode, plan, events, currentTime.getTime())}
+                            plan={plan}
+                            onClose={() => setReminderTarget(null)}
+                            onConfirm={() => {
+                                const match = resolveReminder(reminderTarget, mode, plan, events, Date.now());
+                                setReminderTarget(null);
+                                if (match) void handleLogPlanItem(match.item, match.occurrence);
+                            }}
+                        />
+                    )}
+                    {currentView !== 'home' && reminderTarget && (
+                        <p role="status" className="px-4 py-2 text-sm text-muted">
+                            {t('doseReminder.pending')}
+                        </p>
+                    )}
                     {['home', 'lab', 'lab-calibration', 'forecast'].includes(currentView) && (
                         <ModelStatus status={modelStatus} onRetry={retryModel} />
                     )}
@@ -1146,6 +1197,7 @@ const AppContent = ({ session }: { session: UiSession }) => {
                         {currentView === 'settings' && (
                             <Settings
                                 androidUpdates={androidUpdates}
+                                doseReminders={doseReminders}
                                 t={t}
                                 lang={lang}
                                 theme={theme}

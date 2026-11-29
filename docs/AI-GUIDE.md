@@ -61,6 +61,8 @@ A few pure TypeScript modules are shared by both halves:
 `shareSnapshotSchema.ts`. Keep them free of React, DOM, and Worker-only APIs so
 both bundles can import them.
 
+Android dose reminders derive civil-date recurrence rules from `src/utils/planOccurrences.ts` in `src/utils/doseReminders.ts`. The Capacitor port sends the schedules and generic text to the Android alarm receiver. Overview resolves a tapped reminder against the current records before offering confirmation.
+
 Important product constraints:
 
 - **Local-first.** Dose, lab, weight, and supply records live in the browser by
