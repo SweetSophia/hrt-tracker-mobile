@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { unlinkSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { Plugin, UserConfig } from 'vite';
+import { resolveConfig, type Plugin, type UserConfig } from 'vite';
 import { createAppConfig } from '../../vite.config';
 
 const files: string[] = [];
@@ -45,6 +45,18 @@ describe('web/mobile build boundary', () => {
         expect(mobile.build?.outDir).toBe('dist-mobile');
         expect(mobile.base).toBe('/');
         expect(pluginNames(mobile)).toContain('hrt:mobile-content-policy');
+    });
+
+    it.each([
+        ['web', 'production'],
+        ['mobile', 'mobile-offline-beta'],
+    ] as const)('preserves the shipped syntax targets and CSS minification in the %s build', async (target, mode) => {
+        vi.stubEnv('VITE_API_ORIGIN', '');
+        const resolved = await resolveConfig({ ...config(target, mode), configFile: false, mode }, 'build');
+        const shippedTargets = ['es2020', 'edge88', 'firefox78', 'chrome87', 'safari14'];
+        expect(resolved.build.target).toEqual(shippedTargets);
+        expect(resolved.build.cssTarget).toEqual(shippedTargets);
+        expect(resolved.build.cssMinify).toBe('esbuild');
     });
 
     it('rejects inherited process origins for mobile without changing web configuration', () => {

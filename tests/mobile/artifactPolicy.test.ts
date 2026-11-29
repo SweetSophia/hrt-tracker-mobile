@@ -52,11 +52,13 @@ describe('ordinary mobile artifact', () => {
             'qualification-free JavaScript',
         ).toBe(false);
         expect(js).toContain('BACKEND_DISABLED');
-        // Vite keeps this tiny getter instead of constant-folding its call.
+        // Minifiers may change the declaration and quotes around the target getter.
         // Built-browser tests separately exercise the actual rejection path.
-        const target = js.match(/const ([\w$]+)=\(\)=>"mobile"/);
+        const target = js.match(/\b(?:const|let|var) ([\w$]+)=\(\)=>(["'`])mobile\2/);
         expect(target, 'compiled standalone target').not.toBeNull();
-        expect(js.includes(`remoteBackend:${target![1]}()==="web"`)).toBe(true);
+        expect(['"web"', "'web'", '`web`'].some(value => js.includes(`remoteBackend:${target![1]}()===${value}`))).toBe(
+            true,
+        );
         const plugins = JSON.parse(unpack('assets/capacitor.plugins.json').toString());
         expect(plugins.map((plugin: { pkg: string }) => plugin.pkg)).toEqual(['@capacitor/app']);
         for (const name of entries.filter(name => /^classes\d*\.dex$/.test(name))) {
@@ -64,6 +66,14 @@ describe('ordinary mobile artifact', () => {
                 /capacitor[/]community[/]database[/]sqlite|HrtNativeDocuments|HrtReleaseUpdates|DocumentIo|DocumentUiTest|ScreenMigrationTest|LifecycleParityTest|EngineWorkerTest|LongHistoryPerformanceTest|PlanningSettingsTest|ContentBoundaryTest|StartupNetworkTest|OfflineUpgradeTest|NetworkTestRunner|RecordingActivity|HrtNativeStorage|EncryptedRecordStore|NativeSecretStore|ProbeBridgeTest|KeystoreProbeTest|BackupBridgeTest/,
             );
         }
+    });
+
+    it('keeps the theme palette swatch in OKLCH in the packaged stylesheets', () => {
+        const css = names()
+            .filter(name => name.startsWith('assets/public/') && name.endsWith('.css'))
+            .map(name => unpack(name).toString('utf8'))
+            .join('\n');
+        expect(css).toMatch(/--palette-swatch-plum:\s*oklch\(/);
     });
 
     it('uses only the bundled origin with bridge logging and HTTP patching disabled', () => {
