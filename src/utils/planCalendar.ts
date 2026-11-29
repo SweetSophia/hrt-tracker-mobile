@@ -141,9 +141,12 @@ function timedSeries(item: PlanItem, events: DoseEvent[], nowMs: number): Calend
     const firstDay = latest.effectiveOn > today ? latest.effectiveOn : today;
     const todayRows = planAgenda(item, events, nowMs)?.today ?? [];
     const handled = new Set(todayRows.filter(row => row.ms < nowMs || row.status !== 'pending').map(row => row.slot));
-    const knownEvents = new Set(events.filter(event => matchesItem(item, event)).map(event => event.id));
+    const eventDays = new Map(
+        events.filter(event => matchesItem(item, event)).map(event => [event.id, localPlanDay(event.timeH * 3600000)]),
+    );
     for (const outcome of item.outcomes ?? []) {
-        if (outcome.slot.slice(0, 10) >= today && (outcome.eventId === null || knownEvents.has(outcome.eventId))) {
+        const day = outcome.slot.slice(0, 10);
+        if (day >= today && (outcome.eventId === null || eventDays.get(outcome.eventId) === day)) {
             handled.add(outcome.slot);
         }
     }

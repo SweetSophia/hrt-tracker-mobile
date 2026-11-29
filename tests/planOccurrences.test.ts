@@ -61,6 +61,19 @@ describe('timed medication plan', () => {
         ]);
     });
 
+    it('counts a linked dose moved past midnight on its corrected day', () => {
+        const item = { ...timed(), outcomes: [{ slot: '2026-03-03T07:15', eventId: 'corrected-dose' }] };
+        const moved = planEvent(item, 'corrected-dose', at('2026-03-04', '00:05'));
+        const now = at('2026-03-04', '07:00');
+        expect(planAgenda(item, [moved], now)?.today).toMatchObject([
+            { status: 'logged', event: moved },
+            { status: 'pending' },
+        ]);
+        const ics = planToCalendar([item], [moved], { title: () => 'Medicine', note: 'Plan' }, now);
+        expect(ics).toContain('DTSTART:20260305T071500');
+        expect(ics).toContain('DTSTART:20260304T193000');
+    });
+
     it('applies a timing edit tomorrow and keeps the old occurrence identities', () => {
         const original = timed();
         const draft = { ...itemToDraft(original), clockTimes: ['06:15', '18:30'] };
@@ -143,6 +156,15 @@ describe('timed medication plan', () => {
         expect(planAgenda(item, [corrected], now)?.today[1].status).toBe('pending');
         const ics = planToCalendar([item], [corrected], { title: () => 'Medicine', note: 'Plan' }, now);
         expect(ics).toContain('DTSTART:20260303T193000');
+    });
+
+    it('keeps the original slot open when its linked dose is moved to the previous day', () => {
+        const item = { ...timed('2026-03-02'), outcomes: [{ slot: '2026-03-03T07:15', eventId: 'corrected-dose' }] };
+        const moved = planEvent(item, 'corrected-dose', at('2026-03-02', '07:00'));
+        const words = { title: () => 'Medicine', note: 'Plan' };
+        const ics = planToCalendar([item], [moved], words, at('2026-03-02', '14:00'));
+        expect(ics).toContain('DTSTART:20260303T071500');
+        expect(planAgenda(item, [moved], at('2026-03-03', '07:00'))?.today[0].status).toBe('pending');
     });
 
     it('projects the remaining scheduled slots without adding exposure for a skip', () => {

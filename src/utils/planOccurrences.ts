@@ -40,7 +40,7 @@ export interface PlanScheduleRevision extends Rhythm {
 }
 
 export interface PlanOccurrenceOutcome {
-    /** Local appointment key, independent of when the dose was actually taken. */
+    /** Local appointment key. The linked dose keeps its actual timestamp. */
     slot: string;
     /** Null is a skip. A recorded dose is identified by its existing event ID. */
     eventId: string | null;
@@ -255,7 +255,7 @@ export function planClockSlotsBetween(
     return slots.sort((a, b) => a.ms - b.ms || a.slot.localeCompare(b.slot));
 }
 
-/** Explicit outcomes win. Unlinked entries satisfy the closest available slot on their local day. */
+/** Use valid links for today's slots first, then match remaining doses to the closest free slot. */
 export function planAgenda(
     item: PlanItem,
     events: DoseEvent[],
@@ -266,30 +266,35 @@ export function planAgenda(
     const active = planScheduleOn(item.schedule, day);
     if (active && !active.clockTimes.length) return null;
     const slots = planOccurrencesOn(item, day);
-    const matching = events.filter(
-        event => event.route === item.route && event.ester === item.ester && event.timeH <= nowMs / HOUR_MS,
-    );
     const todayStart = wallTime(day, '00:00') / HOUR_MS;
+    const dosesToday = events.filter(
+        event =>
+            event.route === item.route &&
+            event.ester === item.ester &&
+            event.timeH >= todayStart &&
+            event.timeH <= nowMs / HOUR_MS,
+    );
     if (!slots.length) {
         const next = nextPlanOccurrence(item, active ? followingPlanDay(day) : day);
         if (!active && !next) return null;
-        const offDayDose = matching.reduce<DoseEvent | undefined>(
-            (latest, event) => (event.timeH >= todayStart && (!latest || event.timeH > latest.timeH) ? event : latest),
+        const offDayDose = dosesToday.reduce<DoseEvent | undefined>(
+            (latest, event) => (!latest || event.timeH > latest.timeH ? event : latest),
             undefined,
         );
         return { today: [], next, offDayDose };
     }
 
     const outcomes = new Map(item.outcomes?.map(outcome => [outcome.slot, outcome.eventId]));
-    const claimed = new Set(outcomes.values());
-    const byId = new Map(matching.map(event => [event.id, event]));
+    const byId = new Map(dosesToday.map(event => [event.id, event]));
     const today = slots.map<PlanOccurrenceRow>(slot => {
         const id = outcomes.get(slot.slot);
         if (id === null) return { ...slot, status: 'skipped' };
         const event = id ? byId.get(id) : undefined;
         return event ? { ...slot, status: 'logged', event } : { ...slot, status: 'pending' };
     });
-    const manual = matching.filter(event => event.timeH >= todayStart && !claimed.has(event.id));
+    // A dose moved to a new day in History is available to that day's agenda.
+    const claimed = new Set(today.flatMap(row => (row.event ? [row.event.id] : [])));
+    const manual = dosesToday.filter(event => !claimed.has(event.id));
     for (const event of manual.sort((a, b) => a.timeH - b.timeH)) {
         const ms = event.timeH * HOUR_MS;
         let closest: PlanOccurrenceRow | undefined;
