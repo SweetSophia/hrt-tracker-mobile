@@ -13,6 +13,14 @@ import {
     isKnownEster,
     UNMODELLED_DRUGS,
 } from '../domain/engine';
+import {
+    localPlanDay,
+    matchPlanDoses,
+    planClockSlotsBetween,
+    planScheduleOn,
+    type PlanOccurrenceOutcome,
+    type PlanScheduleRevision,
+} from './planOccurrences';
 
 /**
  * A regimen: one drug by one route at a steady interval. The forward-looking
@@ -50,6 +58,12 @@ export interface Regimen {
     sinceH: number;
     /** From the plan: its doses are matched by drug and route alone, since a logged amount can drift from the planned one. */
     loose?: boolean;
+    planSchedule?: {
+        revisions: PlanScheduleRevision[];
+        handled: string[];
+        activeClock?: PlanScheduleRevision;
+        outcomes?: PlanOccurrenceOutcome[];
+    };
     /** The amounts this regimen was seen at, when the log's doses drift slightly around its usual amount. */
     doseRange?: [number, number];
 }
@@ -197,44 +211,71 @@ export function detectRegimens(events: DoseEvent[], nowH: number): Regimen[] {
     return current.sort((a, b) => a.nextH - b.nextH);
 }
 
+const planDayStartH = (day: string) => new Date(`${day}T00:00:00`).getTime() / 3600000;
+
+const lastRecordedBefore = (r: Regimen, endH: number) =>
+    r.scheduledH.reduce((last, timeH) => (timeH < endH ? Math.max(last, timeH) : last), r.lastH);
+
 /**
- * Doses of `r` carried on from after its last logged one (taken or scheduled)
- * up to `untilH`, keeping its rhythm but never landing before `fromH`: a
- * planned regimen can be weeks behind its last logged dose, and those missed
- * slots did not happen.
+ * Project pending clock slots in the requested window. Untimed regimens
+ * anchor their interval to the last dose in the log, including scheduled doses.
  */
-function continuation(r: Regimen, untilH: number, fromH = -Infinity): DoseEvent[] {
+function continuation(r: Regimen, untilH: number, fromH: number): DoseEvent[] {
     const out: DoseEvent[] = [];
-    const lastLogged = Math.max(r.lastH, ...r.scheduledH);
-    for (let t = lastLogged + r.intervalH; t <= untilH; t += r.intervalH) {
-        if (t < fromH) continue;
-        out.push({
-            id: `proj-${r.key}-${t}`,
-            route: r.route,
-            ester: r.ester,
-            timeH: t,
-            doseMG: r.doseMG,
-            extras: r.extras,
-        });
+    const asDose = (timeH: number, suffix: string | number): DoseEvent => ({
+        id: `proj-${r.key}-${suffix}`,
+        route: r.route,
+        ester: r.ester,
+        timeH,
+        doseMG: r.doseMG,
+        extras: r.extras,
+    });
+    const appendUntimed = (lastLogged: number, intervalH: number, startH: number, endH: number) => {
+        for (let timeH = lastLogged + intervalH; timeH <= untilH && timeH < endH; timeH += intervalH) {
+            if (timeH >= startH) out.push(asDose(timeH, timeH));
+        }
+    };
+    const timing = r.planSchedule;
+    if (!timing) {
+        appendUntimed(lastRecordedBefore(r, Infinity), r.intervalH, fromH, Infinity);
+        return out;
     }
-    return out;
+    const handled = new Set(timing.handled);
+    for (const slot of planClockSlotsBetween(timing.revisions, fromH * 3600000, untilH * 3600000)) {
+        if (!handled.has(slot.slot)) out.push(asDose(slot.ms / 3600000, slot.slot));
+    }
+    for (const [index, revision] of timing.revisions.entries()) {
+        if (revision.clockTimes.length) continue;
+        const next = timing.revisions[index + 1];
+        const startH = Math.max(fromH, planDayStartH(revision.effectiveOn));
+        const endH = next ? planDayStartH(next.effectiveOn) : Infinity;
+        if (startH >= endH || startH > untilH) continue;
+        appendUntimed(lastRecordedBefore(r, endH), (revision.everyDays * 24) / revision.timesPerDay, startH, endH);
+    }
+    return out.sort((a, b) => a.timeH - b.timeH);
 }
 
 /**
- * Every current regimen's doses from now up to `untilH`, on its own rhythm:
- * the future the Overview chart draws, dashed, past its "now" line.
+ * Project the dashed part of the Overview chart from now through `untilH`.
+ * Clock schedules project remaining slots at their chosen times. Past slots
+ * stay available to log in Overview.
  *
- * Unlike the what-if, a dose already due and not yet in is not skipped: the
- * plan rows above the chart call it still due, so here it goes in on the next
- * whole hour (whole, so the projection reruns hourly rather than every minute
- * it waits). Not when the next one on the rhythm is under half an interval
- * away; that one stands in for it.
+ * Untimed regimens can include an overdue dose at the next whole hour,
+ * capped at the next schedule revision's start. A projected dose within
+ * half an interval stands in for it.
  */
 export const dosesAhead = (regimens: Regimen[], nowH: number, untilH: number): DoseEvent[] =>
     regimens.flatMap(r => {
         const out = continuation(r, untilH, nowH);
-        const dueH = Math.max(r.lastH, ...r.scheduledH) + r.intervalH;
-        const atH = Math.ceil(nowH);
+        const revisions = r.planSchedule?.revisions;
+        if (revisions) {
+            const active = planScheduleOn(revisions, localPlanDay(nowH * 3600000));
+            if (!active || active.clockTimes.length) return out;
+        }
+        const pending = revisions?.find(revision => planDayStartH(revision.effectiveOn) > nowH);
+        const endH = pending ? planDayStartH(pending.effectiveOn) : Infinity;
+        const dueH = lastRecordedBefore(r, endH) + r.intervalH;
+        const atH = Math.min(Math.ceil(nowH), endH);
         if (dueH < nowH && atH <= untilH && !(out.length && out[0].timeH - atH < r.intervalH / 2)) {
             out.unshift({
                 id: `due-${r.key}`,
@@ -312,12 +353,36 @@ export interface Adherence {
     jitterSdH: number;
 }
 
+function variance(values: number[]): number {
+    const mean = values.reduce((sum, value) => sum + value, 0) / values.length;
+    return values.reduce((sum, value) => sum + (value - mean) ** 2, 0) / values.length;
+}
+
+function clockAdherence(
+    r: Regimen,
+    events: DoseEvent[],
+    revision: PlanScheduleRevision,
+    outcomes: PlanOccurrenceOutcome[] | undefined,
+): Adherence {
+    const startH = planDayStartH(revision.effectiveOn);
+    const doses = events.filter(event => regimenMatches(r, event) && event.timeH >= startH && event.timeH <= r.lastH);
+    const item = { id: r.key, route: r.route, ester: r.ester, schedule: [revision], outcomes };
+    const matched = matchPlanDoses(item, doses, r.lastH).sort((a, b) => a.ms - b.ms);
+    if (matched.length < 2) return { missRate: 0, jitterSdH: 0 };
+    // Measure the slots between the first and last observation of this revision.
+    const slots = planClockSlotsBetween([revision], matched[0].ms, matched[matched.length - 1].ms);
+    const missRate = Math.max(0, Math.min(0.5, 1 - (matched.length - 1) / (slots.length - 1)));
+    const offsets = matched.map(({ event, ms }) => event.timeH - ms / 3600000);
+    return { missRate, jitterSdH: Math.sqrt(variance(offsets)) };
+}
+
 /**
- * How this person actually keeps to a schedule, measured from their own log:
- * gaps that span two intervals are a missed dose, and how far each dose lands
- * from its slot is the timing spread.
+ * Measure adherence against the configured slots or infer it from gaps for
+ * regimens without clock times.
  */
 export function adherenceOf(r: Regimen, events: DoseEvent[]): Adherence {
+    const schedule = r.planSchedule;
+    if (schedule?.activeClock) return clockAdherence(r, events, schedule.activeClock, schedule.outcomes);
     const times = events
         .filter(e => regimenMatches(r, e) && e.timeH >= r.sinceH && e.timeH <= r.lastH)
         .map(e => e.timeH)
@@ -331,10 +396,8 @@ export function adherenceOf(r: Regimen, events: DoseEvent[]): Adherence {
         offsets.push(times[i] - times[i - 1] - k * r.intervalH);
     }
     const missRate = Math.max(0, Math.min(0.5, 1 - (times.length - 1) / slots));
-    const mean = offsets.reduce((a, x) => a + x, 0) / offsets.length;
-    const variance = offsets.reduce((a, x) => a + (x - mean) ** 2, 0) / offsets.length;
     // A gap is the difference of two independent slot offsets, so its spread is √2 × one dose's.
-    return { missRate, jitterSdH: Math.sqrt(variance / 2) };
+    return { missRate, jitterSdH: Math.sqrt(variance(offsets) / 2) };
 }
 
 const RUNS = 48;

@@ -38,6 +38,7 @@ import {
 import {
     exportRecordState,
     planEdit,
+    planOccurrenceEdit,
     planPatchReplacement,
     planLegacyImport,
     prepareLegacyImport,
@@ -45,6 +46,7 @@ import {
     reviewBinding,
     assertReview,
     type RecordEdit,
+    type PlanOccurrenceAction,
 } from '../records/commands';
 
 export type { DoseTemplate, QuickDose } from '../utils/backupState';
@@ -342,8 +344,30 @@ export const useAppData = (showDialog: ShowDialog, { withPrediction = false }: {
     const deleteQuickDose = (id: string) => edit({ kind: 'quickDoses', action: 'delete', ids: [id] });
     const saveSupply = (supply: Supply) => edit({ kind: 'supplies', action: 'upsert', records: [supply] });
     const deleteSupply = (id: string) => edit({ kind: 'supplies', action: 'delete', ids: [id] });
-    const savePlanItem = (item: PlanItem) => edit({ kind: 'plan', action: 'upsert', records: [item] });
+    const savePlanItem = async (item: PlanItem): Promise<boolean> => {
+        const command = structuredClone(item);
+        const now = Date.now();
+        try {
+            const result = await dispatch(context => {
+                const current = readRecordState(context).plan.find(candidate => candidate.id === item.id);
+                if (current) command.outcomes = current.outcomes;
+                return planEdit(context, { kind: 'plan', action: 'upsert', records: [command] }, now);
+            });
+            return result.active;
+        } catch {
+            return false;
+        }
+    };
     const deletePlanItem = (id: string) => edit({ kind: 'plan', action: 'delete', ids: [id] });
+    const changePlanOccurrence = async (itemId: string, slot: string, action: PlanOccurrenceAction) => {
+        const now = Date.now();
+        try {
+            const result = await dispatch(context => planOccurrenceEdit(context, itemId, slot, action, now));
+            return result.active ? result.result : null;
+        } catch {
+            return null;
+        }
+    };
 
     // Each confirmation owns its immutable payload and exact snapshot binding.
     // Cancelling drops this closure; there is no shared pending review to consume.
@@ -497,6 +521,7 @@ export const useAppData = (showDialog: ShowDialog, { withPrediction = false }: {
         plan,
         savePlanItem,
         deletePlanItem,
+        changePlanOccurrence,
         currentT,
         currentStatus,
         simulationAhead,

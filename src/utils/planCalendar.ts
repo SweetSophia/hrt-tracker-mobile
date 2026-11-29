@@ -1,14 +1,23 @@
 import { DoseEvent } from '../../logic';
 import { PlanItem, matchesItem, planStatus } from './plan';
+import {
+    followingPlanDay,
+    handledPlanSlots,
+    localPlanDay,
+    nextClockSlot,
+    planAgenda,
+    planClockSeries,
+    planScheduleOn,
+} from './planOccurrences';
 
 /**
  * The plan as a calendar file (RFC 5545), for the calendar app on the phone
  * to remind the person when each dose is due: the app itself can't wake a
  * phone up, but the calendar already does, without a server or an account.
- * One repeating event per dose time, at the time of day the drug was last
- * logged (9:00 if it never has been), starting from the next day it's due.
- * Event ids come from the plan item, so adding the file again after the plan
- * changes updates the reminders in place instead of doubling them.
+ * One repeating event per chosen dose time. Untimed plans use their usual
+ * inferred time (9:00 without a log).
+ * Event UIDs identify corresponding reminders across exports. If old
+ * reminders remain after importing an updated file, remove them in the calendar app.
  */
 export interface CalendarText {
     /** What the reminder is called: the plan row's own wording. */
@@ -95,43 +104,109 @@ function firstDose(item: PlanItem, events: DoseEvent[], nowMs: number): Date {
     return first;
 }
 
+interface CalendarSeries {
+    start: string;
+    rule?: string;
+    key?: string;
+    excluded?: string[];
+}
+
+function untimedSeries(item: PlanItem, events: DoseEvent[], nowMs: number): { start: Date; rule: string }[] {
+    const first = firstDose(item, events, nowMs);
+    if (item.everyDays <= 1) {
+        // Spread the doses around the logged time on the first due day.
+        const count = Math.max(1, item.timesPerDay);
+        const from = first.getHours() * 60 + first.getMinutes();
+        return Array.from({ length: count }, (_, index) => {
+            const start = new Date(first);
+            start.setHours(0, (from + Math.round((index * 1440) / count)) % 1440, 0, 0);
+            return { start, rule: 'FREQ=DAILY' };
+        });
+    }
+    if (Math.abs(item.everyDays * 2 - Math.round(item.everyDays * 2)) < 1e-9 && item.everyDays % 1 !== 0) {
+        const rule = `FREQ=DAILY;INTERVAL=${Math.round(item.everyDays * 2)}`;
+        return [
+            { start: first, rule },
+            { start: later(first, item.everyDays), rule },
+        ];
+    }
+    return [{ start: first, rule: `FREQ=DAILY;INTERVAL=${Math.max(1, Math.round(item.everyDays))}` }];
+}
+
+const localSlot = (day: string, time: string) => `${day.replace(/-/g, '')}T${time.replace(':', '')}00`;
+
+function timedSeries(item: PlanItem, events: DoseEvent[], nowMs: number): CalendarSeries[] {
+    const latest = item.schedule?.[item.schedule.length - 1];
+    if (!latest) return [];
+    const today = localPlanDay(nowMs);
+    const firstDay = latest.effectiveOn > today ? latest.effectiveOn : today;
+    const todayRows = planAgenda(item, events, nowMs)?.today ?? [];
+    // Exclude covered slots and any remaining appointments that have already passed.
+    const handled = new Set([
+        ...handledPlanSlots(item, events, nowMs),
+        ...todayRows.filter(row => row.ms < nowMs).map(row => row.slot),
+    ]);
+    const repeating = planClockSeries(latest).map((series): CalendarSeries => {
+        let first = nextClockSlot(series, firstDay);
+        while (handled.has(`${first.day}T${first.time}`)) {
+            first = nextClockSlot(series, followingPlanDay(first.day));
+        }
+        const excluded = [...handled].flatMap(slot => {
+            const day = slot.slice(0, 10);
+            const time = slot.slice(11);
+            return day > first.day && time === series.time && nextClockSlot(series, day).day === day
+                ? [localSlot(day, time)]
+                : [];
+        });
+        return {
+            start: localSlot(first.day, first.time),
+            rule: `FREQ=DAILY;INTERVAL=${series.intervalDays}`,
+            excluded,
+        };
+    });
+    // A pending edit takes effect at midnight. Export today's remaining old
+    // appointments once, followed by the new repeating series.
+    if (firstDay === today) return repeating;
+    const remaining = todayRows
+        .filter(row => !handled.has(row.slot))
+        .map(row => ({ start: localSlot(row.day, row.time), key: row.slot }));
+    return [...repeating, ...remaining];
+}
+
 export function planToCalendar(plan: PlanItem[], events: DoseEvent[], words: CalendarText, nowMs = Date.now()): string {
     const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Oyama Tracker//Plan//EN', 'CALSCALE:GREGORIAN'];
     const stamp = utc(new Date(nowMs));
     for (const item of plan) {
         const title = words.title(item);
-        const first = firstDose(item, events, nowMs);
-        // Several doses a day: one series per dose, spread through the day.
-        // Every 3.5 days (a patch twice a week): two weekly series 84 hours
-        // apart, which every calendar can repeat. Any other part day rounds
-        // to whole days, which is how the plan reads it anyway.
-        const series: { start: Date; rule: string }[] = [];
-        if (item.everyDays <= 1) {
-            // All from the first day, at times spread round the clock from
-            // the last dose's, so one earlier in the day than that (this
-            // morning's, after last night's) is reminded too.
-            const n = Math.max(1, item.timesPerDay);
-            const from = first.getHours() * 60 + first.getMinutes();
-            for (let k = 0; k < n; k++) {
-                const start = new Date(first);
-                start.setHours(0, (from + Math.round((k * 1440) / n)) % 1440, 0, 0);
-                series.push({ start, rule: 'FREQ=DAILY' });
-            }
-        } else if (Math.abs(item.everyDays * 2 - Math.round(item.everyDays * 2)) < 1e-9 && item.everyDays % 1 !== 0) {
-            const span = Math.round(item.everyDays * 2);
-            series.push({ start: first, rule: `FREQ=DAILY;INTERVAL=${span}` });
-            series.push({ start: later(first, item.everyDays), rule: `FREQ=DAILY;INTERVAL=${span}` });
-        } else {
-            series.push({ start: first, rule: `FREQ=DAILY;INTERVAL=${Math.max(1, Math.round(item.everyDays))}` });
+        const latest = item.schedule?.[item.schedule.length - 1];
+        const series = timedSeries(item, events, nowMs);
+        if (!latest?.clockTimes.length) {
+            const effectiveMs = latest ? new Date(`${latest.effectiveOn}T00:00:00`).getTime() : nowMs;
+            const legacy = untimedSeries(item, events, Math.max(nowMs, effectiveMs));
+            series.unshift(...legacy.map(({ start, rule }) => ({ start: local(start), rule })));
+        }
+        const today = localPlanDay(nowMs);
+        const active = planScheduleOn(item.schedule, today);
+        if (active && !active.clockTimes.length && latest && latest.effectiveOn > today) {
+            // Today's inferred reminders still apply until the pending revision starts.
+            const current = { ...item, everyDays: active.everyDays, timesPerDay: active.timesPerDay };
+            const remaining = untimedSeries(current, events, nowMs)
+                .sort((a, b) => a.start.getTime() - b.start.getTime())
+                // Number all of the day's inferred slots before dropping past ones.
+                .map(({ start }, index) => ({ start, key: `${today}-inferred-${index}` }))
+                .filter(({ start }) => start.getTime() >= nowMs && localPlanDay(start.getTime()) === today)
+                .map(({ start, key }) => ({ start: local(start), key }));
+            series.push(...remaining);
         }
         series.forEach((s, k) => {
             lines.push(
                 'BEGIN:VEVENT',
-                `UID:plan-${calendarUidPart(item.id)}-${k}@oyama-tracker`,
+                `UID:plan-${calendarUidPart(item.id)}-${s.key ? calendarUidPart(s.key) : k}@oyama-tracker`,
                 `DTSTAMP:${stamp}`,
-                `DTSTART:${local(s.start)}`,
+                `DTSTART:${s.start}`,
                 'DURATION:PT15M',
-                `RRULE:${s.rule}`,
+                ...(s.rule ? [`RRULE:${s.rule}`] : []),
+                ...(s.excluded ?? []).map(date => `EXDATE:${date}`),
                 `SUMMARY:${text(title)}`,
                 `DESCRIPTION:${text(words.note)}`,
                 'TRANSP:TRANSPARENT',

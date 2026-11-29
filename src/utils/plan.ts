@@ -1,10 +1,24 @@
 import { DoseEvent, Ester, ExtraKey, GNRH_AGONISTS, Route, isDrugCode } from '../domain/engine';
 import { Regimen, hormoneOf, lapseH } from './regimen';
+import {
+    followingPlanDay,
+    handledPlanSlots,
+    localPlanDay,
+    nextPlanOccurrence,
+    planAgenda,
+    planClockCount,
+    planScheduleOn,
+    readPlanOutcomes,
+    readPlanSchedule,
+    revisePlanSchedule,
+    type PlanOccurrenceOutcome,
+    type PlanScheduleRevision,
+} from './planOccurrences';
 
 /**
  * The medication plan: what the person takes and how often, entered by them.
- * Nothing here is read off the log. The log only answers one question per
- * item, by calendar day: is today's dose in, still to come, or not due.
+ * Optional wall-clock schedules are versioned by local date. Actual doses
+ * are still stored in the log at the time they were taken.
  */
 export interface PlanItem {
     id: string;
@@ -17,6 +31,8 @@ export interface PlanItem {
     everyDays: number;
     /** Doses on a dose day. Only meaningful when `everyDays` is 1. */
     timesPerDay: number;
+    schedule?: PlanScheduleRevision[];
+    outcomes?: PlanOccurrenceOutcome[];
     /**
      * Logging this plan's dose also retires the patch before it; the paired
      * saving of the two records belongs to the caller. Strictly `true`, and
@@ -145,6 +161,8 @@ export interface PlanDraft {
     slTier: number;
     /** Index into GEL_SITE_ORDER. */
     gelSite: number;
+    clockTimes?: string[];
+    firstDay?: string;
     /** Patch only: whether logging the dose replaces the patch before it. */
     replacePreviousPatch?: boolean;
 }
@@ -156,6 +174,17 @@ export const freshDraft = (route: Route, ester: Ester): PlanDraft => ({
     gelSite: 0,
     ...usualFor(route, ester),
 });
+
+export function patchPlanDraft(draft: PlanDraft, patch: Partial<PlanDraft>): PlanDraft {
+    const next = { ...draft, ...patch };
+    const rhythm = patch.freq === undefined ? null : parseFrequency(next.freq);
+    if (rhythm && next.clockTimes) {
+        const count = planClockCount(rhythm);
+        const existing = next.clockTimes;
+        next.clockTimes = count ? Array.from({ length: count }, (_, index) => existing[index] ?? '') : undefined;
+    }
+    return next;
+}
 
 /** Whether the amount typed is one a plan can hold. */
 export const draftDoseOk = (d: Pick<PlanDraft, 'dose'>) => parseFloat(d.dose) > 0;
@@ -179,10 +208,12 @@ const preservedPatchExtras = (
     return { ...original.extras };
 };
 
-export const draftToItem = (d: PlanDraft, id: string, original?: PlanItem): PlanItem | null => {
+export const draftToItem = (d: PlanDraft, id: string, original?: PlanItem, nowMs = Date.now()): PlanItem | null => {
     const dose = parseFloat(d.dose);
     const f = parseFrequency(d.freq);
     if (!(dose > 0) || !f) return null;
+    const schedule = revisePlanSchedule(f, d.clockTimes, d.firstDay, original?.schedule, nowMs);
+    if (schedule === null) return null;
     const isPatch = d.route === Route.patchApply;
     const extras: PlanItem['extras'] = isPatch
         ? { [ExtraKey.releaseRateUGPerDay]: dose, [ExtraKey.patchWearH]: f.everyDays * 24 }
@@ -199,21 +230,27 @@ export const draftToItem = (d: PlanDraft, id: string, original?: PlanItem): Plan
         extras: preservedPatchExtras(extras, f.everyDays, f.timesPerDay, original),
         everyDays: f.everyDays,
         timesPerDay: f.timesPerDay,
+        ...(schedule ? { schedule } : {}),
+        ...(original?.outcomes ? { outcomes: original.outcomes } : {}),
         ...(isPatch && d.replacePreviousPatch === true ? { replacePreviousPatch: true } : {}),
     };
 };
 
-export const itemToDraft = (i: PlanItem): PlanDraft => ({
-    route: i.route,
-    ester: i.ester,
-    dose: String(
-        i.route === Route.patchApply ? (i.extras[ExtraKey.releaseRateUGPerDay] ?? 0) : Number(i.doseMG.toFixed(3)),
-    ),
-    freq: frequencyKey(i),
-    slTier: i.extras[ExtraKey.sublingualTier] ?? 2,
-    gelSite: i.extras[ExtraKey.gelSite] ?? 0,
-    ...(i.replacePreviousPatch === true ? { replacePreviousPatch: true } : {}),
-});
+export const itemToDraft = (i: PlanItem): PlanDraft => {
+    const latest = i.schedule?.[i.schedule.length - 1];
+    return {
+        route: i.route,
+        ester: i.ester,
+        dose: String(
+            i.route === Route.patchApply ? (i.extras[ExtraKey.releaseRateUGPerDay] ?? 0) : Number(i.doseMG.toFixed(3)),
+        ),
+        freq: frequencyKey(i),
+        slTier: i.extras[ExtraKey.sublingualTier] ?? 2,
+        gelSite: i.extras[ExtraKey.gelSite] ?? 0,
+        ...(latest?.clockTimes.length ? { clockTimes: [...latest.clockTimes] } : {}),
+        ...(i.replacePreviousPatch === true ? { replacePreviousPatch: true } : {}),
+    };
+};
 
 export const normalizePlanItem = (raw: any): PlanItem | null => {
     if (!raw || typeof raw !== 'object' || typeof raw.id !== 'string') return null;
@@ -233,14 +270,18 @@ export const normalizePlanItem = (raw: any): PlanItem | null => {
         doseMG < 0
     )
         return null;
+    const rhythm = { everyDays, timesPerDay: everyDays > 1 ? 1 : timesPerDay };
+    const schedule = readPlanSchedule(raw.schedule, rhythm);
+    const outcomes = schedule ? readPlanOutcomes(raw.outcomes) : undefined;
     return {
         id: raw.id,
         route: raw.route,
         ester: raw.ester,
         doseMG,
         extras: raw.extras && typeof raw.extras === 'object' ? raw.extras : {},
-        everyDays,
-        timesPerDay: everyDays > 1 ? 1 : timesPerDay,
+        ...rhythm,
+        ...(schedule ? { schedule } : {}),
+        ...(outcomes ? { outcomes } : {}),
         ...(raw.route === Route.patchApply && raw.replacePreviousPatch === true ? { replacePreviousPatch: true } : {}),
     };
 };
@@ -285,9 +326,8 @@ const dayStartH = (h: number) => {
 };
 
 /**
- * Today's answer for one item, by calendar day in the device's timezone.
- * There is no clock time and no "overdue": a dose that is late is simply
- * still due.
+ * Today's day-based status for an untimed plan, in the device's timezone.
+ * Use planAgenda for the individual slots in a timed plan.
  */
 export function planStatus(item: PlanItem, events: DoseEvent[], nowH: number): PlanStatus {
     const times = events
@@ -295,14 +335,15 @@ export function planStatus(item: PlanItem, events: DoseEvent[], nowH: number): P
         .map(e => e.timeH)
         .sort((a, b) => a - b);
     const todayH = dayStartH(nowH);
-    if (item.everyDays <= 1) {
+    const rhythm = item.schedule ? (planScheduleOn(item.schedule, localPlanDay(nowH * 3600000)) ?? item) : item;
+    if (rhythm.everyDays <= 1) {
         const done = times.filter(t => t >= todayH).length;
-        return done >= item.timesPerDay ? { kind: 'taken' } : { kind: 'due', done, total: item.timesPerDay };
+        return done >= rhythm.timesPerDay ? { kind: 'taken' } : { kind: 'due', done, total: rhythm.timesPerDay };
     }
     const last = times.length ? times[times.length - 1] : null;
     if (last === null) return { kind: 'due', done: 0, total: 1 };
     if (last >= todayH) return { kind: 'taken' };
-    const nextDayH = dayStartH(last + item.everyDays * 24);
+    const nextDayH = dayStartH(last + rhythm.everyDays * 24);
     if (todayH >= nextDayH) return { kind: 'due', done: 0, total: 1 };
     return { kind: 'rest', nextH: nextDayH, yesterday: last >= todayH - 24 };
 }
@@ -325,11 +366,13 @@ export const planEvent = (item: PlanItem, id: string, nowMs: number): DoseEvent 
 export function regimensFromPlan(plan: PlanItem[], events: DoseEvent[], nowH: number): Regimen[] {
     return plan
         .map(item => {
-            const intervalH = (item.everyDays * 24) / Math.max(1, item.timesPerDay);
-            const all = events
-                .filter(e => matchesItem(item, e))
-                .map(e => e.timeH)
-                .sort((a, b) => a - b);
+            const nowMs = nowH * 3600000;
+            const today = localPlanDay(nowMs);
+            const active = planScheduleOn(item.schedule, today);
+            const rhythm = active ?? item;
+            const intervalH = (rhythm.everyDays * 24) / Math.max(1, rhythm.timesPerDay);
+            const matching = events.filter(event => matchesItem(item, event));
+            const all = matching.map(event => event.timeH).sort((a, b) => a - b);
             const past = all.filter(t => t <= nowH);
             const scheduledH = all.filter(t => t > nowH);
             const lastH = past.length ? past[past.length - 1] : nowH - intervalH;
@@ -338,6 +381,25 @@ export function regimensFromPlan(plan: PlanItem[], events: DoseEvent[], nowH: nu
                 if (past[i + 1] - past[i] > lapseH(intervalH)) break;
                 sinceH = past[i];
             }
+            const remaining = item.schedule?.filter((_, index, revisions) => {
+                const next = revisions[index + 1];
+                return !next || next.effectiveOn > today;
+            });
+            const hasClockTimes = remaining?.some(revision => revision.clockTimes.length);
+            const planSchedule =
+                remaining && (remaining.length > 1 || hasClockTimes)
+                    ? {
+                          revisions: remaining,
+                          handled: hasClockTimes ? handledPlanSlots(item, matching, nowMs) : [],
+                          ...(active?.clockTimes.length ? { activeClock: active, outcomes: item.outcomes } : {}),
+                      }
+                    : undefined;
+            const agenda = hasClockTimes ? planAgenda(item, matching, nowMs) : null;
+            const next =
+                agenda &&
+                (agenda.today.find(row => row.status === 'pending') ??
+                    agenda.next ??
+                    nextPlanOccurrence(item, followingPlanDay(today)));
             return {
                 key: `plan|${item.id}`,
                 loose: true,
@@ -350,7 +412,8 @@ export function regimensFromPlan(plan: PlanItem[], events: DoseEvent[], nowH: nu
                 lastH,
                 sinceH,
                 scheduledH,
-                nextH: scheduledH[0] ?? Math.max(nowH, lastH + intervalH),
+                ...(planSchedule ? { planSchedule } : {}),
+                nextH: scheduledH[0] ?? (next ? next.ms / 3600000 : Math.max(nowH, lastH + intervalH)),
             };
         })
         .sort((a, b) => a.nextH - b.nextH);
