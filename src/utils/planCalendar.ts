@@ -188,17 +188,16 @@ export function planToCalendar(plan: PlanItem[], events: DoseEvent[], words: Cal
             const effectiveMs = latest ? new Date(`${latest.effectiveOn}T00:00:00`).getTime() : nowMs;
             const legacy = untimedSeries(item, events, Math.max(nowMs, effectiveMs));
             series.unshift(...legacy.map(({ start, rule }) => ({ start: local(start), rule })));
-        } else {
-            const today = localPlanDay(nowMs);
-            const active = planScheduleOn(item.schedule, today);
-            if (active && !active.clockTimes.length && latest.effectiveOn > today) {
-                // Today's inferred reminders still apply until the clock revision starts.
-                const current = { ...item, everyDays: active.everyDays, timesPerDay: active.timesPerDay };
-                const remaining = untimedSeries(current, events, nowMs)
-                    .filter(({ start }) => start.getTime() > nowMs && localPlanDay(start.getTime()) === today)
-                    .map(({ start }) => ({ start: local(start), key: local(start) }));
-                series.push(...remaining);
-            }
+        }
+        const today = localPlanDay(nowMs);
+        const active = planScheduleOn(item.schedule, today);
+        if (active && !active.clockTimes.length && latest && latest.effectiveOn > today) {
+            // Today's inferred reminders still apply until the pending revision starts.
+            const current = { ...item, everyDays: active.everyDays, timesPerDay: active.timesPerDay };
+            const remaining = untimedSeries(current, events, nowMs)
+                .filter(({ start }) => start.getTime() >= nowMs && localPlanDay(start.getTime()) === today)
+                .map(({ start }) => ({ start: local(start), key: local(start) }));
+            series.push(...remaining);
         }
         series.forEach((s, k) => {
             lines.push(

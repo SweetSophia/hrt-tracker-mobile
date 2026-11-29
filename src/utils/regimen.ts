@@ -13,7 +13,7 @@ import {
     isKnownEster,
     UNMODELLED_DRUGS,
 } from '../domain/engine';
-import { planClockSlotsBetween, type PlanScheduleRevision } from './planOccurrences';
+import { localPlanDay, planClockSlotsBetween, planScheduleOn, type PlanScheduleRevision } from './planOccurrences';
 
 /**
  * A regimen: one drug by one route at a steady interval. The forward-looking
@@ -51,7 +51,7 @@ export interface Regimen {
     sinceH: number;
     /** From the plan: its doses are matched by drug and route alone, since a logged amount can drift from the planned one. */
     loose?: boolean;
-    clockSchedule?: { revisions: PlanScheduleRevision[]; handled: string[] };
+    planSchedule?: { revisions: PlanScheduleRevision[]; handled: string[] };
     /** The amounts this regimen was seen at, when the log's doses drift slightly around its usual amount. */
     doseRange?: [number, number];
 }
@@ -199,6 +199,11 @@ export function detectRegimens(events: DoseEvent[], nowH: number): Regimen[] {
     return current.sort((a, b) => a.nextH - b.nextH);
 }
 
+const planDayStartH = (day: string) => new Date(`${day}T00:00:00`).getTime() / 3600000;
+
+const lastRecordedBefore = (r: Regimen, endH: number) =>
+    r.scheduledH.reduce((last, timeH) => (timeH < endH ? Math.max(last, timeH) : last), r.lastH);
+
 /**
  * Project pending clock slots in the requested window. Continue untimed
  * regimens from the last recorded dose using their interval at that point.
@@ -218,9 +223,9 @@ function continuation(r: Regimen, untilH: number, fromH: number): DoseEvent[] {
             if (timeH >= startH) out.push(asDose(timeH, timeH));
         }
     };
-    const timing = r.clockSchedule;
+    const timing = r.planSchedule;
     if (!timing) {
-        appendUntimed(Math.max(r.lastH, ...r.scheduledH), r.intervalH, fromH, Infinity);
+        appendUntimed(lastRecordedBefore(r, Infinity), r.intervalH, fromH, Infinity);
         return out;
     }
     const handled = new Set(timing.handled);
@@ -230,11 +235,10 @@ function continuation(r: Regimen, untilH: number, fromH: number): DoseEvent[] {
     for (const [index, revision] of timing.revisions.entries()) {
         if (revision.clockTimes.length) continue;
         const next = timing.revisions[index + 1];
-        const startH = Math.max(fromH, new Date(`${revision.effectiveOn}T00:00:00`).getTime() / 3600000);
-        const endH = next ? new Date(`${next.effectiveOn}T00:00:00`).getTime() / 3600000 : Infinity;
+        const startH = Math.max(fromH, planDayStartH(revision.effectiveOn));
+        const endH = next ? planDayStartH(next.effectiveOn) : Infinity;
         if (startH >= endH || startH > untilH) continue;
-        const lastLogged = r.scheduledH.reduce((last, timeH) => (timeH < endH ? Math.max(last, timeH) : last), r.lastH);
-        appendUntimed(lastLogged, (revision.everyDays * 24) / revision.timesPerDay, startH, endH);
+        appendUntimed(lastRecordedBefore(r, endH), (revision.everyDays * 24) / revision.timesPerDay, startH, endH);
     }
     return out.sort((a, b) => a.timeH - b.timeH);
 }
@@ -253,10 +257,16 @@ function continuation(r: Regimen, untilH: number, fromH: number): DoseEvent[] {
 export const dosesAhead = (regimens: Regimen[], nowH: number, untilH: number): DoseEvent[] =>
     regimens.flatMap(r => {
         const out = continuation(r, untilH, nowH);
-        if (r.clockSchedule) return out;
-        const dueH = Math.max(r.lastH, ...r.scheduledH) + r.intervalH;
+        const revisions = r.planSchedule?.revisions;
+        if (revisions) {
+            const active = planScheduleOn(revisions, localPlanDay(nowH * 3600000));
+            if (!active || active.clockTimes.length) return out;
+        }
+        const pending = revisions?.find(revision => planDayStartH(revision.effectiveOn) > nowH);
+        const endH = pending ? planDayStartH(pending.effectiveOn) : Infinity;
+        const dueH = lastRecordedBefore(r, endH) + r.intervalH;
         const atH = Math.ceil(nowH);
-        if (dueH < nowH && atH <= untilH && !(out.length && out[0].timeH - atH < r.intervalH / 2)) {
+        if (dueH < nowH && atH <= untilH && atH < endH && !(out.length && out[0].timeH - atH < r.intervalH / 2)) {
             out.unshift({
                 id: `due-${r.key}`,
                 route: r.route,

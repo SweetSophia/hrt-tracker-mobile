@@ -409,10 +409,12 @@ export function regimensFromPlan(plan: PlanItem[], events: DoseEvent[], nowH: nu
                 const next = revisions[index + 1];
                 return !next || next.effectiveOn > today;
             });
-            const clockSchedule = remaining?.some(revision => revision.clockTimes.length)
-                ? { revisions: remaining, handled: handledClockSlots(item, matching, nowH) }
-                : undefined;
-            const agenda = clockSchedule && planAgenda(item, matching, nowMs);
+            const hasClockTimes = remaining?.some(revision => revision.clockTimes.length);
+            const planSchedule =
+                remaining && (remaining.length > 1 || hasClockTimes)
+                    ? { revisions: remaining, handled: hasClockTimes ? handledClockSlots(item, matching, nowH) : [] }
+                    : undefined;
+            const agenda = hasClockTimes ? planAgenda(item, matching, nowMs) : null;
             const next =
                 agenda &&
                 (agenda.today.find(row => row.status === 'pending') ??
@@ -430,7 +432,7 @@ export function regimensFromPlan(plan: PlanItem[], events: DoseEvent[], nowH: nu
                 lastH,
                 sinceH,
                 scheduledH,
-                ...(clockSchedule ? { clockSchedule } : {}),
+                ...(planSchedule ? { planSchedule } : {}),
                 nextH: scheduledH[0] ?? (next ? next.ms / 3600000 : Math.max(nowH, lastH + intervalH)),
             };
         })

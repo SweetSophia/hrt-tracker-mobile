@@ -24,6 +24,15 @@ const clock = (day: string, time: string) => at(day, time) / 3600000;
 const oral = freshDraft(Route.oral, Ester.E2);
 const timed = (day = '2026-03-03') =>
     draftToItem({ ...oral, freq: 'd2', clockTimes: ['19:30', '07:15'] }, 'p1', undefined, at(day, '06:30'))!;
+const afterDisablingTimes = () => {
+    const original = timed('2026-03-01');
+    return draftToItem(
+        { ...itemToDraft(original), clockTimes: undefined },
+        original.id,
+        original,
+        at('2026-03-01', '08:00'),
+    )!;
+};
 
 describe('timed medication plan', () => {
     it('keeps the day-based rules for plans saved without times', () => {
@@ -193,13 +202,7 @@ describe('timed medication plan', () => {
     });
 
     it('projects the active untimed cadence until a pending timed edit takes effect', () => {
-        const started = timed('2026-03-01');
-        const untimed = draftToItem(
-            { ...itemToDraft(started), clockTimes: undefined },
-            started.id,
-            started,
-            at('2026-03-01', '08:00'),
-        )!;
+        const untimed = afterDisablingTimes();
         const now = at('2026-03-03', '06:00');
         const pending = draftToItem(
             { ...itemToDraft(untimed), freq: 'd1', clockTimes: ['08:00'] },
@@ -214,6 +217,27 @@ describe('timed medication plan', () => {
             clock('2026-03-03', '07:00'),
             clock('2026-03-03', '19:00'),
             clock('2026-03-04', '08:00'),
+        ]);
+        const later = clock('2026-03-03', '08:15');
+        const laterRegimens = regimensFromPlan([pending], [previous], later);
+        expect(dosesAhead(laterRegimens, later, clock('2026-03-04', '12:00')).map(dose => dose.timeH)).toEqual([
+            clock('2026-03-03', '09:00'),
+            clock('2026-03-03', '19:00'),
+            clock('2026-03-04', '08:00'),
+        ]);
+    });
+
+    it('projects an overdue untimed dose today and follows the new untimed cadence tomorrow', () => {
+        const untimed = afterDisablingTimes();
+        const now = at('2026-03-03', '08:15');
+        const pending = draftToItem({ ...itemToDraft(untimed), freq: 'd1' }, untimed.id, untimed, now)!;
+        const previous = planEvent(pending, 'previous-dose', at('2026-03-02', '19:00'));
+        const from = now / 3600000;
+        const regimens = regimensFromPlan([pending], [previous], from);
+        expect(dosesAhead(regimens, from, clock('2026-03-04', '20:00')).map(dose => dose.timeH)).toEqual([
+            clock('2026-03-03', '09:00'),
+            clock('2026-03-03', '19:00'),
+            clock('2026-03-04', '19:00'),
         ]);
     });
 
@@ -232,13 +256,7 @@ describe('timed medication plan', () => {
     });
 
     it('keeps the remaining inferred reminders as one-offs when clock times resume tomorrow', () => {
-        const started = timed('2026-03-01');
-        const untimed = draftToItem(
-            { ...itemToDraft(started), clockTimes: undefined },
-            started.id,
-            started,
-            at('2026-03-01', '08:00'),
-        )!;
+        const untimed = afterDisablingTimes();
         const now = at('2026-03-03', '08:00');
         const pending = draftToItem(
             { ...itemToDraft(untimed), clockTimes: ['07:15', '19:30'] },
@@ -256,5 +274,23 @@ describe('timed medication plan', () => {
         expect(interim.join('\n')).not.toContain('RRULE:');
         expect(ics).toContain('DTSTART:20260304T071500');
         expect(ics).toContain('DTSTART:20260304T193000');
+    });
+
+    it('keeps today’s inferred reminders when tomorrow’s cadence also has no clock times', () => {
+        const untimed = afterDisablingTimes();
+        const now = at('2026-03-03', '06:00');
+        const pending = draftToItem({ ...itemToDraft(untimed), freq: 'd1' }, untimed.id, untimed, now)!;
+        const previous = planEvent(pending, 'previous-dose', at('2026-03-02', '19:00'));
+        const ics = planToCalendar([pending], [previous], { title: () => 'Medicine', note: 'Plan' }, now);
+        const entries = ics.split('BEGIN:VEVENT').slice(1);
+        const today = entries.filter(entry => entry.includes('DTSTART:20260303T'));
+        expect(today.map(entry => entry.match(/DTSTART:\w+/)?.[0]).sort()).toEqual([
+            'DTSTART:20260303T070000',
+            'DTSTART:20260303T190000',
+        ]);
+        expect(today.join('\n')).not.toContain('RRULE:');
+        expect(entries.filter(entry => entry.includes('RRULE:'))).toEqual([
+            expect.stringContaining('DTSTART:20260304T190000'),
+        ]);
     });
 });
