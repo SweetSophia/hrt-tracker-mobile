@@ -255,7 +255,7 @@ describe('timed medication plan', () => {
     it('projects earlier slots and replaces only the slot covered by a future entry', () => {
         const item = timed();
         const from = clock('2026-03-03', '06:45');
-        const future = planEvent(item, 'future-dose', at('2026-03-05', '07:45'));
+        const future = planEvent(item, 'future-dose', at('2026-03-05', '07:15'));
         const regimens = regimensFromPlan([item], [future], from);
         expect(dosesAhead(regimens, from, clock('2026-03-05', '21:00')).map(dose => dose.timeH)).toEqual([
             clock('2026-03-03', '07:15'),
@@ -266,9 +266,26 @@ describe('timed medication plan', () => {
         ]);
     });
 
+    it('keeps clock slots open when an unrelated future dose has a different time', () => {
+        const item = timed();
+        const from = at('2026-03-03', '06:45');
+        const future = planEvent(item, 'other-time', at('2026-03-03', '14:00'));
+        expect(planAgenda(item, [future], from)?.today.map(row => row.scheduledEvent)).toEqual([undefined, undefined]);
+        const regimens = regimensFromPlan([item], [future], from / 3600000);
+        expect(dosesAhead(regimens, from / 3600000, clock('2026-03-03', '21:00')).map(dose => dose.timeH)).toEqual([
+            clock('2026-03-03', '07:15'),
+            clock('2026-03-03', '19:30'),
+        ]);
+    });
+
     it('matches fractional-hour entries without rounding away the most recent dose', () => {
         process.env.TZ = 'UTC';
-        const item = timed();
+        const item = draftToItem(
+            { ...oral, freq: 'd2', clockTimes: ['08:00', '19:30'] },
+            'fractional',
+            undefined,
+            at('2026-03-03', '06:30'),
+        )!;
         const from = clock('2026-03-03', '06:45');
         const recorded = { ...planEvent(item, 'imported', at('2026-03-03', '08:00')), timeH: 492368.00000000023 };
         expect((recorded.timeH * 3600000) / 3600000).toBeLessThan(recorded.timeH);

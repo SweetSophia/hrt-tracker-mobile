@@ -72,7 +72,9 @@ export default function TimedPlanRow({
                             onClick={() => onEdit(offDayDose)}
                             className="tap-target text-start text-xs text-muted"
                         >
-                            {t('plan.clock_logged_today')}
+                            {offDayDose.timeH > nowH
+                                ? `${t('timeline.future')} ${dueLabel(offDayDose.timeH, lang, true, nowH)}`
+                                : t('plan.clock_logged_today')}
                             <span className="sr-only"> {t('modal.dose.edit_title')}</span>
                         </button>
                     )}

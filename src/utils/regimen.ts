@@ -369,7 +369,7 @@ function clockAdherence(
     const startH = planDayStartH(revision.effectiveOn);
     const doses = events.filter(event => regimenMatches(r, event) && event.timeH >= startH && event.timeH <= r.lastH);
     const item = { id: r.key, route: r.route, ester: r.ester, schedule: [revision], outcomes };
-    const matched = matchPlanDoses(item, doses).sort((a, b) => a.ms - b.ms);
+    const matched = matchPlanDoses(item, doses, r.lastH).sort((a, b) => a.ms - b.ms);
     if (matched.length < 2) return { missRate: 0, jitterSdH: 0 };
     // Measure the slots between the first and last observation of this revision.
     const slots = planClockSlotsBetween([revision], matched[0].ms, matched[matched.length - 1].ms);

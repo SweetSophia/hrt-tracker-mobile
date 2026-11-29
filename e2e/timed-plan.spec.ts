@@ -118,6 +118,28 @@ test('a timed plan can log and undo an off-day dose from Overview', async ({ pag
     await expect(take).toBeVisible();
 });
 
+test('an off-day dose planned for later is editable from Overview', async ({ page, context }) => {
+    await page.clock.setFixedTime(now);
+    const scheduled = {
+        id: 'scheduled-off-day',
+        route: 'injection',
+        ester: 'EV',
+        doseMG: 1,
+        extras: {},
+        timeH: Date.parse(`${today}T20:00:00Z`) / 3600000,
+    };
+    await seedStorage(
+        context,
+        baseStorage({ 'hrt-plan': JSON.stringify([weekly]), 'hrt-events': JSON.stringify([scheduled]) }),
+    );
+    await gotoApp(page);
+    await expect(page.getByRole('button', { name: 'Done', exact: true })).toHaveCount(0);
+    await page.getByRole('button', { name: /Planned.*20:00.*Edit dose/ }).click();
+    await expect(
+        page.locator('[data-event-id="scheduled-off-day"]').getByRole('button', { name: 'Save', exact: true }),
+    ).toBeVisible();
+});
+
 test('a later History entry has its own edit action and does not inherit the quick dose Undo', async ({
     page,
     context,

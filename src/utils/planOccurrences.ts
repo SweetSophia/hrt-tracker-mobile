@@ -283,13 +283,18 @@ export function planAgenda(
     if (!slots.length) {
         const next = nextPlanOccurrence(item, active ? tomorrow : day);
         if (!active && !next) return null;
-        const offDayDose = dosesToday.reduce<DoseEvent | undefined>(
-            (latest, event) => (event.timeH <= nowH && (!latest || event.timeH > latest.timeH) ? event : latest),
-            undefined,
-        );
-        return { today: [], next, offDayDose };
+        let taken: DoseEvent | undefined;
+        let planned: DoseEvent | undefined;
+        for (const dose of dosesToday) {
+            if (dose.timeH <= nowH) {
+                if (!taken || dose.timeH > taken.timeH) taken = dose;
+            } else if (!planned || dose.timeH < planned.timeH) {
+                planned = dose;
+            }
+        }
+        return { today: [], next, offDayDose: taken ?? planned };
     }
-    const today = matchPlanRows(slots, item.outcomes, dosesToday).map<PlanOccurrenceRow>(row => {
+    const today = matchPlanRows(slots, dosesToday, outcomeLinks(item.outcomes), nowH).map<PlanOccurrenceRow>(row => {
         const { event, ...pending } = row;
         if (!event || event.timeH <= nowH) return row;
         return { ...pending, status: 'pending', scheduledEvent: event };
@@ -297,30 +302,38 @@ export function planAgenda(
     return { today };
 }
 
+function outcomeLinks(outcomes: PlanOccurrenceOutcome[] | undefined) {
+    const bySlot = new Map(outcomes?.map(outcome => [outcome.slot, outcome.eventId]));
+    return { bySlot, eventIds: new Set(bySlot.values()) };
+}
+
 function matchPlanRows(
     slots: PlanOccurrence[],
-    outcomes: PlanOccurrenceOutcome[] | undefined,
     doses: DoseEvent[],
+    links: ReturnType<typeof outcomeLinks>,
+    nowH: number,
 ): PlanOccurrenceRow[] {
-    const outcomeBySlot = new Map(outcomes?.map(outcome => [outcome.slot, outcome.eventId]));
     const byId = new Map(doses.map(event => [event.id, event]));
     const today = slots.map<PlanOccurrenceRow>(slot => {
-        const id = outcomeBySlot.get(slot.slot);
+        const id = links.bySlot.get(slot.slot);
         if (id === null) return { ...slot, status: 'skipped' };
         const event = id ? byId.get(id) : undefined;
         return event ? { ...slot, status: 'logged', event } : { ...slot, status: 'pending' };
     });
     // A dose moved to a new day in History is available to that day's agenda.
     const claimed = new Set(today.flatMap(row => (row.event ? [row.event.id] : [])));
-    const manual = doses.filter(event => !claimed.has(event.id));
-    for (const event of manual.sort((a, b) => a.timeH - b.timeH)) {
+    const unassigned = doses.filter(event => !claimed.has(event.id));
+    for (const event of unassigned.sort((a, b) => a.timeH - b.timeH)) {
         const ms = event.timeH * HOUR_MS;
+        // A future entry without a plan link only belongs to an appointment at the same minute.
+        const needsExactMinute = event.timeH > nowH && !links.eventIds.has(event.id);
+        const minute = Math.floor(ms / 60000);
         let closest: PlanOccurrenceRow | undefined;
         for (const row of today) {
-            if (row.status === 'pending' && (!closest || Math.abs(row.ms - ms) < Math.abs(closest.ms - ms)))
-                closest = row;
+            if (row.status !== 'pending' || (needsExactMinute && Math.floor(row.ms / 60000) !== minute)) continue;
+            if (!closest || Math.abs(row.ms - ms) < Math.abs(closest.ms - ms)) closest = row;
         }
-        if (!closest) break;
+        if (!closest) continue;
         closest.status = 'logged';
         closest.event = event;
     }
@@ -331,19 +344,20 @@ function matchPlanRows(
 export function matchPlanDoses(
     item: AgendaItem,
     events: DoseEvent[],
+    nowH: number,
 ): { slot: string; ms: number; event: DoseEvent }[] {
-    const byDay = new Map<string, { doses: DoseEvent[]; outcomes: PlanOccurrenceOutcome[] }>();
+    const byDay = new Map<string, DoseEvent[]>();
     for (const event of events) {
         if (event.route !== item.route || event.ester !== item.ester) continue;
         const day = localPlanDay(event.timeH * HOUR_MS);
-        const records = byDay.get(day) ?? { doses: [], outcomes: [] };
-        records.doses.push(event);
-        byDay.set(day, records);
+        const doses = byDay.get(day) ?? [];
+        doses.push(event);
+        byDay.set(day, doses);
     }
-    for (const outcome of item.outcomes ?? []) byDay.get(outcome.slot.slice(0, 10))?.outcomes.push(outcome);
+    const links = outcomeLinks(item.outcomes);
     const matched: { slot: string; ms: number; event: DoseEvent }[] = [];
-    for (const [day, { doses, outcomes }] of byDay) {
-        for (const row of matchPlanRows(planOccurrencesOn(item, day), outcomes, doses)) {
+    for (const [day, doses] of byDay) {
+        for (const row of matchPlanRows(planOccurrencesOn(item, day), doses, links, nowH)) {
             if (row.event) matched.push({ slot: row.slot, ms: row.ms, event: row.event });
         }
     }
@@ -361,6 +375,7 @@ export function handledPlanSlots(item: AgendaItem, events: DoseEvent[], nowMs: n
     const logged = matchPlanDoses(
         item,
         events.filter(dose => dose.timeH >= todayStart),
+        nowMs / HOUR_MS,
     );
     return [...skipped, ...logged.map(row => row.slot)];
 }
