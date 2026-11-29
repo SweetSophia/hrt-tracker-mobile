@@ -16,8 +16,8 @@ import {
  * phone up, but the calendar already does, without a server or an account.
  * One repeating event per chosen dose time. Untimed plans use their usual
  * inferred time (9:00 without a log).
- * Event ids come from the plan item, so adding the file again after the plan
- * changes updates the reminders in place instead of doubling them.
+ * Event UIDs identify corresponding reminders across exports. If old
+ * reminders remain after importing an updated file, remove them in the calendar app.
  */
 export interface CalendarText {
     /** What the reminder is called: the plan row's own wording. */

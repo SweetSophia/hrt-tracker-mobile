@@ -278,6 +278,17 @@ describe('timed medication plan', () => {
         ]);
     });
 
+    it('keeps overdue clock slots available to log and projects remaining slots at their configured times', () => {
+        const item = timed();
+        const now = at('2026-03-03', '09:00');
+        const from = now / 3600000;
+        expect(planAgenda(item, [], now)?.today[0]).toMatchObject({ time: '07:15', status: 'pending' });
+        const regimens = regimensFromPlan([item], [], from);
+        expect(dosesAhead(regimens, from, clock('2026-03-03', '21:00')).map(dose => dose.timeH)).toEqual([
+            clock('2026-03-03', '19:30'),
+        ]);
+    });
+
     it('matches fractional-hour entries without rounding away the most recent dose', () => {
         process.env.TZ = 'UTC';
         const item = draftToItem(

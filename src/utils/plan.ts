@@ -326,9 +326,8 @@ const dayStartH = (h: number) => {
 };
 
 /**
- * Today's answer for one item, by calendar day in the device's timezone.
- * There is no clock time and no "overdue": a dose that is late is simply
- * still due.
+ * Today's day-based status for an untimed plan, in the device's timezone.
+ * Use planAgenda for the individual slots in a timed plan.
  */
 export function planStatus(item: PlanItem, events: DoseEvent[], nowH: number): PlanStatus {
     const times = events

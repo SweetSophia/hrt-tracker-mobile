@@ -256,15 +256,13 @@ function continuation(r: Regimen, untilH: number, fromH: number): DoseEvent[] {
 }
 
 /**
- * Every current regimen's doses from now up to `untilH`, on its own rhythm:
- * the future the Overview chart draws, dashed, past its "now" line.
+ * Project the dashed part of the Overview chart from now through `untilH`.
+ * Clock schedules project remaining slots at their chosen times. Past slots
+ * stay available to log in Overview.
  *
- * Unlike the what-if, a dose already due and not yet in is not skipped: the
- * plan rows above the chart call it still due, so here it goes in on the next
- * whole hour (whole, so the projection reruns hourly rather than every minute
- * it waits). Not when the next one on the rhythm is under half an interval
- * away; that one stands in for it. Clock schedules project pending slots at
- * their chosen times.
+ * Untimed regimens can include an overdue dose at the next whole hour,
+ * capped at the next schedule revision's start. A projected dose within
+ * half an interval stands in for it.
  */
 export const dosesAhead = (regimens: Regimen[], nowH: number, untilH: number): DoseEvent[] =>
     regimens.flatMap(r => {
