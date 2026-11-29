@@ -457,7 +457,7 @@ export const UK = {
     'export.complete_password_confirm': 'Підтвердіть пароль резервної копії',
     'export.complete_password_mismatch': 'Паролі не збігаються.',
     'export.complete_protected_save': 'Зберегти захищену копію',
-    'export.complete_too_large': 'Ця резервна копія перевищує обмеження файлу в 16 МіБ на Android.',
+    'export.complete_too_large': 'Розмір файлу резервної копії для експорту перевищує 16 МіБ.',
     'import.complete_note': 'Виняток становить повна резервна копія: вона об’єднується з тим, що вже є.',
     'import.bundle_preview_title': 'Об’єднати з цією копією?',
     'import.bundle_from': 'Ця копія від {date}: {what}.',

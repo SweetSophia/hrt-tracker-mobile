@@ -276,7 +276,7 @@ export const TR = {
     'export.complete_password_confirm': 'Yedek parolasını onaylayın',
     'export.complete_password_mismatch': 'Parolalar eşleşmiyor.',
     'export.complete_protected_save': 'Korumalı yedeği kaydet',
-    'export.complete_too_large': "Bu yedek, Android'in 16 MiB dosya sınırını aşıyor.",
+    'export.complete_too_large': 'Dışa aktarılan yedek dosyası 16 MiB sınırını aşıyor.',
     'import.complete_note': 'Tam yedek bunun istisnasıdır: buradaki kayıtlarla birleştirilir.',
     'drawer.export_copied': 'JSON panoya kopyalandı.',
     'drawer.import': 'Dozları içe aktar (JSON)',

@@ -467,7 +467,7 @@ export const EN_BASE = {
     'export.complete_password_confirm': 'Confirm backup password',
     'export.complete_password_mismatch': 'Passwords do not match.',
     'export.complete_protected_save': 'Save protected backup',
-    'export.complete_too_large': 'This backup exceeds Android’s 16 MiB file limit.',
+    'export.complete_too_large': 'The exported backup file exceeds the 16 MiB limit.',
     'import.complete_note': 'A complete backup is the exception: it merges with what is here.',
     'import.bundle_preview_title': 'Merge this backup?',
     'import.bundle_from': 'This backup is from {date} and {what}.',

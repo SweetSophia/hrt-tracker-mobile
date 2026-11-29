@@ -464,7 +464,7 @@ export const DE = {
     'export.complete_password_confirm': 'Passwort der Sicherung bestätigen',
     'export.complete_password_mismatch': 'Die Passwörter stimmen nicht überein.',
     'export.complete_protected_save': 'Geschützte Sicherung speichern',
-    'export.complete_too_large': 'Diese Sicherung überschreitet das Dateilimit von 16 MiB unter Android.',
+    'export.complete_too_large': 'Die exportierte Sicherungsdatei überschreitet die Größenbeschränkung von 16 MiB.',
     'import.complete_note':
         'Eine vollständige Sicherung ist die Ausnahme: Sie wird mit dem Bestand hier zusammengeführt.',
     'import.bundle_preview_title': 'Diese Sicherung zusammenführen?',

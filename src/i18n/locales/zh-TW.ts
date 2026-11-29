@@ -246,7 +246,7 @@ export const ZH_TW = {
     'export.complete_password_confirm': '確認備份密碼',
     'export.complete_password_mismatch': '兩次輸入的密碼不一致。',
     'export.complete_protected_save': '儲存加密備份',
-    'export.complete_too_large': '這份備份超過了 Android 的 16 MiB 檔案上限。',
+    'export.complete_too_large': '匯出的備份檔案超過 16 MiB 的大小限制。',
     'import.complete_note': '完整備份例外，它會和這裡的紀錄合併。',
     'drawer.export_copied': 'JSON 已複製到剪貼簿。',
     'drawer.import': '匯入劑量 JSON',

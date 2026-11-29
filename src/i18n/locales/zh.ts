@@ -445,7 +445,7 @@ export const ZH = {
     'export.complete_password_confirm': '确认备份密码',
     'export.complete_password_mismatch': '两次输入的密码不一致。',
     'export.complete_protected_save': '保存加密备份',
-    'export.complete_too_large': '这份备份超过了 Android 的 16 MiB 文件上限。',
+    'export.complete_too_large': '导出的备份文件超过了 16 MiB 的大小限制。',
     'import.complete_note': '完整备份例外，它会和这里的记录合并。',
     'import.bundle_preview_title': '合并这份备份？',
     'import.bundle_from': '这是 {date} 的备份，{what}。',

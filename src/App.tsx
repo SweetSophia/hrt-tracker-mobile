@@ -478,11 +478,9 @@ const AppContent = ({ session }: { session: UiSession }) => {
     // its own validation, preview and confirmation below.
     const confirmCompleteBackupImport = (parsed: unknown): Promise<boolean> =>
         new Promise(resolve => {
-            // The validator's messages name fields and record ids. They are for
-            // whoever looks into the file, so they go to the console and the
-            // person is told only that the file can't be read, or is too new.
+            // Detailed validation messages can contain record IDs.
             const rejectUnreadable = (unreadable: CompleteBackupPreview) => {
-                console.warn('Complete backup not imported:', unreadable.errors);
+                console.warn('Complete backup not imported: validation errors', unreadable.errors.length);
                 showDialog('alert', describeUnreadableCompleteBackup(unreadable, t));
                 resolve(false);
             };
@@ -493,7 +491,10 @@ const AppContent = ({ session }: { session: UiSession }) => {
                 return;
             }
             if (preview.issues.length || preview.conflicts.length) {
-                console.warn('Complete backup preview:', { issues: preview.issues, conflicts: preview.conflicts });
+                console.warn('Complete backup preview:', {
+                    issues: preview.issues.length,
+                    conflicts: preview.conflicts.length,
+                });
             }
 
             const run = async () => {
@@ -586,9 +587,9 @@ const AppContent = ({ session }: { session: UiSession }) => {
                 preview.missing.filter(path => !optionalMissing.has(path));
             const reject = (preview: CompleteBackupPreview) => {
                 console.warn('Complete backup cannot replace this device:', {
-                    errors: preview.errors,
-                    issues: preview.issues,
-                    missing: requiredMissing(preview),
+                    errors: preview.errors.length,
+                    issues: preview.issues.length,
+                    missing: requiredMissing(preview).length,
                 });
                 showDialog('alert', t('import.bundle_invalid'));
                 resolve(false);
@@ -761,7 +762,7 @@ const AppContent = ({ session }: { session: UiSession }) => {
             const prefix = protectedFile ? 'hrt-complete-backup-encrypted' : 'hrt-complete-backup';
             const result = await saveJson(text, `${prefix}-${new Date().toISOString().split('T')[0]}.json`);
             if (result === 'cancelled') return false;
-            if (report.issues.length) console.warn('Complete backup export:', report.issues);
+            if (report.issues.length) console.warn('Complete backup export: validation issues', report.issues.length);
             if (report.invalidRecords > 0) {
                 showDialog('alert', t('export.complete_skipped').replace('{n}', String(report.invalidRecords)));
             }
@@ -770,11 +771,7 @@ const AppContent = ({ session }: { session: UiSession }) => {
             if (!controller?.signal.aborted) {
                 showDialog(
                     'alert',
-                    t(
-                        protectedFile && err instanceof DocumentTooLargeError
-                            ? 'export.complete_too_large'
-                            : 'export.file_failed',
-                    ),
+                    t(err instanceof DocumentTooLargeError ? 'export.complete_too_large' : 'export.file_failed'),
                 );
             }
             return false;

@@ -266,7 +266,7 @@ export const JA = {
     'export.complete_password_confirm': 'バックアップのパスワードを確認',
     'export.complete_password_mismatch': 'パスワードが一致しません。',
     'export.complete_protected_save': '保護したバックアップを保存',
-    'export.complete_too_large': 'このバックアップは Android の 16 MiB 上限を超えています。',
+    'export.complete_too_large': '書き出すバックアップファイルが上限の 16 MiB を超えています。',
     'import.complete_note': '完全バックアップは例外で、今ある記録と統合されます。',
     'drawer.export_copied': 'JSON をクリップボードにコピーしました。',
     'drawer.import': '用量 JSON をインポート',

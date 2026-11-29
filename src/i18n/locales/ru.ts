@@ -458,7 +458,7 @@ export const RU = {
     'export.complete_password_confirm': 'Подтвердите пароль резервной копии',
     'export.complete_password_mismatch': 'Пароли не совпадают.',
     'export.complete_protected_save': 'Сохранить защищённую копию',
-    'export.complete_too_large': 'Эта резервная копия превышает лимит файла в 16 МиБ на Android.',
+    'export.complete_too_large': 'Размер экспортируемого файла резервной копии превышает 16 МиБ.',
     'import.complete_note': 'Исключение составляет полная резервная копия: она объединяется с тем, что уже есть.',
     'import.bundle_preview_title': 'Объединить с этой копией?',
     'import.bundle_from': 'Эта копия от {date}: {what}.',

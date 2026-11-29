@@ -244,10 +244,29 @@ for (const outcome of ['cancelled', 'reject', 'saved', 'download-requested'] as 
     });
 }
 
+test('an oversized readable complete backup explains the file limit', async ({ page, context }) => {
+    await seedStorage(context, storage());
+    await openFixture(page, true);
+    await openExport(page);
+    await page.getByRole('button', { name: /^Complete backup/ }).click();
+    await confirmDialog(page, 'Download');
+    await pendingSave(page);
+    await settle(page, 'too-large');
+    await expect(page.locator('[data-prompt="alert"]')).toContainText(
+        'The exported backup file exceeds the 16 MiB limit.',
+    );
+});
+
 test('complete backup builds at confirmation and shows skipped records only after delivery', async ({
     page,
     context,
 }) => {
+    const warnings: string[] = [];
+    page.on('console', message => {
+        if (message.type() === 'warning' && message.text().startsWith('Complete backup export:')) {
+            warnings.push(message.text());
+        }
+    });
     await page.clock.setFixedTime(NOW);
     await seedStorage(context, storage({ 'hrt-masc-events': JSON.stringify([{ id: 'bad', route: 'not-a-route' }]) }));
     await openFixture(page);
@@ -272,6 +291,7 @@ test('complete backup builds at confirmation and shows skipped records only afte
     await pendingSave(page);
     await settle(page, 'saved');
     await expect(page.locator('[data-prompt="alert"]')).toContainText('1 records');
+    expect(warnings).toEqual([expect.stringMatching(/^Complete backup export: validation issues \d+$/)]);
 });
 
 async function switchToMasculinizing(page: Page) {

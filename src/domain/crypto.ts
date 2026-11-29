@@ -83,8 +83,7 @@ export async function decryptData(jsonString: string, password: string): Promise
         const key = await generateKey(password, salt, iterations);
         const decrypted = await aesGcmDecrypt(key, iv, data);
         return new TextDecoder().decode(decrypted);
-    } catch (e) {
-        console.error(e);
+    } catch {
         return null;
     }
 }

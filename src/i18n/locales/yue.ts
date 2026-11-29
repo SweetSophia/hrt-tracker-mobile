@@ -289,7 +289,7 @@ export const YUE = {
     'export.complete_password_confirm': '確認備份密碼',
     'export.complete_password_mismatch': '兩次輸入嘅密碼唔一致。',
     'export.complete_protected_save': '儲存加密備份',
-    'export.complete_too_large': '呢份備份超過咗 Android 嘅 16 MiB 檔案上限。',
+    'export.complete_too_large': '匯出嘅備份檔案超過咗 16 MiB 嘅大小上限。',
     'import.complete_note': '完整備份係例外，佢會同呢度嘅記錄合併。',
     'drawer.export_copied': 'JSON 已經複製到剪貼簿。',
     'drawer.import': '匯入劑量 JSON',

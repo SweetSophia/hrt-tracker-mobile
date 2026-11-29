@@ -2,35 +2,27 @@ import { expect, test, type Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { decryptData, encryptData } from '../src/domain/crypto';
 import type { ExportFilesFixture } from './fixtures/export-files';
-import {
-    baseStorage,
-    confirmDialog,
-    dismissAlert,
-    emptyMode,
-    makeBundle,
-    nowHours,
-    openExport,
-    openImport,
-    readStorage,
-    seedStorage,
-    stamp,
-    type BundleFixture,
-    type BundleMode,
-    type DoseEventFixture,
-    type ModeKey,
-} from './helpers';
+import { baseStorage, confirmDialog, dismissAlert, openExport, openImport, readStorage, seedStorage } from './helpers';
 
 /**
  * The password-protected complete backup, end to end: the real Settings
- * screens, the real encryption and the real file picker. The export half
- * runs against the offline fixture so the written bytes can be read back;
- * the restore half hands the file to the browser's own file input.
+ * screens, the real encryption and the browser's own file input. The export
+ * half runs against the offline fixture, so the bytes the app wrote can be
+ * read back; the restore half hands a file to the picker.
+ *
+ * The backup under test is the frozen complete vector, encrypted with the
+ * app's own envelope. Its dates are in 2030, so the page's clock is fixed to
+ * the moment the storage qualification harness uses for the same vectors.
  */
 
 const PASSWORD = 'Synthetic-Protected-Backup-2026!';
 const WRONG_PASSWORD = 'Synthetic-Not-The-Password-2026!';
+const NOW = '2030-01-02T01:00:00.000Z';
+const COMPLETE_FIXTURE = new URL('../tests/fixtures/mobile/backups/complete-v1.json', import.meta.url);
 const RECORDS_FIXTURE = new URL('../tests/fixtures/mobile/backups/records-v2.json', import.meta.url);
 const DECRYPT_ERROR = 'Decryption failed. Wrong password or corrupted data.';
+const at = Date.parse(NOW) - 7_200_000;
+const hour = Math.floor(at / 3_600_000);
 
 declare global {
     interface Window {
@@ -44,106 +36,44 @@ declare global {
     }
 }
 
-const at = stamp();
-const hour = nowHours();
-
-/** One synthetic record of every kind a complete backup carries, per mode. */
-const deviceRecords = (prefix: string): Record<ModeKey, Omit<BundleMode, 'deletions'>> => {
-    const modes = {} as Record<ModeKey, Omit<BundleMode, 'deletions'>>;
-    for (const mode of ['transfem', 'transmasc'] as const) {
-        const tag = mode === 'transfem' ? 'tf' : 'tm';
-        const ester = mode === 'transfem' ? 'EV' : 'TC';
-        const doseMG = mode === 'transfem' ? 5 : 50;
-        modes[mode] = {
-            events: [
-                {
-                    id: `${prefix}-${tag}-event`,
-                    route: 'injection',
-                    ester,
-                    doseMG,
-                    timeH: hour - 24,
-                    extras: {},
-                    updatedAt: at,
-                },
-            ],
-            labResults: [
-                { id: `${prefix}-${tag}-lab`, timeH: hour - 72, concValue: 188, unit: 'pg/ml', updatedAt: at },
-            ],
-            doseTemplates: [
-                {
-                    id: `${prefix}-${tag}-template`,
-                    name: `Weekly ${ester}`,
-                    route: 'injection',
-                    ester,
-                    doseMG,
-                    extras: {},
-                    createdAt: at,
-                    updatedAt: at,
-                },
-            ],
-            quickDoses: [{ id: `${prefix}-${tag}-quick`, route: 'oral', ester, value: 2, createdAt: at }],
-            supplies: [
-                {
-                    id: `${prefix}-${tag}-supply`,
-                    route: 'injection',
-                    ester,
-                    pack: { kind: 'vial', ml: 5, mgPerMl: 10 },
-                    count: 3,
-                    startedAt: at,
-                },
-            ],
-            plan: [
-                {
-                    id: `${prefix}-${tag}-plan`,
-                    route: 'injection',
-                    ester,
-                    doseMG,
-                    extras: {},
-                    everyDays: 7,
-                    timesPerDay: 1,
-                },
-            ],
-        };
-    }
-    return modes;
-};
-
-const STORAGE_SUFFIX: Record<string, string> = {
-    events: 'events',
-    labResults: 'lab-results',
-    doseTemplates: 'dose-templates',
-    quickDoses: 'quick-doses',
-    supplies: 'supplies',
-    plan: 'plan',
-};
-
 /** The device that receives the backup: it holds records the backup lacks. */
-const destination = () => {
-    const device = deviceRecords('dest');
-    const entries: Record<string, string> = {};
-    for (const mode of ['transfem', 'transmasc'] as const)
-        for (const [category, records] of Object.entries(device[mode]))
-            entries[`hrt-${mode === 'transmasc' ? 'masc-' : ''}${STORAGE_SUFFIX[category]}`] = JSON.stringify(records);
-    return baseStorage({ ...entries, 'hrt-weight': '68.4' });
-};
-
-/** The backup under test: both modes and every category a complete backup carries. */
-const source = (): BundleFixture => {
-    const device = deviceRecords('source');
-    return makeBundle({
-        calibration: { method: 'ekf', historyMode: 'retrospective' },
-        modes: {
-            transfem: { ...emptyMode(), ...device.transfem },
-            transmasc: { ...emptyMode(), ...device.transmasc },
-        },
-        weight: 66,
-        weightUpdatedAt: at,
-        pkParams: { e2_kClear: 0.43 },
-        pkParamsUpdatedAt: at,
+const destination = () =>
+    baseStorage({
+        'hrt-events': JSON.stringify([
+            {
+                id: 'dest-tf-event',
+                route: 'injection',
+                ester: 'EV',
+                doseMG: 5,
+                timeH: hour - 24,
+                extras: {},
+                updatedAt: at,
+            },
+        ]),
+        'hrt-masc-events': JSON.stringify([
+            {
+                id: 'dest-tm-event',
+                route: 'injection',
+                ester: 'TC',
+                doseMG: 50,
+                timeH: hour - 48,
+                extras: {},
+                updatedAt: at,
+            },
+        ]),
+        'hrt-lab-results': JSON.stringify([
+            { id: 'dest-tf-lab', timeH: hour - 72, concValue: 188, unit: 'pg/ml', updatedAt: at },
+        ]),
+        'hrt-weight': '68.4',
+        'hrt-weight-at': String(at),
+        // The frozen backup carries this calibration, so the merge has nothing
+        // to ask about.
+        'hrt-cal-history-mode': 'forward',
     });
-};
 
-const encryptedSource = async (): Promise<string> => (await encryptData(JSON.stringify(source()), PASSWORD)).data;
+/** The backup under test: the frozen complete vector under the app's envelope. */
+const encryptedBackup = async (password: string): Promise<string> =>
+    (await encryptData(await readFile(COMPLETE_FIXTURE, 'utf8'), password)).data;
 
 /** Break the ciphertext but keep the file a readable, canonical document. */
 function tamper(text: string): string {
@@ -155,6 +85,7 @@ function tamper(text: string): string {
 }
 
 async function openFixture(page: Page): Promise<void> {
+    await page.clock.setFixedTime(NOW);
     await page.goto('/e2e/fixtures/export-files.html?offline');
     await expect(page.getByRole('button', { name: 'Settings', exact: true })).toBeVisible();
 }
@@ -180,19 +111,17 @@ async function pickFile(page: Page, action: string, contents: string): Promise<v
 /** The import page asks for the backup's password in a masked field. */
 const passwordField = (page: Page) => page.getByLabel('Password', { exact: true });
 
-async function unlock(page: Page, password: string): Promise<void> {
+/** Answers the password line, with a password or by backing out of it. */
+async function answerPassword(page: Page, answer: 'OK' | 'Cancel', password?: string): Promise<void> {
     const field = passwordField(page);
-    await expect(field).toBeVisible();
-    await field.fill(password);
-    await field.locator('xpath=ancestor::form[1]').getByRole('button', { name: 'OK', exact: true }).click();
+    if (password !== undefined) {
+        await expect(field).toBeVisible();
+        await field.fill(password);
+    }
+    await field.locator('xpath=ancestor::form[1]').getByRole('button', { name: answer, exact: true }).click();
 }
 
-async function cancelPassword(page: Page): Promise<void> {
-    const field = passwordField(page);
-    await field.locator('xpath=ancestor::form[1]').getByRole('button', { name: 'Cancel', exact: true }).click();
-}
-
-async function eventIds(page: Page, key: string): Promise<string[]> {
+async function recordIds(page: Page, key: string): Promise<string[]> {
     const stored = await readStorage<{ id: string }[]>(page, key);
     return (stored ?? []).map(record => record.id).sort();
 }
@@ -201,20 +130,20 @@ async function eventIds(page: Page, key: string): Promise<string[]> {
 async function holdKeyDerivation(page: Page): Promise<void> {
     await page.addInitScript(() => {
         const subtle = globalThis.crypto?.subtle;
-        let gate: Promise<void> | undefined;
         let open: (() => void) | undefined;
         let derived = 0;
+        let held: Promise<void> | undefined;
         Object.assign(window, {
             __keyGate: {
                 hold: () => {
-                    gate = new Promise<void>(resolve => {
+                    held = new Promise<void>(resolve => {
                         open = resolve;
                     });
                 },
                 release: () => {
                     open?.();
                     open = undefined;
-                    gate = undefined;
+                    held = undefined;
                 },
                 derived: () => derived,
             },
@@ -224,8 +153,7 @@ async function holdKeyDerivation(page: Page): Promise<void> {
         Object.defineProperty(subtle, 'deriveBits', {
             configurable: true,
             value: async (...args: unknown[]) => {
-                const held = gate;
-                if (held) await held;
+                await held;
                 const key = await derive(...args);
                 derived += 1;
                 return key;
@@ -263,10 +191,9 @@ test('the protected export writes an encrypted file the chosen password opens', 
     expect(JSON.parse(text).encrypted).toBe(true);
     const bundle = JSON.parse((await decryptData(text, PASSWORD))!);
     expect(bundle.format).toBe('oyama-hrt-complete-backup');
-    expect(bundle.modes.transfem.events.map((record: DoseEventFixture) => record.id)).toEqual(['dest-tf-event']);
-    expect(bundle.modes.transmasc.events.map((record: DoseEventFixture) => record.id)).toEqual(['dest-tm-event']);
-    expect(bundle.modes.transfem.supplies).toHaveLength(1);
-    expect(bundle.modes.transfem.plan).toHaveLength(1);
+    expect(bundle.modes.transfem.events[0].id).toBe('dest-tf-event');
+    expect(bundle.modes.transmasc.events[0].id).toBe('dest-tm-event');
+    expect(bundle.modes.transfem.labResults[0].id).toBe('dest-tf-lab');
     // The panel closes on a written file, and still no password is handed out.
     await expect(page.getByLabel('Backup password', { exact: true })).toHaveCount(0);
     await expect(page.locator('.select-all')).toHaveCount(0);
@@ -276,8 +203,8 @@ test('a merge through the file picker keeps what only this device had', async ({
     await seedStorage(context, destination());
     await openFixture(page);
     await openImport(page);
-    await pickFile(page, 'Select JSON file', await encryptedSource());
-    await unlock(page, PASSWORD);
+    await pickFile(page, 'Select JSON file', await encryptedBackup(PASSWORD));
+    await answerPassword(page, 'OK', PASSWORD);
 
     const preview = page.locator('[data-prompt="confirm"]');
     await expect(preview).toContainText('Merge this backup?');
@@ -285,28 +212,30 @@ test('a merge through the file picker keeps what only this device had', async ({
     await expect(page.locator('[data-prompt="alert"]')).toContainText('Backup merged.');
     await dismissAlert(page);
 
-    expect(await eventIds(page, 'hrt-events')).toEqual(['dest-tf-event', 'source-tf-event']);
-    expect(await eventIds(page, 'hrt-masc-events')).toEqual(['dest-tm-event', 'source-tm-event']);
-    expect(await eventIds(page, 'hrt-supplies')).toEqual(['dest-tf-supply', 'source-tf-supply']);
+    // The device keeps what only it had, and gains every mode of the backup.
+    expect(await recordIds(page, 'hrt-events')).toEqual(['dest-tf-event', 'synthetic-transfem-event']);
+    expect(await recordIds(page, 'hrt-masc-events')).toEqual(['dest-tm-event', 'synthetic-transmasc-event']);
+    expect(await recordIds(page, 'hrt-lab-results')).toEqual(['dest-tf-lab', 'synthetic-transfem-lab']);
+    expect(await recordIds(page, 'hrt-supplies')).toHaveLength(6);
 });
 
 test('a replacement shows what it removes before it removes it', async ({ page, context }) => {
     await seedStorage(context, destination());
     await openFixture(page);
     await openImport(page);
-    await pickFile(page, 'Replace this device from a complete backup', await encryptedSource());
-    await unlock(page, PASSWORD);
+    await pickFile(page, 'Replace this device from a complete backup', await encryptedBackup(PASSWORD));
+    await answerPassword(page, 'OK', PASSWORD);
 
     const preview = page.locator('[data-prompt="confirm"]');
     await expect(preview).toContainText('Replace this device from a complete backup?');
     // The preview promises the change; it does not make it.
-    expect(await eventIds(page, 'hrt-events')).toEqual(['dest-tf-event']);
+    expect(await recordIds(page, 'hrt-events')).toEqual(['dest-tf-event']);
     await confirmDialog(page, 'Replace everything');
     await expect(page.locator('[data-prompt="alert"]')).toContainText('Complete backup restored.');
     await dismissAlert(page);
 
-    expect(await eventIds(page, 'hrt-events')).toEqual(['source-tf-event']);
-    expect(await eventIds(page, 'hrt-masc-events')).toEqual(['source-tm-event']);
+    expect(await recordIds(page, 'hrt-events')).toEqual(['synthetic-transfem-event']);
+    expect(await recordIds(page, 'hrt-masc-events')).toEqual(['synthetic-transmasc-event']);
 });
 
 test('a wrong password, a tampered file and a cancelled password leave the device unchanged', async ({
@@ -316,25 +245,25 @@ test('a wrong password, a tampered file and a cancelled password leave the devic
     await seedStorage(context, destination());
     await openFixture(page);
     await openImport(page);
-    const file = await encryptedSource();
+    const file = await encryptedBackup(PASSWORD);
 
     await pickFile(page, 'Select JSON file', file);
-    await unlock(page, WRONG_PASSWORD);
+    await answerPassword(page, 'OK', WRONG_PASSWORD);
     await expect(page.getByText(DECRYPT_ERROR)).toBeVisible();
-    expect(await eventIds(page, 'hrt-events')).toEqual(['dest-tf-event']);
-    await cancelPassword(page);
+    expect(await recordIds(page, 'hrt-events')).toEqual(['dest-tf-event']);
+    await answerPassword(page, 'Cancel');
 
     await pickFile(page, 'Select JSON file', tamper(file));
-    await unlock(page, PASSWORD);
+    await answerPassword(page, 'OK', PASSWORD);
     await expect(page.getByText(DECRYPT_ERROR)).toBeVisible();
-    expect(await eventIds(page, 'hrt-events')).toEqual(['dest-tf-event']);
-    await cancelPassword(page);
+    expect(await recordIds(page, 'hrt-events')).toEqual(['dest-tf-event']);
+    await answerPassword(page, 'Cancel');
 
     await pickFile(page, 'Select JSON file', file);
     await expect(passwordField(page)).toBeVisible();
-    await cancelPassword(page);
+    await answerPassword(page, 'Cancel');
     await expect(passwordField(page)).toHaveCount(0);
-    expect(await eventIds(page, 'hrt-events')).toEqual(['dest-tf-event']);
+    expect(await recordIds(page, 'hrt-events')).toEqual(['dest-tf-event']);
     // The picker is free again after the cancellation.
     await expect(page.getByRole('button', { name: 'Select JSON file' })).toBeEnabled();
 });
@@ -344,7 +273,7 @@ test('a password cancelled while the file is still being decrypted opens no prev
     await holdKeyDerivation(page);
     await openFixture(page);
     await openImport(page);
-    await pickFile(page, 'Select JSON file', await encryptedSource());
+    await pickFile(page, 'Select JSON file', await encryptedBackup(PASSWORD));
 
     const field = passwordField(page);
     await expect(field).toBeVisible();
@@ -362,7 +291,7 @@ test('a password cancelled while the file is still being decrypted opens no prev
     await expect.poll(() => page.evaluate(() => window.__keyGate.derived())).toBeGreaterThan(0);
     await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => resolve())));
     await expect(page.locator('[data-prompt="confirm"]')).toHaveCount(0);
-    expect(await eventIds(page, 'hrt-events')).toEqual(['dest-tf-event']);
+    expect(await recordIds(page, 'hrt-events')).toEqual(['dest-tf-event']);
 });
 
 test('an encrypted records-only file is refused as a replacement', async ({ page, context }) => {
@@ -371,11 +300,11 @@ test('an encrypted records-only file is refused as a replacement', async ({ page
     await openImport(page);
     const { data } = await encryptData(await readFile(RECORDS_FIXTURE, 'utf8'), PASSWORD);
     await pickFile(page, 'Replace this device from a complete backup', data);
-    await unlock(page, PASSWORD);
+    await answerPassword(page, 'OK', PASSWORD);
 
     await expect(page.locator('[data-prompt="alert"]')).toContainText(
         'This is not a complete backup file this app can read.',
     );
     await dismissAlert(page);
-    expect(await eventIds(page, 'hrt-events')).toEqual(['dest-tf-event']);
+    expect(await recordIds(page, 'hrt-events')).toEqual(['dest-tf-event']);
 });

@@ -250,7 +250,7 @@ export const KO = {
     'export.complete_password_confirm': '백업 비밀번호 확인',
     'export.complete_password_mismatch': '비밀번호가 서로 일치하지 않습니다.',
     'export.complete_protected_save': '보호된 백업 저장',
-    'export.complete_too_large': '이 백업은 Android의 16 MiB 파일 제한을 초과합니다.',
+    'export.complete_too_large': '내보낼 백업 파일이 16 MiB 제한을 초과합니다.',
     'import.complete_note': '전체 백업은 예외로, 지금 있는 기록과 합쳐집니다.',
     'drawer.export_copied': 'JSON이 클립보드에 복사되었습니다.',
     'drawer.import': '용량 가져오기 (JSON)',

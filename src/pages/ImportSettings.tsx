@@ -5,7 +5,7 @@ import { useDialog } from '../contexts/DialogContext';
 import ImportSection from '../components/ImportSection';
 import PasswordPrompt from '../components/PasswordPrompt';
 import { decryptData } from '../domain/crypto';
-import { readBackupDocument, type BackupIntent } from '../utils/backupDocument';
+import { BackupDocumentError, readBackupDocument, type BackupIntent } from '../utils/backupDocument';
 
 interface ImportSettingsProps {
     onRecords: (payload: unknown) => Promise<boolean>;
@@ -79,8 +79,17 @@ const ImportSettings: React.FC<ImportSettingsProps> = ({
                 case 'cancelled':
                     return false;
             }
-        } catch {
-            if (active.current) showDialog('alert', t('drawer.import_error'));
+        } catch (err) {
+            if (!active.current) return false;
+            // JSON.parse error messages can quote the user's input.
+            const reason =
+                err instanceof BackupDocumentError
+                    ? err.message
+                    : err instanceof SyntaxError
+                      ? 'Invalid JSON.'
+                      : 'Unreadable backup.';
+            console.warn('Import failed:', reason);
+            showDialog('alert', t('drawer.import_error'));
             return false;
         }
     };

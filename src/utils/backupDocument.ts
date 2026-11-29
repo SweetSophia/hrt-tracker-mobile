@@ -4,6 +4,8 @@ import { COMPLETE_BACKUP_FORMAT } from './backupBundle';
 import { isObject } from './backupRecords';
 
 export type BackupIntent = 'merge' | 'replace';
+/** Only fixed messages from the document reader are safe for diagnostics. */
+export class BackupDocumentError extends Error {}
 type BackupDocument =
     { kind: BackupIntent | 'records'; payload: unknown } | { kind: 'cancelled' | 'invalid-replacement' };
 
@@ -28,14 +30,20 @@ export async function readBackupDocument(
     let value: unknown = JSON.parse(text);
     if (isObject(value) && value.encrypted) {
         if (![value.iv, value.salt, value.data].every(field => typeof field === 'string' && field.length > 0)) {
-            throw new Error('Incomplete encrypted backup.');
+            throw new BackupDocumentError('Incomplete encrypted backup.');
         }
         const plaintext = await unlock(text);
         if (plaintext === null) return { kind: 'cancelled' };
         value = JSON.parse(plaintext);
     }
     if (isObject(value) && typeof value.c === 'string' && value.c) {
-        value = JSON.parse(await decompressData(value.c));
+        let plaintext: string;
+        try {
+            plaintext = await decompressData(value.c);
+        } catch {
+            throw new BackupDocumentError('Could not decompress backup.');
+        }
+        value = JSON.parse(plaintext);
     }
     if (isObject(value) && value.format === COMPLETE_BACKUP_FORMAT) return { kind: intent, payload: value };
     if (intent === 'replace') return { kind: 'invalid-replacement' };
