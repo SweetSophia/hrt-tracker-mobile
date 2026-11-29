@@ -208,6 +208,7 @@ export type CompleteBackupAccountMatch = 'same' | 'other' | 'unknown';
 export interface CompleteBackupPreview {
     /** False only when the envelope itself cannot be read. */
     ok: boolean;
+    /** Structural diagnostics may be logged. Keep record details in issues and conflicts. */
     errors: string[];
     formatVersion?: number;
     createdAt?: string;

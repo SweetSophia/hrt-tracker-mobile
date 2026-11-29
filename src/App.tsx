@@ -478,9 +478,8 @@ const AppContent = ({ session }: { session: UiSession }) => {
     // its own validation, preview and confirmation below.
     const confirmCompleteBackupImport = (parsed: unknown): Promise<boolean> =>
         new Promise(resolve => {
-            // Detailed validation messages can contain record IDs.
             const rejectUnreadable = (unreadable: CompleteBackupPreview) => {
-                console.warn('Complete backup not imported: validation errors', unreadable.errors.length);
+                console.warn('Complete backup not imported:', unreadable.errors.join(' / '));
                 showDialog('alert', describeUnreadableCompleteBackup(unreadable, t));
                 resolve(false);
             };
@@ -587,7 +586,7 @@ const AppContent = ({ session }: { session: UiSession }) => {
                 preview.missing.filter(path => !optionalMissing.has(path));
             const reject = (preview: CompleteBackupPreview) => {
                 console.warn('Complete backup cannot replace this device:', {
-                    errors: preview.errors.length,
+                    errors: preview.errors,
                     issues: preview.issues.length,
                     missing: requiredMissing(preview).length,
                 });

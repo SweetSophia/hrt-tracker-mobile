@@ -428,6 +428,10 @@ test.describe('complete backup import (L3 browser)', () => {
     });
 
     test('rejects malformed, wrong-format and newer-version files without writing', async ({ page, context }) => {
+        const warnings: string[] = [];
+        page.on('console', message => {
+            if (message.type() === 'warning') warnings.push(message.text());
+        });
         const at = stamp();
         const keep = event('invalid-keep', 4, at);
         await seedStorage(context, baseStorage({ 'hrt-events': JSON.stringify([keep]) }));
@@ -447,7 +451,7 @@ test.describe('complete backup import (L3 browser)', () => {
             JSON.stringify({
                 format: 'oyama-hrt-complete-backup',
                 formatVersion: 1,
-                createdAt: 'not-a-date',
+                createdAt: 'synthetic-private-date-value',
                 mode: 'transfem',
                 modes: {},
                 calibration: { method: 'ekf', historyMode: 'retrospective' },
@@ -457,6 +461,8 @@ test.describe('complete backup import (L3 browser)', () => {
         await expect(page.locator('[data-prompt="alert"]')).toContainText(
             'This is not a complete backup file this app can read.',
         );
+        expect(warnings.join('\n')).toContain('createdAt must be an ISO date string');
+        expect(warnings.join('\n')).not.toContain('synthetic-private-date-value');
         await dismissAlert(page);
 
         // A version this build cannot read gets its own message.
