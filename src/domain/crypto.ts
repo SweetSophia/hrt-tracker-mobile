@@ -24,13 +24,17 @@ async function generateKey(password: string, salt: Uint8Array, iterations: numbe
 }
 
 function buffToBase64(buff: Uint8Array): string {
-    const bin = Array.from(buff, byte => String.fromCharCode(byte)).join('');
+    // A complete phone backup can be several MiB. Avoid a JS array entry for every byte.
+    let bin = '';
+    for (let i = 0; i < buff.length; i += 8192) bin += String.fromCharCode(...buff.subarray(i, i + 8192));
     return btoa(bin);
 }
 
 function base64ToBuff(b64: string): Uint8Array {
     const bin = atob(b64);
-    return Uint8Array.from(bin, c => c.charCodeAt(0));
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bytes.length; i++) bytes[i] = bin.charCodeAt(i);
+    return bytes;
 }
 
 export async function encryptData(text: string, customPassword?: string): Promise<{ data: string; password: string }> {
