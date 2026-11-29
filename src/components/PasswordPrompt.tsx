@@ -105,7 +105,7 @@ const PasswordPrompt = ({
                     </>
                 )}
                 {error && (
-                    <p id={`${id}-error`} className="field-hint is-error">
+                    <p id={`${id}-error`} role="alert" className="field-hint is-error">
                         {error}
                     </p>
                 )}

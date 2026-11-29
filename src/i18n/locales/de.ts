@@ -457,6 +457,14 @@ export const DE = {
     'export.file_failed': 'Die Datei konnte nicht exportiert werden. Bitte versuche es erneut.',
     'export.complete_failed':
         'Die vollständige Sicherung konnte nicht erstellt werden. Es wurde nichts heruntergeladen.',
+    'export.complete_protected_title': 'Mit Passwort geschützte vollständige Sicherung',
+    'export.complete_protected_desc':
+        'Enthält Einträge aus beiden Modi, Vorrat und Einstellungen. Wenn du das Passwort verlierst, lässt sich diese Sicherung nicht wiederherstellen.',
+    'export.complete_password': 'Passwort der Sicherung',
+    'export.complete_password_confirm': 'Passwort der Sicherung bestätigen',
+    'export.complete_password_mismatch': 'Die Passwörter stimmen nicht überein.',
+    'export.complete_protected_save': 'Geschützte Sicherung speichern',
+    'export.complete_too_large': 'Die exportierte Sicherungsdatei überschreitet die Größenbeschränkung von 16 MiB.',
     'import.complete_note':
         'Eine vollständige Sicherung ist die Ausnahme: Sie wird mit dem Bestand hier zusammengeführt.',
     'import.bundle_preview_title': 'Diese Sicherung zusammenführen?',

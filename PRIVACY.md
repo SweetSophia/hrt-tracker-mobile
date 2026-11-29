@@ -4,7 +4,7 @@
 
 ## Android app
 
-HRT Tracker for Android works offline. The app stores dose and lab records in a SQLCipher database on your phone. Android Keystore protects the database key. If you export a complete backup, anyone with access to the exported file can read those records. Android's file picker lets you choose where to save it.
+HRT Tracker for Android works offline. The app stores dose and lab records in a SQLCipher database on your phone. Android Keystore protects the database key. When you export a complete backup, Android's file picker lets you choose where to save it. Anyone who can open a readable JSON backup can see its contents. A password-protected backup is encrypted on your phone and requires the same password to restore. If you lose the password, the app cannot recover the file.
 
 Automatic update checks are off by default. If you turn them on or tap **Check for updates** in **Settings → About**, the app requests public release information from GitHub. The request carries no health records. GitHub can see the IP address used for the request.
 

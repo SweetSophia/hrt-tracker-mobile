@@ -14,6 +14,7 @@ import { MIN_PASSWORD_LENGTH, newPasswordLevel } from '../../passwordStrength';
 import PasswordStrengthHint from './PasswordStrengthHint';
 import { SwapLabel } from './StableLabel';
 import { useLauncherShortcutBlocker } from '../hooks/useLauncherShortcut';
+import ProtectedCompleteBackup from './ProtectedCompleteBackup';
 
 import { EncryptedExportSession } from '../hooks/uiSession';
 
@@ -30,8 +31,10 @@ export interface ExportSectionProps extends Pick<
     /** Copies the export to the clipboard. Resolving to false means the copy
      *  failed; nothing returned is taken as done. */
     onQuickExport?: () => void | boolean | Promise<void | boolean>;
-    /** Plaintext complete-device bundle. Encryption belongs to the Tools workflow. */
+    /** Readable complete backup for interchange with the web app and offline Tools. */
     onExportCompleteBackup?: () => void;
+    /** Offered by the offline Android runtime, including when the active log is empty. */
+    onExportProtectedCompleteBackup?: (password: string) => Promise<boolean>;
 }
 
 // Each row is one button, so the whole row takes the tap, not only the
@@ -51,6 +54,7 @@ const ExportSection: React.FC<ExportSectionProps> = ({
     exportSession,
     onQuickExport,
     onExportCompleteBackup,
+    onExportProtectedCompleteBackup,
     reportNow,
     readOtherMode,
     estimate,
@@ -178,8 +182,6 @@ const ExportSection: React.FC<ExportSectionProps> = ({
     return (
         <>
             <div className={settingsSection}>
-                {/* Complete backup. Deliberately unencrypted: the Tools workflow
-                    owns OpenPGP and never receives keys or passphrases from us. */}
                 {onExportCompleteBackup && (
                     <button ref={backupRowRef} onClick={onExportCompleteBackup} className={`${rowBase} ${rowBleed}`}>
                         <span>
@@ -188,6 +190,15 @@ const ExportSection: React.FC<ExportSectionProps> = ({
                         </span>
                         <span className={action}>{t('export.complete_btn')}</span>
                     </button>
+                )}
+
+                {onExportProtectedCompleteBackup && (
+                    <ProtectedCompleteBackup
+                        onExport={onExportProtectedCompleteBackup}
+                        rowClass={`${rowBase} ${rowBleed}`}
+                        labelClass={rowLabel}
+                        descClass={rowDesc}
+                    />
                 )}
 
                 {hasData && (

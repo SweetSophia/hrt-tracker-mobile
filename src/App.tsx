@@ -15,12 +15,13 @@ import ErrorBoundary from './components/ErrorBoundary';
 import PageLoading from './components/PageLoading';
 import { isAppTheme, type AppTheme } from './constants';
 import { isColorPalette, type ColorPalette } from './appearance/palettes';
-import { DoseEvent, decompressData, encryptData, decryptData } from '../logic';
+import { DoseEvent, encryptData } from '../logic';
+import { backupFailureKind, protectBackupDocument } from './utils/backupDocument';
+import { DocumentTooLargeError } from './platform/contracts/files';
 import { v4 as uuidv4 } from 'uuid';
 import { PlanItem, planEvent } from './utils/plan';
 import { parseCloudBackup } from './utils/cloudBackup';
 import {
-    COMPLETE_BACKUP_FORMAT,
     classifyCompleteBackupOutcome,
     completeBackupPreviewFingerprint,
     type CompleteBackupMergeResult,
@@ -48,7 +49,6 @@ import { describeSyncError, useCloudSync } from './hooks/useCloudSync';
 
 import Sidebar from './components/Sidebar';
 import BottomNav from './components/BottomNav';
-import PasswordPrompt from './components/PasswordPrompt';
 import { supportsViewTransitions } from './motion/viewMove';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
 import { cloudService } from './services/cloud';
@@ -216,21 +216,20 @@ const AppContent = ({ session }: { session: UiSession }) => {
         calibrationFn,
     });
 
-    const browserExport = useRef<AbortController | null>(null);
-    const cancelBrowserExport = useCallback(() => {
-        browserExport.current?.abort();
+    const pendingScreenExport = useRef<AbortController | null>(null);
+    const cancelScreenExport = useCallback(() => {
+        pendingScreenExport.current?.abort();
     }, []);
     const { currentView, currentTab, move, handleViewChange, handleTabSelect, mainScrollRef, navItems, isViewActive } =
-        useAppNavigation(user, session, cancelBrowserExport);
+        useAppNavigation(user, session, cancelScreenExport);
     // Cancel work tied to the outgoing screen when a view update commits or
     // record scope changes unmount this component.
-    useLayoutEffect(() => cancelBrowserExport, [cancelBrowserExport, currentView]);
+    useLayoutEffect(() => cancelScreenExport, [cancelScreenExport, currentView]);
 
     // --- Local UI state ---
     // A dose on the Overview's chart sent here to be changed: History opens
     // it in place, where every other dose is edited.
     const [editFromOverview, setEditFromOverview] = useState<string | null>(null);
-    const [isPasswordInputOpen, setIsPasswordInputOpen] = useState(false);
     const [isQuickAddOpen, setIsQuickAddOpen] = useState(false);
     const [isQuickAddLabOpen, setIsQuickAddLabOpen] = useState(false);
     // Signing in happens on Account, the one place its form lives. A feature
@@ -286,7 +285,6 @@ const AppContent = ({ session }: { session: UiSession }) => {
         setAfterSignIn(null);
         setSignInReason(undefined);
     }, [currentView, setAfterSignIn]);
-    const [pendingImportText, setPendingImportText] = useState<string | null>(null);
 
     // --- Auto-sync preference ---
     // Storage key kept from when this only ever uploaded, so an existing
@@ -312,7 +310,6 @@ const AppContent = ({ session }: { session: UiSession }) => {
         if (
             isSteppingBack() ||
             hasLauncherShortcutBlocker() ||
-            isPasswordInputOpen ||
             (currentView === 'lab' && isQuickAddLabOpen) ||
             editFromOverview ||
             appBackOwners.hasActiveOwner()
@@ -477,18 +474,12 @@ const AppContent = ({ session }: { session: UiSession }) => {
             });
         });
 
-    /**
-     * Complete bundles are unencrypted JSON and merge only. Replace-all remains
-     * BLOCKED: there is no proven multi-key transaction, so this path never
-     * clears local categories.
-     */
+    // General import merges complete bundles. The dedicated Replace action has
+    // its own validation, preview and confirmation below.
     const confirmCompleteBackupImport = (parsed: unknown): Promise<boolean> =>
         new Promise(resolve => {
-            // The validator's messages name fields and record ids. They are for
-            // whoever looks into the file, so they go to the console and the
-            // person is told only that the file can't be read, or is too new.
             const rejectUnreadable = (unreadable: CompleteBackupPreview) => {
-                console.warn('Complete backup not imported:', unreadable.errors);
+                console.warn('Complete backup not imported:', unreadable.errors.join(' / '));
                 showDialog('alert', describeUnreadableCompleteBackup(unreadable, t));
                 resolve(false);
             };
@@ -499,7 +490,10 @@ const AppContent = ({ session }: { session: UiSession }) => {
                 return;
             }
             if (preview.issues.length || preview.conflicts.length) {
-                console.warn('Complete backup preview:', { issues: preview.issues, conflicts: preview.conflicts });
+                console.warn('Complete backup preview:', {
+                    issues: preview.issues.length,
+                    conflicts: preview.conflicts.length,
+                });
             }
 
             const run = async () => {
@@ -593,8 +587,8 @@ const AppContent = ({ session }: { session: UiSession }) => {
             const reject = (preview: CompleteBackupPreview) => {
                 console.warn('Complete backup cannot replace this device:', {
                     errors: preview.errors,
-                    issues: preview.issues,
-                    missing: requiredMissing(preview),
+                    issues: preview.issues.length,
+                    missing: requiredMissing(preview).length,
                 });
                 showDialog('alert', t('import.bundle_invalid'));
                 resolve(false);
@@ -662,82 +656,6 @@ const AppContent = ({ session }: { session: UiSession }) => {
             open(preview, completeBackupPreviewFingerprint(preview));
         });
 
-    const replaceCompleteBackupFromJson = async (text: string): Promise<boolean> => {
-        try {
-            let parsed = JSON.parse(text);
-            if (parsed && typeof parsed === 'object' && parsed.c && typeof parsed.c === 'string') {
-                parsed = JSON.parse(await decompressData(parsed.c));
-            }
-            if (!parsed || typeof parsed !== 'object' || parsed.format !== COMPLETE_BACKUP_FORMAT) {
-                showDialog('alert', t('import.bundle_invalid'));
-                return false;
-            }
-            return await confirmCompleteBackupReplace(parsed);
-        } catch (err) {
-            console.error(err);
-            showDialog('alert', t('drawer.import_error'));
-            return false;
-        }
-    };
-
-    const importEventsFromJson = async (text: string): Promise<boolean> => {
-        try {
-            let parsed = JSON.parse(text);
-
-            // Handle Encryption
-            if (parsed.encrypted && parsed.iv && parsed.salt && parsed.data) {
-                setPendingImportText(text);
-                setIsPasswordInputOpen(true);
-                return true;
-            }
-
-            // Handle Compression
-            if (parsed.c && typeof parsed.c === 'string') {
-                const decompressed = await decompressData(parsed.c);
-                parsed = JSON.parse(decompressed);
-            }
-
-            if (parsed && typeof parsed === 'object' && parsed.format === COMPLETE_BACKUP_FORMAT) {
-                return await confirmCompleteBackupImport(parsed);
-            }
-
-            return await confirmImport(parsed);
-        } catch (err) {
-            // The alert is the user-facing report. Keep the log to the reason,
-            // not a JSON.parse stack for an input the reader can see is wrong.
-            console.warn('Import failed:', err instanceof Error ? err.message : String(err));
-            showDialog('alert', t('drawer.import_error'));
-            return false;
-        }
-    };
-
-    const handlePasswordSubmit = async (password: string) => {
-        if (!pendingImportText) return;
-        const decrypted = await decryptData(pendingImportText, password);
-        if (decrypted) {
-            try {
-                let parsed = JSON.parse(decrypted);
-                // Handle Compression after decryption
-                if (parsed.c && typeof parsed.c === 'string') {
-                    const decompressed = await decompressData(parsed.c);
-                    parsed = JSON.parse(decompressed);
-                }
-                setIsPasswordInputOpen(false);
-                setPendingImportText(null);
-                if (parsed && typeof parsed === 'object' && parsed.format === COMPLETE_BACKUP_FORMAT) {
-                    await confirmCompleteBackupImport(parsed);
-                    return;
-                }
-                confirmImport(parsed);
-            } catch (e) {
-                console.error(e);
-                showDialog('alert', t('import.decrypt_error'));
-            }
-        } else {
-            showDialog('alert', t('import.decrypt_error'));
-        }
-    };
-
     const handleEditEvent = (e: DoseEvent) => {
         if (isSteppingBack()) return;
         setEditFromOverview(e.id);
@@ -798,7 +716,7 @@ const AppContent = ({ session }: { session: UiSession }) => {
         const isBrowserExport = encrypt && runtime.backend !== 'offline';
         if (isBrowserExport && !isViewActive('settings-export')) return null;
         const controller = isBrowserExport ? new AbortController() : null;
-        if (controller) browserExport.current = controller;
+        if (controller) pendingScreenExport.current = controller;
         const signal = controller?.signal;
         try {
             const json = JSON.stringify(buildExportPayload(), null, 2);
@@ -819,52 +737,57 @@ const AppContent = ({ session }: { session: UiSession }) => {
             if (!signal?.aborted) showDialog('alert', t('export.file_failed'));
             return null;
         } finally {
-            if (browserExport.current === controller) browserExport.current = null;
+            if (pendingScreenExport.current === controller) pendingScreenExport.current = null;
         }
     };
 
-    /**
-     * The complete bundle is deliberately plaintext JSON. OpenPGP encryption is
-     * the offline Tools project's job; this website never handles keys or
-     * passphrases and does not claim a cold-backup encryption format. The
-     * download stays behind an explicit plaintext-health-data confirmation.
-     */
+    const saveCompleteBackup = async (password?: string): Promise<boolean> => {
+        // Snapshot at the user's final confirmation, including the readable-file warning.
+        let report: ReturnType<typeof buildCompleteBackupBundle>;
+        try {
+            report = completeBackupRef.current.build();
+        } catch (err) {
+            console.warn('Complete backup build failed:', backupFailureKind(err));
+            showDialog('alert', t('export.complete_failed'));
+            return false;
+        }
+        const protectedFile = password !== undefined;
+        const controller = protectedFile ? new AbortController() : null;
+        if (controller) pendingScreenExport.current = controller;
+        try {
+            const text = protectedFile
+                ? await protectBackupDocument(JSON.stringify(report.bundle), password)
+                : JSON.stringify(report.bundle, null, 2);
+            if (controller?.signal.aborted) return false;
+            const prefix = protectedFile ? 'hrt-complete-backup-encrypted' : 'hrt-complete-backup';
+            const result = await saveJson(text, `${prefix}-${new Date().toISOString().split('T')[0]}.json`);
+            if (result === 'cancelled') return false;
+            if (report.issues.length) console.warn('Complete backup export: validation issues', report.issues.length);
+            if (report.invalidRecords > 0) {
+                showDialog('alert', t('export.complete_skipped').replace('{n}', String(report.invalidRecords)));
+            }
+            return true;
+        } catch (err) {
+            if (!controller?.signal.aborted) {
+                showDialog(
+                    'alert',
+                    t(err instanceof DocumentTooLargeError ? 'export.complete_too_large' : 'export.file_failed'),
+                );
+            }
+            return false;
+        } finally {
+            if (pendingScreenExport.current === controller) pendingScreenExport.current = null;
+        }
+    };
+    const handleProtectedCompleteBackupExport = (password: string) =>
+        isViewActive('settings-export') ? saveCompleteBackup(password) : Promise.resolve(false);
     const handleCompleteBackupExport = () => {
         const warning = describeCompleteBackupExportWarning(t);
         showDialog(
             'confirm',
             warning.message,
             () => {
-                void (async () => {
-                    let report: ReturnType<typeof buildCompleteBackupBundle>;
-                    try {
-                        // Build at confirm time, not when the dialog opened: the
-                        // arrays may have changed while the warning was on screen.
-                        report = completeBackupRef.current.build();
-                    } catch (err) {
-                        console.error(err);
-                        showDialog('alert', t('export.complete_failed'));
-                        return;
-                    }
-                    try {
-                        const result = await saveJson(
-                            JSON.stringify(report.bundle, null, 2),
-                            `hrt-complete-backup-${new Date().toISOString().split('T')[0]}.json`,
-                        );
-                        if (result === 'cancelled') return;
-                        // Collapsed duplicates and expired deletion marks are
-                        // housekeeping; only records left out are worth a word.
-                        if (report.issues.length) console.warn('Complete backup export:', report.issues);
-                        if (report.invalidRecords > 0) {
-                            showDialog(
-                                'alert',
-                                t('export.complete_skipped').replace('{n}', String(report.invalidRecords)),
-                            );
-                        }
-                    } catch {
-                        showDialog('alert', t('export.file_failed'));
-                    }
-                })();
+                void saveCompleteBackup();
             },
             {
                 danger: true,
@@ -1314,14 +1237,18 @@ const AppContent = ({ session }: { session: UiSession }) => {
                                 exportSession={runtime.backend === 'offline' ? session.offlineExport : undefined}
                                 onQuickExport={handleQuickExport}
                                 onExportCompleteBackup={handleCompleteBackupExport}
+                                onExportProtectedCompleteBackup={
+                                    runtime.backend === 'offline' ? handleProtectedCompleteBackupExport : undefined
+                                }
                                 onBack={() => handleViewChange('settings')}
                             />
                         )}
 
                         {currentView === 'settings-import' && (
                             <ImportSettings
-                                onImportJson={importEventsFromJson}
-                                onReplaceJson={replaceCompleteBackupFromJson}
+                                onRecords={confirmImport}
+                                onMerge={confirmCompleteBackupImport}
+                                onReplace={confirmCompleteBackupReplace}
                                 onBack={() => handleViewChange('settings')}
                                 onNavigateToExport={() => handleViewChange('settings-export')}
                             />
@@ -1467,17 +1394,6 @@ const AppContent = ({ session }: { session: UiSession }) => {
                     pageKey={currentView}
                 />
             </div>
-
-            {/* An encrypted file's password, asked for as a line under the
-                Import page's button (components/PasswordPrompt.tsx). */}
-            <PasswordPrompt
-                isOpen={isPasswordInputOpen}
-                onClose={() => {
-                    setIsPasswordInputOpen(false);
-                    setPendingImportText(null);
-                }}
-                onConfirm={handlePasswordSubmit}
-            />
         </div>
     );
 };

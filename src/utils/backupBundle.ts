@@ -1,9 +1,8 @@
 /**
- * Complete-device backup bundle: an unencrypted, versioned JSON envelope.
+ * Complete-device backup bundle: the versioned JSON payload shared with the web app.
  *
- * The website owns only this data layer. It does not encrypt, decrypt, hold
- * keys, or claim that a bundle is a cold-backup encryption format. Encryption
- * and decryption belong to the separate offline Tools workflow.
+ * Android can wrap this payload in the tracker's password-protected JSON format.
+ * The separate offline Tools project handles OpenPGP cold backups.
  *
  * The bundle is deliberately separate from the v2 records export used for cloud
  * sync. It carries the local-only groups (quick doses, supplies, plan),
@@ -209,6 +208,7 @@ export type CompleteBackupAccountMatch = 'same' | 'other' | 'unknown';
 export interface CompleteBackupPreview {
     /** False only when the envelope itself cannot be read. */
     ok: boolean;
+    /** Structural diagnostics may be logged. Keep record details in issues and conflicts. */
     errors: string[];
     formatVersion?: number;
     createdAt?: string;
