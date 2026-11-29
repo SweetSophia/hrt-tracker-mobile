@@ -358,6 +358,31 @@ export const planEvent = (item: PlanItem, id: string, nowMs: number): DoseEvent 
     timeH: nowMs / 3600000,
 });
 
+/** Forecasts already include recorded doses. Match each one to a slot on its own day. */
+function handledClockSlots(item: PlanItem, matching: DoseEvent[], nowH: number): string[] {
+    const today = localPlanDay(nowH * 3600000);
+    const todayStart = dayStartH(nowH);
+    const handled =
+        item.outcomes
+            ?.filter(outcome => outcome.eventId === null && outcome.slot.slice(0, 10) >= today)
+            .map(outcome => outcome.slot) ?? [];
+    const byDay = new Map<string, DoseEvent[]>();
+    for (const dose of matching) {
+        if (dose.timeH < todayStart) continue;
+        const day = localPlanDay(dose.timeH * 3600000);
+        const doses = byDay.get(day) ?? [];
+        doses.push(dose);
+        byDay.set(day, doses);
+    }
+    for (const doses of byDay.values()) {
+        const latestH = doses.reduce((latest, dose) => Math.max(latest, dose.timeH), -Infinity);
+        for (const row of planAgenda(item, doses, latestH * 3600000)?.today ?? []) {
+            if (row.status === 'logged') handled.push(row.slot);
+        }
+    }
+    return handled;
+}
+
 /**
  * The plan in the shape the forward-looking features work with (the what-if,
  * blood test timing, supply run-out). With a plan they follow it; they only
@@ -366,11 +391,12 @@ export const planEvent = (item: PlanItem, id: string, nowMs: number): DoseEvent 
 export function regimensFromPlan(plan: PlanItem[], events: DoseEvent[], nowH: number): Regimen[] {
     return plan
         .map(item => {
-            const intervalH = (item.everyDays * 24) / Math.max(1, item.timesPerDay);
-            const all = events
-                .filter(e => matchesItem(item, e))
-                .map(e => e.timeH)
-                .sort((a, b) => a - b);
+            const nowMs = nowH * 3600000;
+            const today = localPlanDay(nowMs);
+            const rhythm = planScheduleOn(item.schedule, today) ?? item;
+            const intervalH = (rhythm.everyDays * 24) / Math.max(1, rhythm.timesPerDay);
+            const matching = events.filter(event => matchesItem(item, event));
+            const all = matching.map(event => event.timeH).sort((a, b) => a - b);
             const past = all.filter(t => t <= nowH);
             const scheduledH = all.filter(t => t > nowH);
             const lastH = past.length ? past[past.length - 1] : nowH - intervalH;
@@ -379,26 +405,14 @@ export function regimensFromPlan(plan: PlanItem[], events: DoseEvent[], nowH: nu
                 if (past[i + 1] - past[i] > lapseH(intervalH)) break;
                 sinceH = past[i];
             }
-            const today = localPlanDay(nowH * 3600000);
             const remaining = item.schedule?.filter((_, index, revisions) => {
                 const next = revisions[index + 1];
                 return !next || next.effectiveOn > today;
             });
-            const agenda = remaining?.some(revision => revision.clockTimes.length)
-                ? planAgenda(item, events, nowH * 3600000)
-                : null;
-            const clockSchedule =
-                remaining && remaining.some(revision => revision.clockTimes.length)
-                    ? {
-                          revisions: remaining,
-                          handled: [
-                              ...(agenda?.today.filter(row => row.status !== 'pending').map(row => row.slot) ?? []),
-                              ...(item.outcomes
-                                  ?.filter(outcome => outcome.eventId === null && outcome.slot.slice(0, 10) > today)
-                                  .map(outcome => outcome.slot) ?? []),
-                          ],
-                      }
-                    : undefined;
+            const clockSchedule = remaining?.some(revision => revision.clockTimes.length)
+                ? { revisions: remaining, handled: handledClockSlots(item, matching, nowH) }
+                : undefined;
+            const agenda = clockSchedule && planAgenda(item, matching, nowMs);
             const next =
                 agenda &&
                 (agenda.today.find(row => row.status === 'pending') ??

@@ -178,6 +178,45 @@ describe('timed medication plan', () => {
         ]);
     });
 
+    it('projects earlier slots and replaces only the slot covered by a future entry', () => {
+        const item = timed();
+        const from = clock('2026-03-03', '06:45');
+        const future = planEvent(item, 'future-dose', at('2026-03-05', '07:45'));
+        const regimens = regimensFromPlan([item], [future], from);
+        expect(dosesAhead(regimens, from, clock('2026-03-05', '21:00')).map(dose => dose.timeH)).toEqual([
+            clock('2026-03-03', '07:15'),
+            clock('2026-03-03', '19:30'),
+            clock('2026-03-04', '07:15'),
+            clock('2026-03-04', '19:30'),
+            clock('2026-03-05', '19:30'),
+        ]);
+    });
+
+    it('projects the active untimed cadence until a pending timed edit takes effect', () => {
+        const started = timed('2026-03-01');
+        const untimed = draftToItem(
+            { ...itemToDraft(started), clockTimes: undefined },
+            started.id,
+            started,
+            at('2026-03-01', '08:00'),
+        )!;
+        const now = at('2026-03-03', '06:00');
+        const pending = draftToItem(
+            { ...itemToDraft(untimed), freq: 'd1', clockTimes: ['08:00'] },
+            untimed.id,
+            untimed,
+            now,
+        )!;
+        const from = now / 3600000;
+        const previous = planEvent(pending, 'previous-dose', at('2026-03-02', '19:00'));
+        const regimens = regimensFromPlan([pending], [previous], from);
+        expect(dosesAhead(regimens, from, clock('2026-03-04', '12:00')).map(dose => dose.timeH)).toEqual([
+            clock('2026-03-03', '07:00'),
+            clock('2026-03-03', '19:00'),
+            clock('2026-03-04', '08:00'),
+        ]);
+    });
+
     it('exports the last slot of the day once before tomorrow’s edited schedule', () => {
         const now = at('2026-03-03', '14:00');
         const original = timed();

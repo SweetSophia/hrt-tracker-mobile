@@ -13,7 +13,7 @@ import {
     isKnownEster,
     UNMODELLED_DRUGS,
 } from '../domain/engine';
-import { localPlanDay, planClockSlotsBetween, planScheduleOn, type PlanScheduleRevision } from './planOccurrences';
+import { planClockSlotsBetween, type PlanScheduleRevision } from './planOccurrences';
 
 /**
  * A regimen: one drug by one route at a steady interval. The forward-looking
@@ -200,14 +200,11 @@ export function detectRegimens(events: DoseEvent[], nowH: number): Regimen[] {
 }
 
 /**
- * Doses of `r` carried on from after its last logged one (taken or scheduled)
- * up to `untilH`, keeping its rhythm but never landing before `fromH`: a
- * planned regimen can be weeks behind its last logged dose, and those missed
- * slots did not happen.
+ * Project pending clock slots in the requested window. Continue untimed
+ * regimens from the last recorded dose using their interval at that point.
  */
-function continuation(r: Regimen, untilH: number, fromH = -Infinity): DoseEvent[] {
+function continuation(r: Regimen, untilH: number, fromH: number): DoseEvent[] {
     const out: DoseEvent[] = [];
-    const lastLogged = Math.max(r.lastH, ...r.scheduledH);
     const asDose = (timeH: number, suffix: string | number): DoseEvent => ({
         id: `proj-${r.key}-${suffix}`,
         route: r.route,
@@ -216,25 +213,30 @@ function continuation(r: Regimen, untilH: number, fromH = -Infinity): DoseEvent[
         doseMG: r.doseMG,
         extras: r.extras,
     });
-    const timing = r.clockSchedule;
-    if (timing) {
-        const handled = new Set(timing.handled);
-        for (const slot of planClockSlotsBetween(
-            timing.revisions,
-            Math.max(fromH, lastLogged) * 3600000,
-            untilH * 3600000,
-        )) {
-            const timeH = slot.ms / 3600000;
-            if (timeH > lastLogged && !handled.has(slot.slot)) out.push(asDose(timeH, slot.slot));
+    const appendUntimed = (lastLogged: number, intervalH: number, startH: number, endH: number) => {
+        for (let timeH = lastLogged + intervalH; timeH <= untilH && timeH < endH; timeH += intervalH) {
+            if (timeH >= startH) out.push(asDose(timeH, timeH));
         }
-        if (timing.revisions.every(revision => revision.clockTimes.length > 0)) return out;
+    };
+    const timing = r.clockSchedule;
+    if (!timing) {
+        appendUntimed(Math.max(r.lastH, ...r.scheduledH), r.intervalH, fromH, Infinity);
+        return out;
     }
-    for (let t = lastLogged + r.intervalH; t <= untilH; t += r.intervalH) {
-        if (t < fromH) continue;
-        if (timing && planScheduleOn(timing.revisions, localPlanDay(t * 3600000))?.clockTimes.length !== 0) continue;
-        out.push(asDose(t, t));
+    const handled = new Set(timing.handled);
+    for (const slot of planClockSlotsBetween(timing.revisions, fromH * 3600000, untilH * 3600000)) {
+        if (!handled.has(slot.slot)) out.push(asDose(slot.ms / 3600000, slot.slot));
     }
-    return timing ? out.sort((a, b) => a.timeH - b.timeH) : out;
+    for (const [index, revision] of timing.revisions.entries()) {
+        if (revision.clockTimes.length) continue;
+        const next = timing.revisions[index + 1];
+        const startH = Math.max(fromH, new Date(`${revision.effectiveOn}T00:00:00`).getTime() / 3600000);
+        const endH = next ? new Date(`${next.effectiveOn}T00:00:00`).getTime() / 3600000 : Infinity;
+        if (startH >= endH || startH > untilH) continue;
+        const lastLogged = r.scheduledH.reduce((last, timeH) => (timeH < endH ? Math.max(last, timeH) : last), r.lastH);
+        appendUntimed(lastLogged, (revision.everyDays * 24) / revision.timesPerDay, startH, endH);
+    }
+    return out.sort((a, b) => a.timeH - b.timeH);
 }
 
 /**
