@@ -257,7 +257,7 @@ test('an oversized readable complete backup explains the file limit', async ({ p
     );
 });
 
-test('a complete backup build failure reports the error class and starts no file save', async ({ page, context }) => {
+test('a complete backup validation failure is logged and starts no file save', async ({ page, context }) => {
     const warnings: string[] = [];
     page.on('console', message => {
         if (message.type() === 'warning') warnings.push(message.text());
@@ -268,19 +268,19 @@ test('a complete backup build failure reports the error class and starts no file
     await openExport(page);
     await page.getByRole('button', { name: /^Complete backup/ }).click();
 
-    // The builder stamps the snapshot before handing it to the file saver.
+    // Give the builder an invalid timestamp so its own snapshot validation fails.
     await page.evaluate(() => {
         const toISOString = Date.prototype.toISOString;
         Date.prototype.toISOString = () => {
             Date.prototype.toISOString = toISOString;
-            throw new TypeError('SYNTHETIC-EXPORT-ERROR-PRIVATE-SENTINEL');
+            return 'SYNTHETIC-EXPORT-ERROR-PRIVATE-SENTINEL';
         };
     });
     await confirmDialog(page, 'Download');
 
     await expect(page.locator('[data-prompt="alert"]')).toContainText('Could not build the complete backup.');
     expect(await page.evaluate(() => window.__exportFilesFixture.requests)).toEqual([]);
-    expect(warnings).toContain('Complete backup build failed: TypeError');
+    expect(warnings).toContain('Complete backup build failed: CompleteBackupExportError');
     await checkErrors();
 });
 

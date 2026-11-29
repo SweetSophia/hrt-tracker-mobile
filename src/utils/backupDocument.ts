@@ -1,6 +1,6 @@
 import { decompressData, encryptData } from '../domain/crypto';
 import { DocumentTooLargeError, MAX_DOCUMENT_BYTES } from '../platform/contracts/files';
-import { COMPLETE_BACKUP_FORMAT } from './backupBundle';
+import { COMPLETE_BACKUP_FORMAT, CompleteBackupExportError } from './backupBundle';
 import { isObject } from './backupRecords';
 
 export type BackupIntent = 'merge' | 'replace';
@@ -11,6 +11,7 @@ type BackupDocument =
 
 /** Use fixed diagnostic labels because error names and messages can contain record data. */
 export function backupFailureKind(error: unknown): string {
+    if (error instanceof CompleteBackupExportError) return 'CompleteBackupExportError';
     if (error instanceof TypeError) return 'TypeError';
     if (error instanceof RangeError) return 'RangeError';
     if (error instanceof ReferenceError) return 'ReferenceError';

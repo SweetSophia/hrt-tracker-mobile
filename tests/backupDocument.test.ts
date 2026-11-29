@@ -2,7 +2,8 @@ import { readFileSync } from 'node:fs';
 import { gzipSync } from 'node:zlib';
 import { describe, expect, it, vi } from 'vitest';
 import { decryptData } from '../src/domain/crypto';
-import { protectBackupDocument, readBackupDocument } from '../src/utils/backupDocument';
+import { backupFailureKind, protectBackupDocument, readBackupDocument } from '../src/utils/backupDocument';
+import { CompleteBackupExportError } from '../src/utils/backupBundle';
 import { DocumentTooLargeError, MAX_DOCUMENT_BYTES } from '../src/platform/contracts/files';
 
 const fixture = (name: string) =>
@@ -11,6 +12,16 @@ const complete = fixture('complete-v1');
 const protectedComplete = fixture('encrypted-v1');
 const records = fixture('records-v2');
 const compressed = (text: string) => JSON.stringify({ c: gzipSync(text).toString('base64') });
+
+describe('backup failure diagnostics', () => {
+    it.each([
+        { error: new CompleteBackupExportError(['synthetic-private-issue']), label: 'CompleteBackupExportError' },
+        { error: new DOMException('synthetic-private-message', 'QuotaExceededError'), label: 'QuotaExceededError' },
+        { error: new DOMException('synthetic-private-message', 'synthetic-private-name'), label: 'DOMException' },
+    ])('reports the fixed $label label', ({ error, label }) => {
+        expect(backupFailureKind(error)).toBe(label);
+    });
+});
 
 describe('password-protected complete export', () => {
     it('recovers both modes and settings with the chosen password', async () => {
