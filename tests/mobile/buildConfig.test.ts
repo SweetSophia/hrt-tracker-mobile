@@ -50,12 +50,13 @@ describe('web/mobile build boundary', () => {
     it.each([
         ['web', 'production'],
         ['mobile', 'mobile-offline-beta'],
-    ] as const)('preserves the shipped syntax targets in the %s build', async (target, mode) => {
+    ] as const)('preserves the shipped syntax targets and CSS minification in the %s build', async (target, mode) => {
         vi.stubEnv('VITE_API_ORIGIN', '');
         const resolved = await resolveConfig({ ...config(target, mode), configFile: false, mode }, 'build');
         const shippedTargets = ['es2020', 'edge88', 'firefox78', 'chrome87', 'safari14'];
         expect(resolved.build.target).toEqual(shippedTargets);
         expect(resolved.build.cssTarget).toEqual(shippedTargets);
+        expect(resolved.build.cssMinify).toBe('esbuild');
     });
 
     it('rejects inherited process origins for mobile without changing web configuration', () => {

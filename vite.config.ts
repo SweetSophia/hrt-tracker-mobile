@@ -23,6 +23,8 @@ export const createAppConfig =
             build: {
                 // Preserve the Vite 6 syntax targets, including for older Android WebViews.
                 target: ['es2020', 'edge88', 'firefox78', 'chrome87', 'safari14'],
+                // Keep the existing wide-gamut theme colors in the generated CSS.
+                cssMinify: 'esbuild',
                 ...(mobile ? { outDir: offlineBeta ? 'dist-mobile-offline-beta' : 'dist-mobile' } : {}),
             },
             define: {
