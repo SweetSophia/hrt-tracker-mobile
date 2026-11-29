@@ -123,6 +123,21 @@ it('commits skips without adding or changing a dose event', () => {
     expect(JSON.parse(updated['hrt-plan'])[0].outcomes).toEqual([]);
 });
 
+it.each([true, false])('blocks a second quick log for a later dose on the same day (linked: %s)', linked => {
+    const day = '2026-03-05';
+    const stamp = new Date(`${day}T09:00:00`).getTime();
+    const item = draftToItem({ ...freshDraft(Route.oral, Ester.E2), clockTimes: ['20:00'] }, 'pill', undefined, stamp)!;
+    const slot = `${day}T20:00`;
+    const scheduled = { ...event('scheduled'), timeH: new Date(`${slot}:00`).getTime() / 3600000 };
+    if (linked) item.outcomes = [{ slot, eventId: scheduled.id }];
+    const input = context({ 'hrt-plan': JSON.stringify([item]), 'hrt-events': JSON.stringify([scheduled]) });
+    for (const action of [{ kind: 'take', eventId: 'duplicate', removalId: 'remove' }, { kind: 'skip' }] as const) {
+        const result = planOccurrenceEdit(input, item.id, slot, action, stamp);
+        expect(result.result).toBeNull();
+        expect(result.changes.every(change => !Object.keys(change.puts).length && !change.removes.length)).toBe(true);
+    }
+});
+
 it('separates backend/account namespaces but shares both modes of one account', () => {
     expect(recordNamespace({ ...scope, mode: 'transmasc' })).toBe(ns);
     expect(recordNamespace({ ...scope, backend: 'https://other.invalid' })).not.toBe(ns);

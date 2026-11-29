@@ -111,11 +111,13 @@ export default function TimedPlanRow({
             {!!agenda.today.length && (
                 <ul className="ms-8">
                     {agenda.today.map((row, index) => {
-                        const loggedDose = row.event;
+                        const dose = row.event ?? row.scheduledEvent;
                         const timeId = `${labelId}-${index}`;
                         const description = `${labelId} ${timeId}`;
-                        const status = row.status !== 'pending' && (
-                            <span className="block text-xs text-muted">{t(`plan.clock_${row.status}`)}</span>
+                        const status = (row.scheduledEvent || row.status !== 'pending') && (
+                            <span className="block text-xs text-muted">
+                                {t(row.scheduledEvent ? 'timeline.future' : `plan.clock_${row.status}`)}
+                            </span>
                         );
                         const timing = (
                             <span id={timeId} className="tabular-nums">
@@ -127,11 +129,11 @@ export default function TimedPlanRow({
                                 key={row.id}
                                 className="flex min-h-12 flex-wrap items-center justify-between gap-x-2 py-1 text-sm"
                             >
-                                {loggedDose ? (
+                                {dose ? (
                                     <button
                                         className="tap-target min-h-8 text-start"
                                         type="button"
-                                        onClick={() => onEdit(loggedDose)}
+                                        onClick={() => onEdit(dose)}
                                     >
                                         {timing}
                                         {status}
@@ -144,7 +146,7 @@ export default function TimedPlanRow({
                                     </span>
                                 )}
                                 <div className="flex flex-wrap items-center gap-1">
-                                    {row.status === 'pending' && (
+                                    {row.status === 'pending' && !row.scheduledEvent && (
                                         <>
                                             <button
                                                 type="button"
@@ -174,12 +176,12 @@ export default function TimedPlanRow({
                                             {t('plan.clock_restore')}
                                         </button>
                                     )}
-                                    {loggedDose && undoableDoseIds.includes(loggedDose.id) && (
+                                    {dose && undoableDoseIds.includes(dose.id) && (
                                         <button
                                             type="button"
                                             className={`${headerAction} tap-target`}
                                             aria-describedby={description}
-                                            onClick={() => onUndo(loggedDose.id)}
+                                            onClick={() => onUndo(dose.id)}
                                         >
                                             {t('plan.undo')}
                                         </button>

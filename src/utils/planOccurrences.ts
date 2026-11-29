@@ -59,6 +59,7 @@ export interface PlanOccurrence {
 export interface PlanOccurrenceRow extends PlanOccurrence {
     status: 'pending' | 'logged' | 'skipped';
     event?: DoseEvent;
+    scheduledEvent?: DoseEvent;
 }
 
 export const planClockCount = (rhythm: Rhythm): number =>
@@ -257,7 +258,7 @@ export function planClockSlotsBetween(
     return slots.sort((a, b) => a.ms - b.ms || a.slot.localeCompare(b.slot));
 }
 
-/** Use valid links for today's slots first, then match remaining doses to the closest free slot. */
+/** Match today's slots and distinguish taken doses from doses already entered for later. */
 export function planAgenda(
     item: AgendaItem,
     events: DoseEvent[],
@@ -268,24 +269,32 @@ export function planAgenda(
     const active = planScheduleOn(item.schedule, day);
     if (active && !active.clockTimes.length) return null;
     const slots = planOccurrencesOn(item, day);
+    const tomorrow = followingPlanDay(day);
     const todayStart = wallTime(day, '00:00') / HOUR_MS;
+    const tomorrowStart = wallTime(tomorrow, '00:00') / HOUR_MS;
+    const nowH = nowMs / HOUR_MS;
     const dosesToday = events.filter(
         event =>
             event.route === item.route &&
             event.ester === item.ester &&
             event.timeH >= todayStart &&
-            event.timeH <= nowMs / HOUR_MS,
+            event.timeH < tomorrowStart,
     );
     if (!slots.length) {
-        const next = nextPlanOccurrence(item, active ? followingPlanDay(day) : day);
+        const next = nextPlanOccurrence(item, active ? tomorrow : day);
         if (!active && !next) return null;
         const offDayDose = dosesToday.reduce<DoseEvent | undefined>(
-            (latest, event) => (!latest || event.timeH > latest.timeH ? event : latest),
+            (latest, event) => (event.timeH <= nowH && (!latest || event.timeH > latest.timeH) ? event : latest),
             undefined,
         );
         return { today: [], next, offDayDose };
     }
-    return { today: matchPlanRows(slots, item.outcomes, dosesToday) };
+    const today = matchPlanRows(slots, item.outcomes, dosesToday).map<PlanOccurrenceRow>(row => {
+        const { event, ...pending } = row;
+        if (!event || event.timeH <= nowH) return row;
+        return { ...pending, status: 'pending', scheduledEvent: event };
+    });
+    return { today };
 }
 
 function matchPlanRows(
@@ -318,7 +327,7 @@ function matchPlanRows(
     return today;
 }
 
-/** Match records one local day at a time using the same rules as Overview. */
+/** Match records to the same local-day slots used by Overview. */
 export function matchPlanDoses(
     item: AgendaItem,
     events: DoseEvent[],

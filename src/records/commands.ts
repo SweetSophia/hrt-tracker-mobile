@@ -134,7 +134,7 @@ export function planOccurrenceEdit(
     const active = readRecordState(context);
     const item = active.plan.find(candidate => candidate.id === itemId);
     const row = item && planAgenda(item, active.events, now)?.today.find(candidate => candidate.slot === slot);
-    if (!item || row?.status !== (action.kind === 'restore' ? 'skipped' : 'pending')) {
+    if (!item || row?.scheduledEvent || row?.status !== (action.kind === 'restore' ? 'skipped' : 'pending')) {
         return planRecordOperation(context, () => null);
     }
 

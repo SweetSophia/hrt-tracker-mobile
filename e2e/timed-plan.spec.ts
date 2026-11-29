@@ -155,6 +155,44 @@ test('a later History entry has its own edit action and does not inherit the qui
     ).toBeVisible();
 });
 
+test('a later dose already in History opens for editing from its planned slot', async ({ page, context }) => {
+    await page.clock.setFixedTime(now);
+    const scheduled = {
+        id: 'scheduled-dose',
+        route: 'oral',
+        ester: 'E2',
+        doseMG: 1,
+        extras: {},
+        timeH: Date.parse(`${today}T20:00:00Z`) / 3600000,
+    };
+    const item = {
+        id: 'twice-daily',
+        route: scheduled.route,
+        ester: scheduled.ester,
+        doseMG: 1,
+        extras: {},
+        everyDays: 1,
+        timesPerDay: 2,
+        schedule: [
+            { effectiveOn: today, firstDay: today, everyDays: 1, timesPerDay: 2, clockTimes: ['08:00', '19:30'] },
+        ],
+        outcomes: [{ slot: `${today}T19:30`, eventId: scheduled.id }],
+    };
+    await seedStorage(
+        context,
+        baseStorage({ 'hrt-plan': JSON.stringify([item]), 'hrt-events': JSON.stringify([scheduled]) }),
+    );
+    await gotoApp(page);
+    const tonight = page.getByRole('listitem').filter({ has: page.getByText('19:30', { exact: true }) });
+    await expect(tonight.getByRole('button', { name: 'Took it', exact: true })).toHaveCount(0);
+    await expect(tonight.getByRole('button', { name: 'Skip', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Took it', exact: true })).toHaveCount(1);
+    await tonight.getByRole('button', { name: /Planned.*Edit dose/ }).click();
+    await expect(
+        page.locator('[data-event-id="scheduled-dose"]').getByRole('button', { name: 'Save', exact: true }),
+    ).toBeVisible();
+});
+
 test('the add wizard updates its date validation after local midnight', async ({ page, context }) => {
     await page.clock.install({ time: `${today}T23:58:00Z` });
     await seedStorage(context, baseStorage());
