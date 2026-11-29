@@ -18,6 +18,8 @@ export function scheduleDoseReminders(
     events: DoseEvent[],
     nowMs: number,
 ): DoseReminderRule[] {
+    // Keep two previous civil days in case the device crosses the date line before the app opens again.
+    const earliestDay = reminderDay(nowMs) - 2;
     return plan.flatMap(item => {
         if (!item.schedule?.some(revision => revision.clockTimes.length)) return [];
         const key = planKey(mode, item.id);
@@ -25,6 +27,7 @@ export function scheduleDoseReminders(
         return item.schedule.flatMap((revision, index, schedule) => {
             const next = schedule[index + 1];
             const untilDay = next ? civilDay(next.effectiveOn) : null;
+            if (untilDay !== null && untilDay <= earliestDay) return [];
             return planClockSeries(revision).flatMap(series => {
                 const firstDay = civilDay(nextClockSlot(series, revision.effectiveOn).day);
                 if (untilDay !== null && firstDay >= untilDay) return [];

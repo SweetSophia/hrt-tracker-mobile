@@ -56,6 +56,10 @@ final class ReminderSchedule {
         return (int) day;
     }
 
+    static boolean materialClockChange(long expectedWall, long now, TimeZone zone, long lateWindow) {
+        return dayAt(expectedWall, zone) != dayAt(now, zone) || Math.abs(now - expectedWall) >= lateWindow;
+    }
+
     /**
      * Returns the instant of the local wall-clock time {@code minuteOfDay} on civil day
      * {@code day} in {@code zone}, in milliseconds since the epoch.

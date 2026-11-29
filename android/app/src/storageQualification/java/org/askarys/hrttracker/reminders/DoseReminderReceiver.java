@@ -10,10 +10,10 @@ import android.content.Intent;
 public final class DoseReminderReceiver extends BroadcastReceiver {
     @Override public void onReceive(Context context, Intent intent) {
         String action = intent.getAction();
-        if (DoseReminders.FIRE.equals(action)) {
+        if (DoseReminders.FIRE.equals(action) || DoseReminders.RECOVER.equals(action)) {
             DoseReminders.refresh(context, true);
         } else if (Intent.ACTION_TIME_CHANGED.equals(action) || Intent.ACTION_TIMEZONE_CHANGED.equals(action)) {
-            DoseReminders.clockChanged(context);
+            DoseReminders.clockChanged(context, Intent.ACTION_TIMEZONE_CHANGED.equals(action));
         } else if (Intent.ACTION_BOOT_COMPLETED.equals(action) || Intent.ACTION_MY_PACKAGE_REPLACED.equals(action)
             || AlarmManager.ACTION_SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED.equals(action)
             || NotificationManager.ACTION_APP_BLOCK_STATE_CHANGED.equals(action)

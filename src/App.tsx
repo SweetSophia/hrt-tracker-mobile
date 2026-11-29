@@ -300,7 +300,11 @@ const AppContent = ({ session }: { session: UiSession }) => {
 
     // --- First run ---
     const [showOnboarding, setShowOnboarding] = useState(() => shouldShowOnboarding(runtime));
-    const [reminderTarget, setReminderTarget] = useState<DoseReminderTarget | null>(null);
+    const [reminderTargets, setReminderTargets] = useState<DoseReminderTarget[]>([]);
+    const reminderTarget = reminderTargets[0];
+    const dismissReminder = () => {
+        setReminderTargets(queue => (queue[0] === reminderTarget ? queue.slice(1) : queue));
+    };
     const [shortcutNotice, setShortcutNotice] = useState(0);
     useEffect(() => {
         if (shortcutNotice === 0) return;
@@ -338,15 +342,24 @@ const AppContent = ({ session }: { session: UiSession }) => {
             channel: t('doseReminder.channel'),
         },
         target => {
+            setReminderTargets(queue =>
+                queue.some(
+                    queued =>
+                        queued.planKey === target.planKey &&
+                        queued.day === target.day &&
+                        queued.minuteOfDay === target.minuteOfDay,
+                )
+                    ? queue
+                    : [...queue, target],
+            );
             if (showOnboarding) return;
             refreshCurrentTime();
-            setReminderTarget(target);
             // Keep an existing editor intact. The reminder will be waiting in Overview.
             if (
                 isSteppingBack() ||
                 hasLauncherShortcutBlocker() ||
-                isQuickAddOpen ||
-                isQuickAddLabOpen ||
+                (currentView === 'history' && isQuickAddOpen) ||
+                (currentView === 'lab' && isQuickAddLabOpen) ||
                 editFromOverview ||
                 appBackOwners.hasActiveOwner()
             )
@@ -703,14 +716,16 @@ const AppContent = ({ session }: { session: UiSession }) => {
     const pendingPlanItems = useRef(new Set<string>());
     const handleLogPlanItem = async (item: PlanItem, occurrence?: PlanOccurrence) => {
         const actionId = occurrence?.id ?? item.id;
-        if (pendingPlanItems.current.has(actionId)) return;
+        if (pendingPlanItems.current.has(actionId)) return false;
         pendingPlanItems.current.add(actionId);
         try {
             const eventId = uuidv4();
             const addedIds = occurrence
                 ? await changePlanOccurrence(item.id, occurrence.slot, { kind: 'take', eventId, removalId: uuidv4() })
                 : await addEvents([planEvent(item, eventId, Date.now())], item.replacePreviousPatch);
-            if (addedIds?.length) setPlanLogs(logs => [...logs, { eventId, addedIds }]);
+            if (!addedIds?.length) return false;
+            setPlanLogs(logs => [...logs, { eventId, addedIds }]);
+            return true;
         } finally {
             pendingPlanItems.current.delete(actionId);
         }
@@ -950,7 +965,12 @@ const AppContent = ({ session }: { session: UiSession }) => {
                     onDeletePlanItem={deletePlanItem}
                     onDone={() => {
                         markOnboardingSeen(runtime);
-                        if (runtime.getState().device['app-onboarded'] === 'true') setShowOnboarding(false);
+                        if (runtime.getState().device['app-onboarded'] !== 'true') return;
+                        setShowOnboarding(false);
+                        if (reminderTarget) {
+                            refreshCurrentTime();
+                            handleViewChange('home');
+                        }
                     }}
                 />
             </>
@@ -1026,11 +1046,12 @@ const AppContent = ({ session }: { session: UiSession }) => {
                             key={JSON.stringify(reminderTarget)}
                             match={resolveReminder(reminderTarget, mode, plan, events, currentTime.getTime())}
                             plan={plan}
-                            onClose={() => setReminderTarget(null)}
-                            onConfirm={() => {
+                            onClose={dismissReminder}
+                            onConfirm={async () => {
                                 const match = resolveReminder(reminderTarget, mode, plan, events, Date.now());
-                                setReminderTarget(null);
-                                if (match) void handleLogPlanItem(match.item, match.occurrence);
+                                if (match && !(await handleLogPlanItem(match.item, match.occurrence))) return false;
+                                dismissReminder();
+                                return true;
                             }}
                         />
                     )}

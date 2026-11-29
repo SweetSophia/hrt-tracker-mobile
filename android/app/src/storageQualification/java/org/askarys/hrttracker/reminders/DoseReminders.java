@@ -9,6 +9,8 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.net.Uri;
 import android.os.Build;
+import android.os.SystemClock;
+import android.service.notification.StatusBarNotification;
 import androidx.core.app.NotificationCompat;
 import androidx.core.app.NotificationManagerCompat;
 import java.util.ArrayList;
@@ -30,12 +32,14 @@ import org.json.JSONObject;
 /** Stores only local recurrence fields, opaque targets and generic notification copy. */
 final class DoseReminders {
     static final String FIRE = "org.askarys.hrttracker.reminder.FIRE";
+    static final String RECOVER = "org.askarys.hrttracker.reminder.RECOVER";
     static final String OPEN = "org.askarys.hrttracker.reminder.OPEN";
     static final String CHANNEL = "dose-reminders";
     private static final String PREFS = "hrt_dose_reminders";
     private static final int NOTIFICATION_ID = 1;
     private static final long LATE_WINDOW_MS = 4 * 3_600_000L;
     private static final long FALLBACK_DELAY_MS = 5 * 60_000L;
+    private static final long RECOVERY_DELAY_MS = 60_000L;
     private static final int MIN_DAY = -719528;
     private static final int MAX_DAY = 2932896;
 
@@ -54,9 +58,11 @@ final class DoseReminders {
         }
     }
 
-    private record Delivery(Target target, String token) {
+    private record Delivery(Target target, String token, boolean posted) {
         String tag() { return "reminder/" + token; }
     }
+
+    enum SyncResult { READY, RECOVERING, NOT_SAVED }
 
     private DoseReminders() {}
 
@@ -80,24 +86,19 @@ final class DoseReminders {
 
     static synchronized boolean setEnabled(Context context, boolean enabled) {
         SharedPreferences preferences = prefs(context);
+        armRecovery(context);
         SharedPreferences.Editor edit = preferences.edit().putBoolean("enabled", enabled);
         if (!enabled) {
-            // Persist the opt-out before any scheduled receiver can read it.
-            edit.remove("config").remove("cursor").remove("notificationAccess").remove("deliveries");
+            // Fence delivery first. Keep the tags until Android has removed the notifications.
+            edit.remove("config").remove("cursor").remove("notificationAccess").remove("wallSample").remove("elapsedSample");
         }
-        List<Delivery> old = enabled ? Collections.emptyList() : deliveries(preferences);
         if (!edit.commit()) return false;
-        if (!enabled) {
-            cancelAlarms(context);
-            for (Delivery entry : old) cancelNotification(context, entry);
-        } else {
-            refresh(context, false);
-        }
+        refresh(context, false);
         return true;
     }
 
-    static synchronized boolean replace(Context context, JSONArray rules, JSONObject text) throws JSONException {
-        if (!enabled(context)) return true;
+    static synchronized SyncResult replace(Context context, JSONArray rules, JSONObject text) throws JSONException {
+        if (!enabled(context)) return SyncResult.READY;
         SharedPreferences preferences = prefs(context);
         long now = System.currentTimeMillis();
         Config previous = config(preferences);
@@ -116,98 +117,141 @@ final class DoseReminders {
             .put("rules", schedule).put("title", copy.title()).put("body", copy.body()).put("channel", copy.channel());
         String serialized = snapshot.toString();
         if (serialized.length() > 256_000) throw new JSONException("Reminder schedule is too large");
-        if (serialized.equals(preferences.getString("config", ""))) return true;
-        if (!preferences.edit().putString("config", serialized).commit()) return false;
-        createChannel(context, copy);
-        refresh(context, false);
-        return true;
+        // A first schedule has no existing wakeup to recover a process death after this commit.
+        armRecovery(context);
+        if (!serialized.equals(preferences.getString("config", ""))
+            && !preferences.edit().putString("config", serialized).commit()) return SyncResult.NOT_SAVED;
+        try {
+            createChannel(context, copy);
+            return refresh(context, false) ? SyncResult.READY : SyncResult.RECOVERING;
+        } catch (RuntimeException unavailable) {
+            return SyncResult.RECOVERING;
+        }
     }
 
-    static synchronized void clockChanged(Context context) {
+    static synchronized void clockChanged(Context context, boolean timezoneChanged) {
         if (!enabled(context)) return;
         SharedPreferences preferences = prefs(context);
-        // Discard pending epochs from the old clock. Civil times remain intact.
-        // A negative clock correction can also move installation times into the future.
+        armRecovery(context);
         long now = System.currentTimeMillis();
-        SharedPreferences.Editor edit = preferences.edit().putLong("cursor", now);
-        try {
-            JSONObject cfg = new JSONObject(preferences.getString("config", "{}"));
-            JSONArray rules = cfg.getJSONArray("rules");
-            for (int i = 0; i < rules.length(); i++) {
-                JSONObject rule = rules.getJSONObject(i);
-                if (rule.getLong("since") > now) rule.put("since", now);
+        long elapsed = SystemClock.elapsedRealtime();
+        long previousElapsed = preferences.getLong("elapsedSample", elapsed);
+        long expectedWall = preferences.getLong("wallSample", now) + Math.max(0, elapsed - previousElapsed);
+        if (timezoneChanged || ReminderSchedule.materialClockChange(expectedWall, now, TimeZone.getDefault(), LATE_WINDOW_MS)) {
+            // Rebase after a new timezone, a new civil day or a large wall-clock change.
+            SharedPreferences.Editor edit = preferences.edit().putLong("cursor", now);
+            try {
+                JSONObject cfg = new JSONObject(preferences.getString("config", "{}"));
+                JSONArray rules = cfg.getJSONArray("rules");
+                for (int i = 0; i < rules.length(); i++) {
+                    JSONObject rule = rules.getJSONObject(i);
+                    if (rule.getLong("since") > now) rule.put("since", now);
+                }
+                edit.putString("config", cfg.toString());
+            } catch (JSONException absent) {
+                // The setting can be enabled before the WebView first submits rules.
             }
-            edit.putString("config", cfg.toString());
-        } catch (JSONException absent) {
-            // The setting can be enabled before the WebView first submits rules.
+            if (!edit.commit()) return;
         }
-        if (!edit.commit()) return;
         refresh(context, false);
     }
 
-    static synchronized void refresh(Context context, boolean fire) {
+    static synchronized boolean refresh(Context context, boolean fire) {
         SharedPreferences preferences = prefs(context);
-        if (!preferences.getBoolean("enabled", false)) return;
+        if (!preferences.getBoolean("enabled", false)) {
+            String pendingCleanup = preferences.getString("deliveries", null);
+            if (pendingCleanup != null) {
+                armRecovery(context);
+                for (Delivery outstanding : deliveries(preferences)) cancelNotification(context, outstanding);
+                if (!preferences.edit().remove("deliveries").commit()) {
+                    preferences.edit().putString("deliveries", pendingCleanup).apply();
+                    return false;
+                }
+            }
+            cancelAlarms(context);
+            cancelRecovery(context);
+            return true;
+        }
+        // Keep a separate wakeup until both preferences and Android have caught up.
+        armRecovery(context);
         Config config = config(preferences);
         boolean allowed = notificationsAllowed(context);
         long now = System.currentTimeMillis();
         TimeZone zone = TimeZone.getDefault();
         int day = ReminderSchedule.dayAt(now, zone);
         long dayStart = ReminderSchedule.atTime(day, 0, zone);
-        long cursor = preferences.getBoolean("notificationAccess", false)
-            ? preferences.getLong("cursor", now) : now;
+        long cursor = Math.min(preferences.getLong("cursor", now), now);
+        if (!allowed) cursor = now;
         long earliest = Math.max(Math.max(cursor, now - LATE_WINDOW_MS), dayStart - 1);
         Map<String, Delivery> ledger = new HashMap<>();
         for (Delivery sent : deliveries(preferences)) {
             Target target = sent.target();
-            if (!allowed || target.day() != day || !contains(config, target)
-                || ReminderSchedule.atTime(target.day(), target.minuteOfDay(), zone) > now) {
+            long at = ReminderSchedule.atTime(target.day(), target.minuteOfDay(), zone);
+            boolean valid = target.day() == day && contains(config, target) && at <= now;
+            if (!valid || (!sent.posted() && at < now - LATE_WINDOW_MS)) {
                 cancelNotification(context, sent);
-                sent = new Delivery(target, "");
+                if (!sent.posted()) continue;
+                sent = new Delivery(target, "", true);
+            } else if (!allowed && sent.posted()) {
+                cancelNotification(context, sent);
+                sent = new Delivery(target, "", true);
             }
             if (Math.abs((long) target.day() - day) <= 2) ledger.put(target.key(), sent);
         }
 
-        List<Delivery> toPost = new ArrayList<>();
         long next = Long.MAX_VALUE;
-        if (allowed) {
-            for (Series entry : config.series()) {
-                ReminderSchedule.Rule rule = entry.rule();
-                long after = Math.max(earliest, entry.since());
-                int candidate = rule.nextDay(Math.max(day, ReminderSchedule.dayAt(after, zone)));
-                while (candidate <= MAX_DAY) {
-                    long at = ReminderSchedule.atTime(candidate, rule.minuteOfDay, zone);
-                    Target target = new Target(rule.planKey, candidate, rule.minuteOfDay);
-                    if (at > after && !ledger.containsKey(target.key())) {
-                        if (fire && candidate == day && at <= now) {
-                            Delivery sent = new Delivery(target, UUID.randomUUID().toString());
-                            ledger.put(target.key(), sent);
-                            toPost.add(sent);
-                        } else {
-                            next = Math.min(next, at);
-                            break;
-                        }
+        // Continue to the next slot while Android notifications are blocked. A later wake
+        // can observe restored access even when the app never returns to the foreground.
+        for (Series entry : config.series()) {
+            ReminderSchedule.Rule rule = entry.rule();
+            long after = Math.max(earliest, entry.since());
+            int candidate = rule.nextDay(Math.max(day, ReminderSchedule.dayAt(after, zone)));
+            while (candidate <= MAX_DAY) {
+                long at = ReminderSchedule.atTime(candidate, rule.minuteOfDay, zone);
+                Target target = new Target(rule.planKey, candidate, rule.minuteOfDay);
+                if (at > after && !ledger.containsKey(target.key())) {
+                    if (allowed && fire && candidate == day && at <= now) {
+                        ledger.put(target.key(), new Delivery(target, UUID.randomUUID().toString(), false));
+                    } else {
+                        next = Math.min(next, at);
+                        break;
                     }
-                    candidate = rule.nextDay(candidate + 1);
                 }
+                candidate = rule.nextDay(candidate + 1);
             }
         }
-        try {
-            if (!preferences.edit().putString("deliveries", deliveryJson(ledger.values()).toString())
-                .putBoolean("notificationAccess", allowed).putLong("cursor", fire || !allowed ? now : cursor).commit()) {
-                cancelAlarms(context);
-                return;
-            }
-        } catch (JSONException invalid) {
-            cancelAlarms(context);
-            return;
-        }
-        if (!toPost.isEmpty()) {
-            createChannel(context, config.copy());
-            for (Delivery delivery : toPost) post(context, delivery, config.copy());
-        }
+        SharedPreferences.Editor reviewed = preferences.edit().putLong("cursor", fire ? now : cursor)
+            .putLong("wallSample", now).putLong("elapsedSample", SystemClock.elapsedRealtime());
+        if (!saveLedger(reviewed, ledger.values())) return false;
+
+        boolean postedAll = !allowed || postPending(context, preferences, ledger, config.copy());
         if (next == Long.MAX_VALUE) cancelAlarms(context);
         else arm(context, Math.max(next, now + 1));
+        if (postedAll) cancelRecovery(context);
+        return postedAll;
+    }
+
+    private static boolean postPending(Context context, SharedPreferences preferences, Map<String, Delivery> ledger, Copy copy) {
+        boolean changed = false;
+        boolean complete = true;
+        for (Map.Entry<String, Delivery> entry : ledger.entrySet()) {
+            Delivery delivery = entry.getValue();
+            if (delivery.posted()) continue;
+            createChannel(context, copy);
+            if (post(context, delivery, copy)) {
+                entry.setValue(new Delivery(delivery.target(), delivery.token(), true));
+                changed = true;
+            } else {
+                complete = false;
+            }
+        }
+        boolean saved = !changed || saveLedger(preferences.edit(), ledger.values());
+        return saved && complete;
+    }
+
+    static synchronized boolean recognizesOpen(Context context, String token) {
+        return !token.isEmpty() && enabled(context)
+            && deliveries(prefs(context)).stream().anyMatch(delivery -> token.equals(delivery.token()));
     }
 
     static synchronized JSONObject take(Context context, String token) throws JSONException {
@@ -217,8 +261,13 @@ final class DoseReminders {
         for (int index = 0; index < ledger.size(); index++) {
             Delivery sent = ledger.get(index);
             if (!token.equals(sent.token())) continue;
-            ledger.set(index, new Delivery(sent.target(), ""));
-            if (!preferences.edit().putString("deliveries", deliveryJson(ledger).toString()).commit()) return null;
+            String previous = preferences.getString("deliveries", "[]");
+            ledger.set(index, new Delivery(sent.target(), "", true));
+            if (!saveLedger(preferences.edit(), ledger)) {
+                // A failed commit can still update the in-memory preferences.
+                preferences.edit().putString("deliveries", previous).apply();
+                throw new JSONException("Could not save reminder acknowledgement");
+            }
             cancelNotification(context, sent);
             return sent.target().json();
         }
@@ -253,8 +302,17 @@ final class DoseReminders {
     }
 
     private static PendingIntent alarmIntent(Context context, int request) {
-        Intent intent = new Intent(context, DoseReminderReceiver.class).setAction(FIRE);
+        Intent intent = new Intent(context, DoseReminderReceiver.class).setAction(request == 2 ? RECOVER : FIRE);
         return PendingIntent.getBroadcast(context, request, intent, PendingIntent.FLAG_IMMUTABLE);
+    }
+
+    private static void armRecovery(Context context) {
+        context.getSystemService(AlarmManager.class).setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP,
+            SystemClock.elapsedRealtime() + RECOVERY_DELAY_MS, alarmIntent(context, 2));
+    }
+
+    private static void cancelRecovery(Context context) {
+        context.getSystemService(AlarmManager.class).cancel(alarmIntent(context, 2));
     }
 
     private static void cancelAlarms(Context context) {
@@ -270,24 +328,33 @@ final class DoseReminders {
         context.getSystemService(NotificationManager.class).createNotificationChannel(channel);
     }
 
-    private static void post(Context context, Delivery delivery, Copy copy) {
+    private static boolean post(Context context, Delivery delivery, Copy copy) {
+        if (!notificationsAllowed(context)) return false;
+        NotificationManager manager = context.getSystemService(NotificationManager.class);
+        // The system may already have accepted this tag before a previous process stopped.
+        for (StatusBarNotification active : manager.getActiveNotifications()) {
+            if (active.getId() == NOTIFICATION_ID && delivery.tag().equals(active.getTag())) return true;
+        }
         Intent launch = new Intent(context, MainActivity.class).setAction(OPEN)
             .setData(Uri.parse("hrttracker://reminder/" + delivery.token()));
         PendingIntent open = PendingIntent.getActivity(context, 0, launch, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_ONE_SHOT);
         try {
-            context.getSystemService(NotificationManager.class).notify(delivery.tag(), NOTIFICATION_ID,
+            manager.notify(delivery.tag(), NOTIFICATION_ID,
                 new NotificationCompat.Builder(context, CHANNEL)
                     .setSmallIcon(R.drawable.ic_stat_reminder)
                     .setContentTitle(copy.title())
                     .setContentText(copy.body())
                     .setAutoCancel(true)
+                    .setOnlyAlertOnce(true)
                     .setCategory(NotificationCompat.CATEGORY_REMINDER)
                     .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
                     .setPriority(NotificationCompat.PRIORITY_DEFAULT)
                     .setContentIntent(open)
                     .build());
+            return notificationsAllowed(context);
         } catch (SecurityException revoked) {
-            // The user can revoke notification access between the last check and delivery.
+            // The durable pending entry remains eligible for recovery.
+            return false;
         }
     }
 
@@ -356,7 +423,7 @@ final class DoseReminders {
             for (int index = 0; index < rows.length(); index++) {
                 JSONObject row = rows.getJSONObject(index);
                 Target target = new Target(row.getString("planKey"), row.getInt("day"), row.getInt("minuteOfDay"));
-                result.add(new Delivery(target, row.getString("token")));
+                result.add(new Delivery(target, row.getString("token"), row.optBoolean("posted", true)));
             }
         } catch (JSONException invalid) {
             result.clear();
@@ -366,7 +433,17 @@ final class DoseReminders {
 
     private static JSONArray deliveryJson(Iterable<Delivery> deliveries) throws JSONException {
         JSONArray result = new JSONArray();
-        for (Delivery delivery : deliveries) result.put(delivery.target().json().put("token", delivery.token()));
+        for (Delivery delivery : deliveries) {
+            result.put(delivery.target().json().put("token", delivery.token()).put("posted", delivery.posted()));
+        }
         return result;
+    }
+
+    private static boolean saveLedger(SharedPreferences.Editor edit, Iterable<Delivery> deliveries) {
+        try {
+            return edit.putString("deliveries", deliveryJson(deliveries).toString()).commit();
+        } catch (JSONException invalid) {
+            return false;
+        }
     }
 }

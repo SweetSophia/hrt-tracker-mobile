@@ -14,6 +14,7 @@ import com.getcapacitor.PermissionState;
 import com.getcapacitor.annotation.CapacitorPlugin;
 import com.getcapacitor.annotation.Permission;
 import com.getcapacitor.annotation.PermissionCallback;
+import java.util.ArrayDeque;
 import java.util.Collections;
 import java.util.regex.Pattern;
 import org.json.JSONException;
@@ -26,7 +27,7 @@ import org.json.JSONObject;
 public final class HrtDoseRemindersPlugin extends Plugin {
     private static final Pattern OPEN_PATH = Pattern.compile("/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}");
     private boolean supported;
-    private String pendingToken;
+    private final ArrayDeque<String> pendingTokens = new ArrayDeque<>();
 
     @Override public void load() {
         bridge.getWebView().removeJavascriptInterface("androidBridge");
@@ -54,7 +55,9 @@ public final class HrtDoseRemindersPlugin extends Plugin {
         if (uri == null || !"hrttracker".equals(uri.getScheme()) || !"reminder".equals(uri.getEncodedAuthority())) return false;
         String path = uri.getEncodedPath();
         if (path == null || !OPEN_PATH.matcher(path).matches() || uri.getQuery() != null || uri.getFragment() != null) return false;
-        pendingToken = path.substring(1);
+        String token = path.substring(1);
+        if (pendingTokens.contains(token) || !DoseReminders.recognizesOpen(getContext(), token)) return false;
+        pendingTokens.addLast(token);
         return true;
     }
 
@@ -89,12 +92,12 @@ public final class HrtDoseRemindersPlugin extends Plugin {
     @PluginMethod public void syncSchedule(PluginCall call) {
         onBundledPage(call, () -> {
             try {
-                if (!DoseReminders.replace(getContext(), call.getData().getJSONArray("rules"),
+                switch (DoseReminders.replace(getContext(), call.getData().getJSONArray("rules"),
                     call.getData().getJSONObject("text"))) {
-                    reject(call);
-                    return;
+                    case READY -> call.resolve();
+                    case RECOVERING -> call.reject("Android is retrying reminder scheduling.", "REMINDERS_RECOVERING");
+                    case NOT_SAVED -> reject(call);
                 }
-                call.resolve();
             } catch (JSONException invalid) {
                 reject(call);
             }
@@ -103,10 +106,12 @@ public final class HrtDoseRemindersPlugin extends Plugin {
 
     @PluginMethod public void takeOpen(PluginCall call) {
         onBundledPage(call, () -> {
-            String token = pendingToken;
-            pendingToken = null;
             try {
-                JSONObject target = DoseReminders.take(getContext(), token);
+                JSONObject target = null;
+                while (!pendingTokens.isEmpty() && target == null) {
+                    target = DoseReminders.take(getContext(), pendingTokens.peekFirst());
+                    pendingTokens.removeFirst();
+                }
                 JSObject result = new JSObject();
                 result.put("target", target == null ? JSONObject.NULL : target);
                 call.resolve(result);

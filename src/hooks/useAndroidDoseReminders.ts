@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { PluginListenerHandle } from '@capacitor/core';
 import type { DoseEvent, HRTMode } from '../domain/types';
+import { isRecord } from '../platform/capacitor/bridge';
 import { getAndroidDoseReminders, onAndroidReminderResume } from '../platform/capacitor/doseReminders';
 import type { DoseReminderStatus, DoseReminderTarget, DoseReminderText } from '../platform/contracts/doseReminders';
 import { scheduleDoseReminders } from '../utils/doseReminders';
@@ -28,7 +29,8 @@ export function useAndroidDoseReminders(
     const [error, setError] = useState(false);
     const [pending, setPending] = useState(false);
     const latestOpen = useRef(onOpen);
-    const submitted = useRef<string | null>(null);
+    const refreshBridge = useRef<(() => void) | null>(null);
+    const submitted = useRef<{ signature: string } | null>(null);
     const updating = useRef(false);
     const [refresh, setRefresh] = useState(0);
     const [resume, setResume] = useState(0);
@@ -41,6 +43,8 @@ export function useAndroidDoseReminders(
     useEffect(() => {
         if (!port) return;
         let stopped = false;
+        let draining = false;
+        let requested = false;
         const listeners: PluginListenerHandle[] = [];
         const fail = () => {
             if (!stopped) setError(true);
@@ -54,13 +58,24 @@ export function useAndroidDoseReminders(
                 fail();
             }
         };
-        const takeOpen = () => {
-            void port
-                .takeOpen()
-                .then(({ target }) => {
-                    if (!stopped && target) latestOpen.current(target);
-                })
-                .catch(fail);
+        const takeOpen = async () => {
+            requested = true;
+            if (stopped || draining) return;
+            draining = true;
+            try {
+                while (requested && !stopped) {
+                    requested = false;
+                    const { target } = await port.takeOpen();
+                    if (target && !stopped) {
+                        latestOpen.current(target);
+                        requested = true;
+                    }
+                }
+            } catch {
+                fail();
+            } finally {
+                draining = false;
+            }
         };
         const refreshStatus = () => {
             void port
@@ -70,20 +85,25 @@ export function useAndroidDoseReminders(
                 })
                 .catch(fail);
         };
-        void listen(port.addListener('reminderOpen', takeOpen)).then(takeOpen);
+        const refreshNative = () => {
+            refreshStatus();
+            void takeOpen();
+        };
+        refreshBridge.current = refreshNative;
+        void listen(port.addListener('reminderOpen', () => void takeOpen())).then(takeOpen);
         void listen(
             onAndroidReminderResume(() => {
-                refreshStatus();
-                takeOpen();
-                setResume(value => value + 1);
+                refreshNative();
+                if (!stopped) setResume(value => value + 1);
             }),
         );
         refreshStatus();
         return () => {
             stopped = true;
+            refreshBridge.current = null;
             for (const listener of listeners) void listener.remove();
         };
-    }, [port, refresh]);
+    }, [port]);
 
     useEffect(() => {
         if (!port || !status?.enabled) {
@@ -94,12 +114,15 @@ export function useAndroidDoseReminders(
         const rules = scheduleDoseReminders(mode, plan, events, Date.now());
         const input = { rules, text: { title, body, channel } };
         const signature = JSON.stringify(input);
-        if (submitted.current === signature) return;
-        submitted.current = signature;
-        void port.syncSchedule(input).catch(() => {
-            if (submitted.current !== signature) return;
+        if (submitted.current?.signature === signature) return;
+        const submission = { signature };
+        submitted.current = submission;
+        void port.syncSchedule(input).catch(error => {
+            if (submitted.current !== submission) return;
             submitted.current = null;
             setError(true);
+            // Android already saved these rules and has a wakeup to finish scheduling.
+            if (isRecord(error) && error.code === 'REMINDERS_RECOVERING') return;
             // A failed replacement must not leave the previous plan firing indefinitely.
             void port.syncSchedule({ ...input, rules: [] }).catch(() => {});
         });
@@ -130,6 +153,7 @@ export function useAndroidDoseReminders(
         retry() {
             submitted.current = null;
             setError(false);
+            refreshBridge.current?.();
             setRefresh(value => value + 1);
         },
     };

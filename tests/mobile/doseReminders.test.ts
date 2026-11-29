@@ -55,6 +55,26 @@ describe('Android reminder schedules', () => {
         ]);
     });
 
+    it('omits older revisions while keeping two civil days for changes in timezone', () => {
+        const original = plan();
+        const current = original.schedule![0];
+        const item = {
+            ...original,
+            schedule: [
+                { ...current, effectiveOn: '2026-02-26', firstDay: '2026-02-26', clockTimes: ['06:00', '18:00'] },
+                { ...current, effectiveOn: '2026-03-01', firstDay: '2026-03-01', clockTimes: ['07:00', '19:00'] },
+                current,
+            ],
+        };
+        const rules = scheduleDoseReminders('transfem', [item], [], now);
+        expect(rules.map(rule => [rule.untilDay, rule.minuteOfDay])).toEqual([
+            [reminderDay(now), 420],
+            [reminderDay(now), 1140],
+            [null, 480],
+            [null, 1170],
+        ]);
+    });
+
     it('expands a 3.5-day rotation into the same two weekly series as the plan', () => {
         const item = draftToItem(
             { ...freshDraft(Route.patchApply, Ester.E2), freq: 'e3.5', clockTimes: ['20:00'], firstDay: today },

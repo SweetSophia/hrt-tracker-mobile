@@ -181,9 +181,16 @@ const AndroidUpdateSection = ({ updates, t }: { updates: AndroidUpdates; t: Sett
 
 const DoseReminderSection = ({ reminders, t }: { reminders: AndroidDoseReminders; t: SettingsProps['t'] }) => {
     const { status, pending, error } = reminders;
+    const feedback = status?.enabled
+        ? !status.notificationsAllowed
+            ? t('doseReminder.blocked')
+            : !status.exactAlarmsAllowed
+              ? t('doseReminder.approximate')
+              : null
+        : null;
     return (
         <div>
-            <SectionHeading title={t('doseReminder.channel')} />
+            <SectionHeading title={t('settings.section.reminders')} />
             <div className={section}>
                 <SwitchRow
                     label={t('doseReminder.title')}
@@ -203,13 +210,9 @@ const DoseReminderSection = ({ reminders, t }: { reminders: AndroidDoseReminders
                 )}
                 {error && <NavRow label={t('doseReminder.retry')} onClick={reminders.retry} />}
             </div>
-            {status?.enabled && (
+            {feedback && (
                 <p role="status" className={`mt-1 text-sm ${muted}`}>
-                    {!status.notificationsAllowed
-                        ? t('doseReminder.blocked')
-                        : !status.exactAlarmsAllowed
-                          ? t('doseReminder.approximate')
-                          : null}
+                    {feedback}
                 </p>
             )}
         </div>

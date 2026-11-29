@@ -41,6 +41,24 @@ public class ReminderScheduleTest {
     private static final int YEAR_9999 = 2932896;
 
     @Test
+    public void atTimeResolvesLordHowesHalfHourFoldToTheEarlierInstant() {
+        int autumn = ReminderSchedule.dayAt(utc(2024, 4, 7, 0, 0), UTC);
+        assertEquals(utc(2024, 4, 6, 14, 45), ReminderSchedule.atTime(autumn, 105, LORD_HOWE));
+        assertEquals(utc(2024, 4, 6, 15, 30), ReminderSchedule.atTime(autumn, 120, LORD_HOWE));
+    }
+
+    @Test
+    public void retainsOverdueRemindersAcrossSmallClockCorrections() {
+        long expected = utc(2026, 11, 30, 11, 0);
+        long fourHours = 4 * 3_600_000L;
+        assertFalse(ReminderSchedule.materialClockChange(expected, expected + 400, BERLIN, fourHours));
+        assertFalse(ReminderSchedule.materialClockChange(expected, expected - 400, BERLIN, fourHours));
+        assertTrue(ReminderSchedule.materialClockChange(expected, expected + fourHours, BERLIN, fourHours));
+        long midnight = utc(2026, 11, 30, 23, 0);
+        assertTrue(ReminderSchedule.materialClockChange(midnight - 500, midnight + 500, BERLIN, fourHours));
+    }
+
+    @Test
     public void dayAtReturnsZeroForTheEpoch() {
         assertEquals(0, ReminderSchedule.dayAt(0L, UTC));
     }
@@ -311,14 +329,14 @@ public class ReminderScheduleTest {
     }
 
     private static long utc(int year, int month, int day, int hour, int minute) {
-        Calendar calendar = Calendar.getInstance(UTC);
+        Calendar calendar = Calendar.getInstance(UTC, Locale.ROOT);
         calendar.clear();
         calendar.set(year, month - 1, day, hour, minute, 0);
         return calendar.getTimeInMillis();
     }
 
     private static String localTime(long instant, TimeZone zone) {
-        Calendar calendar = Calendar.getInstance(zone);
+        Calendar calendar = Calendar.getInstance(zone, Locale.ROOT);
         calendar.setTimeInMillis(instant);
         return String.format(
                 Locale.ROOT,

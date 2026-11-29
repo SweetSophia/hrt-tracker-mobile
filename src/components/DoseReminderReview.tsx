@@ -1,11 +1,11 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from '../contexts/LanguageContext';
 import { BACK_PRIORITY } from '../application/backNavigation';
 import { useNativeBackOwner } from '../hooks/useNativeBackOwner';
 import type { PlanItem } from '../utils/plan';
 import type { PlanOccurrence } from '../utils/planOccurrences';
 import { fill, planItemLabel } from '../utils/regimenText';
-import { headerAction, headerActionAccent } from './PageHeader';
+import { PAGE_COLUMN } from './PageHeader';
 
 export default function DoseReminderReview({
     match,
@@ -15,12 +15,32 @@ export default function DoseReminderReview({
 }: {
     match: { item: PlanItem; occurrence: PlanOccurrence } | undefined;
     plan: PlanItem[];
-    onConfirm: () => void;
+    onConfirm: () => Promise<boolean>;
     onClose: () => void;
 }) {
     const { t } = useTranslation();
     const review = useRef<HTMLElement>(null);
-    useNativeBackOwner(onClose, true, BACK_PRIORITY.prompt);
+    const inFlight = useRef(false);
+    const [saving, setSaving] = useState(false);
+    const [failed, setFailed] = useState(false);
+    const close = () => {
+        if (!inFlight.current) onClose();
+    };
+    const confirm = async () => {
+        if (inFlight.current) return;
+        inFlight.current = true;
+        setSaving(true);
+        setFailed(false);
+        try {
+            setFailed(!(await onConfirm()));
+        } catch {
+            setFailed(true);
+        } finally {
+            inFlight.current = false;
+            setSaving(false);
+        }
+    };
+    useNativeBackOwner(close, true, BACK_PRIORITY.prompt);
     useEffect(() => {
         review.current?.focus();
     }, []);
@@ -29,9 +49,9 @@ export default function DoseReminderReview({
             ref={review}
             tabIndex={-1}
             aria-label={t('doseReminder.title')}
-            className="mx-4 border-b-(length:--hairline) border-[var(--border)] px-2 py-4"
+            className={`${PAGE_COLUMN} border-b-(length:--hairline) border-[var(--border)] py-4`}
         >
-            <p className="text-sm text-body">
+            <p className="text-(length:--text-body-size) leading-(--text-body-leading) text-body">
                 {match
                     ? fill(t('doseReminder.confirm'), {
                           name: planItemLabel(match.item, plan, t),
@@ -39,13 +59,28 @@ export default function DoseReminderReview({
                       })
                     : t('doseReminder.stale')}
             </p>
+            {match && failed && (
+                <p role="alert" className="field-hint is-error mt-1">
+                    {t('storage.save_failed')}
+                </p>
+            )}
             <div className="mt-2 flex flex-wrap gap-2">
                 {match && (
-                    <button type="button" className={headerActionAccent} onClick={onConfirm}>
-                        {t(`plan.done.${match.item.route}`)}
+                    <button
+                        type="button"
+                        className="btn-ghost btn-ghost-accent logging-touch-target h-auto min-h-9 py-1"
+                        onClick={() => void confirm()}
+                        disabled={saving}
+                    >
+                        {t(failed ? 'storage.retry_save' : `plan.done.${match.item.route}`)}
                     </button>
                 )}
-                <button type="button" className={headerAction} onClick={onClose}>
+                <button
+                    type="button"
+                    className="btn-ghost logging-touch-target h-auto min-h-9 py-1"
+                    onClick={close}
+                    disabled={saving}
+                >
                     {t(match ? 'btn.cancel' : 'btn.ok')}
                 </button>
             </div>
