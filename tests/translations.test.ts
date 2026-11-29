@@ -6,8 +6,8 @@ import { APP_THEMES } from '../src/constants';
 import { PK_SANDBOX_MODELS } from '../src/domain/pkSandbox';
 import { Route } from '../src/domain/types';
 import { APPEARANCE_COPY } from '../src/i18n/appearanceCopy';
-import { DE } from '../src/i18n/de';
-import type { Lang } from '../src/i18n/languages';
+import { LANG_CODES, type Lang } from '../src/i18n/languages';
+import { DE } from '../src/i18n/locales/de';
 import { MOBILE_CREDIT_KEYS, MOBILE_CREDITS } from '../src/i18n/mobileCredits';
 import { REGIMEN_FORMS } from '../src/i18n/regimenForms';
 import { REPORT_COPY, REPORT_COPY_KEYS } from '../src/i18n/reportCopy';
@@ -18,9 +18,17 @@ import { TR_CALIBRATION_ROUTES } from '../src/i18n/trCalibrationRoutes';
 // A language pack may start from another one with a spread, but a spread
 // further down overwrites every key written above it. That is how the Turkish
 // strings added in 1.5.1, the F2F how-to among them, reached readers in English.
+// The packs live one file per locale under src/i18n/locales now, and
+// src/i18n/translations.ts composes them, so the rule is checked in the
+// aggregator and in every locale file that holds a pack.
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const source = readFileSync(resolve(root, 'src/i18n/translations.ts'), 'utf8').split('\n');
+const localeDir = 'src/i18n/locales';
+const packFiles = ['src/i18n/translations.ts', ...LANG_CODES.map(code => `${localeDir}/${code}.ts`)];
+const packSources = packFiles.map(packPath => ({
+    path: packPath,
+    lines: readFileSync(resolve(root, packPath), 'utf8').split('\n'),
+}));
 const locales = Object.keys(TRANSLATIONS) as (keyof typeof TRANSLATIONS)[];
 const administrationRoutes = Object.values(Route).filter(route => route !== Route.patchRemove);
 const placeholders = (value: string) => (value.match(/\{\w+\}/g) ?? []).sort();
@@ -134,14 +142,16 @@ const standaloneRouteLabels: Record<Lang, Record<Exclude<Route, Route.patchRemov
 
 describe('language packs', () => {
     it('spread a base pack only before their own strings', () => {
-        const late = source.flatMap((line, i) => {
-            if (!/^\s*\.\.\./.test(line)) return [];
-            let before = i - 1;
-            while (before >= 0 && source[before].trim() === '') before--;
-            const previous = source[before].trim();
-            return previous.endsWith('{') || previous.startsWith('...') ? [] : [`line ${i + 1}: ${line.trim()}`];
-        });
-        expect(late).toEqual([]);
+        const late = packSources.flatMap(({ path, lines }) =>
+            lines.flatMap((line, i) => {
+                if (!/^\s*\.\.\./.test(line)) return [];
+                let before = i - 1;
+                while (before >= 0 && lines[before].trim() === '') before--;
+                const previous = lines[before].trim();
+                return previous.endsWith('{') || previous.startsWith('...') ? [] : [`${path}:${i + 1}: ${line.trim()}`];
+            }),
+        );
+        expect(late, 'a pack may only spread a base before its own strings').toEqual([]);
     });
 
     it('exposes the mobile credit copy in every supported locale', () => {

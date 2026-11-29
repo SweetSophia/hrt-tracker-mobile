@@ -139,4 +139,6 @@ Once the rehearsal is clean and you have saved any evidence you need, run `witho
 
 ## Selective changes
 
-No selective upstream commits have been recorded since the baseline. When taking a single fix, use `git cherry-pick -x` and record its source SHA, the local commit, and the reason here. Leave the fully incorporated marker at the last accepted merge.
+When taking a selective change, use `git cherry-pick -x` and record its source SHA, the local commit, and the reason here. Leave the fully incorporated marker at the last accepted merge.
+
+- Adapted the locale split from `32fdb2a94d6a546dd388f69400258d1653abca0c` in `f25bc9a33ebb6779cdd74ce7e75cf1cc0ee644e7`. The ten mobile language packs now follow the upstream file layout, making future translation changes easier to port. [Oyama PR #330](https://github.com/xunxunProjects/Oyama-s-HRT-Tracker/pull/330)

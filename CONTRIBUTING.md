@@ -172,7 +172,7 @@ npm run tauri:dev
 | `src/components/`                       | Shared UI pieces, charts and forms. 共享的界面组件、图表与表单。                                                                                                                   |
 | `src/contexts/`, `src/hooks/`           | React state: auth, language, app data, cloud sync. React 状态：登录、语言、应用数据、云同步。                                                                                      |
 | `src/services/`                         | Calls to the Worker API. 调用 Worker API 的代码。                                                                                                                                  |
-| `src/i18n/`                             | Translations (`translations.ts`) and share-page copy (`share.ts`). 界面翻译与分享页文案。                                                                                          |
+| `src/i18n/`                             | Language packs (`locales/`), translation assembly (`translations.ts`), and share-page copy (`share.ts`). 语言包在 `locales/`，由 `translations.ts` 汇总。分享页文案在 `share.ts`。 |
 | `logic.ts`                              | The pharmacokinetic model: dose events, parameters, simulation. See [Algorithm Explanation.md](./Algorithm%20Explanation.md). 药代动力学模型：给药事件、参数与模拟，详见算法说明。 |
 | `tests/`                                | Unit tests for `logic.ts` (Vitest). 针对 `logic.ts` 的单元测试（Vitest）。                                                                                                         |
 | `worker.ts`, `backupPolicy.ts`          | Cloudflare Worker backend: API, auth, D1 database, R2 avatar storage, scheduled cleanup. Cloudflare Worker 后端：API、认证、D1 数据库、R2 头像存储与定时清理。                     |
@@ -274,24 +274,28 @@ A few things need extra care:
 
 ## Translations 翻译
 
-All interface text lives in [`src/i18n/translations.ts`](./src/i18n/translations.ts).
-Each language is an object of `"key": "text"` pairs, and components read them
-with `t('key')`.
+Each language has its own module in [`src/i18n/locales/`](./src/i18n/locales/).
+[`src/i18n/translations.ts`](./src/i18n/translations.ts) assembles the packs
+into `TRANSLATIONS`. Components read the strings with `t('key')`.
 
-所有界面文字都在 [`src/i18n/translations.ts`](./src/i18n/translations.ts) 中。每种语言是一组
-`"key": "text"` 键值对，组件通过 `t('key')` 读取。
+每种语言的翻译都放在 [`src/i18n/locales/`](./src/i18n/locales/) 下的独立模块里。
+[`src/i18n/translations.ts`](./src/i18n/translations.ts) 把各语言包汇总成
+`TRANSLATIONS`，组件通过 `t('key')` 读取文字。
 
 ### Improving an existing language 改进已有语言
 
-Find the key in that language's block and edit the text. Keep placeholders such
-as `{doses}` exactly as they are. Some blocks are built on others:
+Find the key in that language's module and edit the text. Keep placeholders such
+as `{doses}` exactly as they are, including in base packs.
 
-在对应语言的区块中找到键并修改文字，`{doses}` 这类占位符请原样保留。部分语言区块建立在其他区块之上：
+在对应语言的模块中找到键并修改文字。包括基础语言包在内，`{doses}` 这类占位符都要原样保留。
 
-- `en` spreads `TRANSLATIONS_BASE.en`, and `yue` (Cantonese) spreads `ZH_TW`, so
-  a Traditional Chinese change also reaches Cantonese unless `yue` overrides it.
+- `yue` (Cantonese) spreads `ZH_TW` directly, so a Traditional Chinese change
+  also reaches Cantonese unless `yue` overrides it. `tr` (Turkish) spreads
+  `EN_BASE` directly, so an English base change also reaches Turkish unless
+  `tr` overrides it.
 
-  `en` 展开自 `TRANSLATIONS_BASE.en`，`yue`（粤语）展开自 `ZH_TW`，因此修改正体中文也会影响粤语，除非 `yue` 自己覆盖了该键。
+  `yue`（粤语）直接展开 `ZH_TW`，因此修改正体中文也会影响粤语，除非 `yue` 自己覆盖了该键。
+  `tr`（土耳其语）直接展开 `EN_BASE`，因此修改英语基础包也会影响土耳其语，除非 `tr` 自己覆盖了该键。
 
 - A key missing from a language falls back along the chain in `FALLBACK` in
   `src/contexts/LanguageContext.tsx`, ending at English or Simplified Chinese.
@@ -300,30 +304,34 @@ as `{doses}` exactly as they are. Some blocks are built on others:
 
 ### Adding a new string 新增文字
 
-Add the key to both `TRANSLATIONS_BASE.zh` and `TRANSLATIONS_BASE.en`. Between
-them those two carry every key, so nothing ever shows a raw key. Add the other
-languages too if you can; if not, say so in the pull request and the fallback
-covers them until someone translates it.
+Add new base keys to `ZH` in [`src/i18n/locales/zh.ts`](./src/i18n/locales/zh.ts)
+and to `EN_BASE` in [`src/i18n/locales/en.ts`](./src/i18n/locales/en.ts).
+German, Russian, and Ukrainian require a translation for each English key.
+For other languages, add translations in their own modules where possible.
+Mention any missing translations in the pull request so reviewers can check
+the fallback text.
 
-请同时在 `TRANSLATIONS_BASE.zh` 和 `TRANSLATIONS_BASE.en` 中添加该键，这两种语言合起来覆盖所有键，
-所以界面上永远不会出现裸键名。能翻译其他语言最好；如果不能，请在 PR 中说明，回退机制会先顶上，直到有人补全。
+请在 [`src/i18n/locales/zh.ts`](./src/i18n/locales/zh.ts) 的 `ZH` 和
+[`src/i18n/locales/en.ts`](./src/i18n/locales/en.ts) 的 `EN_BASE` 中添加新的基础键。
+德语、俄语和乌克兰语需要覆盖每个英语键。其他语言也请尽量在对应模块里补上翻译。
+如果还有缺少的翻译，请在 PR 中说明，方便审核者检查回退文案。
 
 ### Adding a new language 新增语言
 
 1. Add its code to `LANG_CODES` and its site-notice label to `LANG_LABELS` in
    `src/i18n/languages.ts` (the `Lang` type in `translations.ts` derives from
-   `LANG_CODES`), and add a block for it in `TRANSLATIONS` in `translations.ts`.
-   Start by translating the keys you can; the rest fall back.
+   `LANG_CODES`), add a module `src/i18n/locales/<code>.ts` that exports the
+   language pack, and register it in `TRANSLATIONS` in `translations.ts`.
+   Start with the keys you can translate. The fallback covers the rest.
 
    在 `src/i18n/languages.ts` 的 `LANG_CODES` 中加入语言代码，并在 `LANG_LABELS` 中加入站点公告用的名称
-   （`translations.ts` 的 `Lang` 类型由 `LANG_CODES` 推导），再在 `translations.ts` 的 `TRANSLATIONS`
-   中添加对应区块。
+   （`translations.ts` 的 `Lang` 类型由 `LANG_CODES` 推导），再新建 `src/i18n/locales/<code>.ts`
+   导出该语言包，并在 `translations.ts` 的 `TRANSLATIONS` 中登记。
    先翻译你能翻译的键，其余会自动回退。
 
-2. Add it to `LANG_LOCALE` and `FALLBACK` in `src/contexts/LanguageContext.tsx`
-   (and to `RTL_LANGS` if it is written right to left).
+2. Add it to `LANG_LOCALE` and `FALLBACK` in `src/contexts/LanguageContext.tsx`.
 
-   在 `src/contexts/LanguageContext.tsx` 的 `LANG_LOCALE` 与 `FALLBACK` 中加入该语言（若从右往左书写，也加入 `RTL_LANGS`）。
+   在 `src/contexts/LanguageContext.tsx` 的 `LANG_LOCALE` 与 `FALLBACK` 中加入该语言。
 
 3. Add it to `LOCALE_MAP` in `src/utils/helpers.tsx`, to the share-page copy in
    `src/i18n/share.ts`, and to the language picker in `src/App.tsx`
