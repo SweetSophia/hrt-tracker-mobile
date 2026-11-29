@@ -13,10 +13,10 @@ interface TimedPlanRowProps {
     label: string;
     agenda: NonNullable<ReturnType<typeof planAgenda>>;
     nowH: number;
-    undoableIds: string[];
+    undoableDoseIds: string[];
     onLog: (item: PlanItem, occurrence?: PlanOccurrence) => void;
     onSkip: (item: PlanItem, occurrence: PlanOccurrence, restore: boolean) => void;
-    onUndo: (id: string) => void;
+    onUndo: (eventId: string) => void;
     onEdit: (event: DoseEvent) => void;
 }
 
@@ -25,7 +25,7 @@ export default function TimedPlanRow({
     label,
     agenda,
     nowH,
-    undoableIds,
+    undoableDoseIds,
     onLog,
     onSkip,
     onUndo,
@@ -52,10 +52,7 @@ export default function TimedPlanRow({
         if (!next) return;
         showDialog(
             'confirm',
-            fill(t('plan.early_confirm'), {
-                verb: t(`plan.verb.${item.route}`),
-                day: `${nextDay} ${next.time}`,
-            }),
+            fill(t('plan.clock_off_day_confirm'), { day: nextDay, time: next.time }),
             () => onLog(item),
             { title: label, confirmLabel: t('home.empty_cta') },
         );
@@ -69,6 +66,16 @@ export default function TimedPlanRow({
                     <p id={labelId} className="break-words text-sm text-body">
                         {label}
                     </p>
+                    {offDayDose && (
+                        <button
+                            type="button"
+                            onClick={() => onEdit(offDayDose)}
+                            className="tap-target text-start text-xs text-muted"
+                        >
+                            {t('plan.clock_logged_today')}
+                            <span className="sr-only"> {t('modal.dose.edit_title')}</span>
+                        </button>
+                    )}
                     {!agenda.today.length && (
                         <p className="text-xs text-muted">
                             {next
@@ -78,16 +85,6 @@ export default function TimedPlanRow({
                                   })
                                 : t('plan.clock_rest')}
                         </p>
-                    )}
-                    {offDayDose && (
-                        <button
-                            type="button"
-                            onClick={() => onEdit(offDayDose)}
-                            className="tap-target text-start text-xs text-muted"
-                        >
-                            {t('plan.clock_logged')}
-                            <span className="sr-only"> {t('modal.dose.edit_title')}</span>
-                        </button>
                     )}
                 </div>
                 {!agenda.today.length && !offDayDose && next && (
@@ -100,10 +97,10 @@ export default function TimedPlanRow({
                         {t(`plan.done.${item.route}`)}
                     </button>
                 )}
-                {offDayDose && undoableIds.includes(item.id) && (
+                {offDayDose && undoableDoseIds.includes(offDayDose.id) && (
                     <button
                         type="button"
-                        onClick={() => onUndo(item.id)}
+                        onClick={() => onUndo(offDayDose.id)}
                         aria-describedby={labelId}
                         className={`${headerAction} tap-target`}
                     >
@@ -114,6 +111,7 @@ export default function TimedPlanRow({
             {!!agenda.today.length && (
                 <ul className="ms-8">
                     {agenda.today.map((row, index) => {
+                        const loggedDose = row.event;
                         const timeId = `${labelId}-${index}`;
                         const description = `${labelId} ${timeId}`;
                         const status = row.status !== 'pending' && (
@@ -129,11 +127,11 @@ export default function TimedPlanRow({
                                 key={row.id}
                                 className="flex min-h-12 flex-wrap items-center justify-between gap-x-2 py-1 text-sm"
                             >
-                                {row.event ? (
+                                {loggedDose ? (
                                     <button
                                         className="tap-target min-h-8 text-start"
                                         type="button"
-                                        onClick={() => onEdit(row.event!)}
+                                        onClick={() => onEdit(loggedDose)}
                                     >
                                         {timing}
                                         {status}
@@ -176,12 +174,12 @@ export default function TimedPlanRow({
                                             {t('plan.clock_restore')}
                                         </button>
                                     )}
-                                    {row.status === 'logged' && undoableIds.includes(row.id) && (
+                                    {loggedDose && undoableDoseIds.includes(loggedDose.id) && (
                                         <button
                                             type="button"
                                             className={`${headerAction} tap-target`}
                                             aria-describedby={description}
-                                            onClick={() => onUndo(row.id)}
+                                            onClick={() => onUndo(loggedDose.id)}
                                         >
                                             {t('plan.undo')}
                                         </button>

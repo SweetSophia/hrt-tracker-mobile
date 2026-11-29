@@ -217,8 +217,8 @@ const lastRecordedBefore = (r: Regimen, endH: number) =>
     r.scheduledH.reduce((last, timeH) => (timeH < endH ? Math.max(last, timeH) : last), r.lastH);
 
 /**
- * Project pending clock slots in the requested window. Continue untimed
- * regimens from the last recorded dose using their interval at that point.
+ * Project pending clock slots in the requested window. Untimed regimens
+ * anchor their interval to the last dose in the log, including scheduled doses.
  */
 function continuation(r: Regimen, untilH: number, fromH: number): DoseEvent[] {
     const out: DoseEvent[] = [];
@@ -277,8 +277,8 @@ export const dosesAhead = (regimens: Regimen[], nowH: number, untilH: number): D
         const pending = revisions?.find(revision => planDayStartH(revision.effectiveOn) > nowH);
         const endH = pending ? planDayStartH(pending.effectiveOn) : Infinity;
         const dueH = lastRecordedBefore(r, endH) + r.intervalH;
-        const atH = Math.ceil(nowH);
-        if (dueH < nowH && atH <= untilH && atH < endH && !(out.length && out[0].timeH - atH < r.intervalH / 2)) {
+        const atH = Math.min(Math.ceil(nowH), endH);
+        if (dueH < nowH && atH <= untilH && !(out.length && out[0].timeH - atH < r.intervalH / 2)) {
             out.unshift({
                 id: `due-${r.key}`,
                 route: r.route,

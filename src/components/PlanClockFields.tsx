@@ -82,34 +82,43 @@ export default function PlanClockFields({ draft, onChange, schedule, today }: Pl
                             )}
                         </div>
                     )}
-                    {Array.from({ length: count }, (_, index) => (
-                        <label key={index} className="block min-w-0">
-                            <span className="field-label">{fill(t('plan.clock_slot'), { number: index + 1 })}</span>
-                            <input
-                                type="time"
-                                value={times[index] ?? ''}
-                                className="input-base min-w-0 tabular-nums"
-                                style={{ fontSize: 16 }}
-                                aria-invalid={
-                                    !isPlanClockTime(times[index]) ||
-                                    filled.filter(time => time === times[index]).length > 1 ||
-                                    undefined
-                                }
-                                aria-describedby={missing || duplicates ? `${id}-time-error` : undefined}
-                                onChange={event => {
-                                    const next = [...times];
-                                    next[index] = event.currentTarget.value;
-                                    onChange({ clockTimes: next });
-                                }}
-                            />
-                        </label>
-                    ))}
+                    {Array.from({ length: count }, (_, index) => {
+                        const time = times[index] ?? '';
+                        const error = !isPlanClockTime(time)
+                            ? 'required'
+                            : filled.filter(value => value === time).length > 1
+                              ? 'distinct'
+                              : undefined;
+                        return (
+                            <label key={index} className="block min-w-0">
+                                <span className="field-label">{fill(t('plan.clock_slot'), { number: index + 1 })}</span>
+                                <input
+                                    type="time"
+                                    value={time}
+                                    className="input-base min-w-0 tabular-nums"
+                                    style={{ fontSize: 16 }}
+                                    aria-invalid={error ? true : undefined}
+                                    aria-describedby={error ? `${id}-time-${error}` : undefined}
+                                    onChange={event => {
+                                        const next = [...times];
+                                        next[index] = event.currentTarget.value;
+                                        onChange({ clockTimes: next });
+                                    }}
+                                />
+                            </label>
+                        );
+                    })}
                     {!Number.isInteger(rhythm.everyDays) && (
                         <p className="field-hint col-span-2">{t('plan.clock_alternating')}</p>
                     )}
-                    {(missing || duplicates) && (
-                        <p id={`${id}-time-error`} className="field-hint is-error col-span-2" role="status">
-                            {t(missing ? 'plan.clock_required' : 'plan.clock_distinct')}
+                    {missing && (
+                        <p id={`${id}-time-required`} className="field-hint is-error col-span-2" role="status">
+                            {t('plan.clock_required')}
+                        </p>
+                    )}
+                    {duplicates && (
+                        <p id={`${id}-time-distinct`} className="field-hint is-error col-span-2" role="status">
+                            {t('plan.clock_distinct')}
                         </p>
                     )}
                 </div>

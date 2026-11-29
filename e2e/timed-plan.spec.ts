@@ -37,10 +37,11 @@ test('adds dose times, records a late dose, skips a slot and keeps today when th
     await step();
     await step();
     await step();
-    await page.getByRole('button', { name: /2 times a day/i }).click();
+    await page.getByRole('button', { name: /3 times a day/i }).click();
     await page.getByRole('switch', { name: 'Set dose times' }).click();
     const firstTime = page.getByLabel('Dose 1 time', { exact: true });
     const secondTime = page.getByLabel('Dose 2 time', { exact: true });
+    const thirdTime = page.getByLabel('Dose 3 time', { exact: true });
     const add = page.getByRole('button', { name: 'Add', exact: true });
     await expect(add).toBeDisabled();
     await expect(page.getByText('Set a time for each dose.')).toBeVisible();
@@ -50,6 +51,9 @@ test('adds dose times, records a late dose, skips a slot and keeps today when th
     await secondTime.fill('07:15');
     await expect(add).toBeDisabled();
     await expect(page.getByText('Choose a different time for each dose.')).toBeVisible();
+    await expect(firstTime).toHaveAccessibleDescription('Choose a different time for each dose.');
+    await expect(thirdTime).toHaveAccessibleDescription('Set a time for each dose.');
+    await page.getByRole('button', { name: /2 times a day/i }).click();
     await secondTime.fill('19:30');
     await add.click();
     await expect(page.getByRole('button', { name: /07:15.*19:30/ })).toBeVisible();
@@ -102,6 +106,7 @@ test('a timed plan can log and undo an off-day dose from Overview', async ({ pag
     await expect(page.getByText(/Next dose .* at 08:00/)).toBeVisible();
     const take = page.getByRole('button', { name: 'Done', exact: true });
     await take.click();
+    await expect(page.getByText(/The next scheduled dose will still be .* at 08:00/)).toBeVisible();
     await confirmDialog(page, 'Log a dose');
     await expect
         .poll(() => readStorage(page, 'hrt-events'))
@@ -111,6 +116,43 @@ test('a timed plan can log and undo an off-day dose from Overview', async ({ pag
     await page.getByRole('button', { name: 'Undo', exact: true }).click();
     await expect.poll(() => readStorage(page, 'hrt-events')).toEqual([]);
     await expect(take).toBeVisible();
+});
+
+test('a later History entry has its own edit action and does not inherit the quick dose Undo', async ({
+    page,
+    context,
+}) => {
+    await page.clock.setFixedTime(now);
+    await seedStorage(context, baseStorage({ 'hrt-plan': JSON.stringify([weekly]) }));
+    await gotoApp(page);
+    await page.getByRole('button', { name: 'Done', exact: true }).click();
+    await confirmDialog(page, 'Log a dose');
+    const undo = page.getByRole('button', { name: 'Undo', exact: true });
+    await expect(undo).toBeVisible();
+
+    await page.clock.setFixedTime(`${today}T16:00:00Z`);
+    await page.getByRole('button', { name: 'History', exact: true }).click();
+    await page.getByRole('button', { name: 'Add dose', exact: true }).first().click();
+    const form = page.locator('.disclosure[data-open="true"] form');
+    await form.getByRole('button', { name: /^Route / }).click();
+    await form.getByRole('option', { name: 'Injection', exact: true }).click();
+    await form.getByLabel('Dose (mg)', { exact: true }).fill('1.25');
+    await form.getByRole('button', { name: 'Save', exact: true }).click();
+    const records = () => readStorage<{ id: string; ester: string; doseMG: number }[]>(page, 'hrt-events');
+    await expect
+        .poll(records)
+        .toEqual([
+            expect.objectContaining({ ester: 'EV', doseMG: 1 }),
+            expect.objectContaining({ ester: 'EV', doseMG: 1.25 }),
+        ]);
+    const manualDose = (await records())![1];
+
+    await page.getByRole('button', { name: 'Overview', exact: true }).click();
+    await expect(undo).toHaveCount(0);
+    await page.getByRole('button', { name: /Logged today.*Edit dose/i }).click();
+    await expect(
+        page.locator(`[data-event-id="${manualDose.id}"]`).getByRole('button', { name: 'Save', exact: true }),
+    ).toBeVisible();
 });
 
 test('the add wizard updates its date validation after local midnight', async ({ page, context }) => {

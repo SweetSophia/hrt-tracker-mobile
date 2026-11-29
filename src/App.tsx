@@ -666,7 +666,7 @@ const AppContent = ({ session }: { session: UiSession }) => {
     // One tap on the Overview logs a plan item's dose. Every dose logged this
     // way is kept, newest last, so the taps can be taken back one at a time:
     // three doses in a day are three taps and three undos.
-    const [planLogs, setPlanLogs] = useState<{ actionId: string; eventId: string; addedIds: string[] }[]>([]);
+    const [planLogs, setPlanLogs] = useState<{ eventId: string; addedIds: string[] }[]>([]);
     const pendingPlanItems = useRef(new Set<string>());
     const handleLogPlanItem = async (item: PlanItem, occurrence?: PlanOccurrence) => {
         const actionId = occurrence?.id ?? item.id;
@@ -677,19 +677,20 @@ const AppContent = ({ session }: { session: UiSession }) => {
             const addedIds = occurrence
                 ? await changePlanOccurrence(item.id, occurrence.slot, { kind: 'take', eventId, removalId: uuidv4() })
                 : await addEvents([planEvent(item, eventId, Date.now())], item.replacePreviousPatch);
-            if (addedIds?.length) setPlanLogs(logs => [...logs, { actionId, eventId, addedIds }]);
+            if (addedIds?.length) setPlanLogs(logs => [...logs, { eventId, addedIds }]);
         } finally {
             pendingPlanItems.current.delete(actionId);
         }
     };
-    const handleUndoPlanLog = async (actionId: string) => {
-        const last = [...planLogs].reverse().find(l => l.actionId === actionId && events.some(e => e.id === l.eventId));
-        if (!last) return;
-        if (!(await deleteEvents(last.addedIds))) return;
-        setPlanLogs(logs => logs.filter(l => l !== last));
+    const handleUndoPlanLog = async (eventId: string) => {
+        const log = planLogs.find(entry => entry.eventId === eventId);
+        if (!log || !events.some(event => event.id === eventId)) return;
+        if (!(await deleteEvents(log.addedIds))) return;
+        setPlanLogs(logs => logs.filter(entry => entry !== log));
     };
-    // Items with a tap still on record to take back. A dose deleted elsewhere is gone from here too.
-    const undoableIds = planLogs.filter(l => events.some(e => e.id === l.eventId)).map(l => l.actionId);
+    const undoableDoseIds = planLogs
+        .filter(log => events.some(event => event.id === log.eventId))
+        .map(log => log.eventId);
 
     // Says whether the copy landed, and nothing more: Export shows the result
     // in place on its Copy row, so a success alert on top only cost a tap,
@@ -1025,7 +1026,7 @@ const AppContent = ({ session }: { session: UiSession }) => {
                                         kind: restore ? 'restore' : 'skip',
                                     })
                                 }
-                                undoableIds={undoableIds}
+                                undoableDoseIds={undoableDoseIds}
                                 onUndoPlanLog={handleUndoPlanLog}
                                 onNavigateToPlan={() => handleViewChange('plan')}
                                 onNavigateToSupplies={() => handleViewChange('supplies')}

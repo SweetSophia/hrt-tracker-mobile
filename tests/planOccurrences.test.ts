@@ -176,6 +176,23 @@ describe('timed medication plan', () => {
         expect(planAgenda(item, [moved], at('2026-03-03', '07:00'))?.today[0].status).toBe('pending');
     });
 
+    it('exports today’s pending reminder even when that dose was entered with a future time', () => {
+        const original = timed();
+        const now = at('2026-03-03', '15:00');
+        const revised = draftToItem(
+            { ...itemToDraft(original), clockTimes: ['08:00', '20:00'] },
+            original.id,
+            original,
+            now,
+        )!;
+        const scheduled = planEvent(original, 'tonight', at('2026-03-03', '20:00'));
+        const words = { title: () => 'Medicine', note: 'Plan' };
+        for (const item of [original, revised]) {
+            const ics = planToCalendar([item], [scheduled], words, now);
+            expect(ics).toContain('DTSTART:20260303T193000');
+        }
+    });
+
     it('excludes a future slot covered by a dose moved to that day and exports the original slot', () => {
         const item = { ...timed(), outcomes: [{ slot: '2026-03-03T07:15', eventId: 'corrected-dose' }] };
         const moved = planEvent(item, 'corrected-dose', at('2026-03-05', '07:00'));
@@ -301,6 +318,26 @@ describe('timed medication plan', () => {
         ]);
     });
 
+    it('preserves the overdue projection at the revision boundary without duplicating a midnight slot', () => {
+        const untimed = afterDisablingTimes();
+        const now = at('2026-03-03', '23:15');
+        const previous = planEvent(untimed, 'last-dose', at('2026-03-02', '19:00'));
+        const from = now / 3600000;
+        const until = clock('2026-03-04', '12:00');
+        const projected = (time: string) => {
+            const pending = draftToItem(
+                { ...itemToDraft(untimed), freq: 'd1', clockTimes: [time] },
+                untimed.id,
+                untimed,
+                now,
+            )!;
+            return dosesAhead(regimensFromPlan([pending], [previous], from), from, until).map(dose => dose.timeH);
+        };
+        const midnight = clock('2026-03-04', '00:00');
+        expect(projected('08:00')).toEqual([midnight, clock('2026-03-04', '08:00')]);
+        expect(projected('00:00')).toEqual([midnight]);
+    });
+
     it('exports the last slot of the day once before tomorrow’s edited schedule', () => {
         const now = at('2026-03-03', '14:00');
         const original = timed();
@@ -352,5 +389,30 @@ describe('timed medication plan', () => {
         expect(entries.filter(entry => entry.includes('RRULE:'))).toEqual([
             expect.stringContaining('DTSTART:20260304T190000'),
         ]);
+    });
+
+    it('keeps the evening reminder ID when a new morning dose shifts its inferred time', () => {
+        const untimed = afterDisablingTimes();
+        const now = at('2026-03-03', '06:00');
+        const pending = draftToItem(
+            { ...itemToDraft(untimed), clockTimes: ['08:00', '20:00'] },
+            untimed.id,
+            untimed,
+            now,
+        )!;
+        const previous = planEvent(pending, 'previous-dose', at('2026-03-02', '19:00'));
+        const morning = planEvent(pending, 'morning-dose', at('2026-03-03', '07:10'));
+        const words = { title: () => 'Medicine', note: 'Plan' };
+        const before = planToCalendar([pending], [previous], words, now);
+        const after = planToCalendar([pending], [previous, morning], words, at('2026-03-03', '08:00'));
+        const reminderId = (calendar: string, start: string) =>
+            calendar
+                .split('BEGIN:VEVENT')
+                .find(entry => entry.includes(`DTSTART:${start}`))
+                ?.match(/^UID:(.+)\r?$/m)?.[1]
+                ?.trim();
+        const first = reminderId(before, '20260303T190000');
+        expect(first).toBeDefined();
+        expect(reminderId(after, '20260303T191000')).toBe(first);
     });
 });

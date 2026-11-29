@@ -48,6 +48,8 @@ export const TR = {
     'plan.clock_rest': 'Bugün planlanmış doz yok',
     'plan.clock_early': 'Bu doz saat {time} için planlandı. Şimdi kaydedilsin mi?',
     'plan.clock_logged': 'Kaydedildi',
+    'plan.clock_logged_today': 'Bugün kaydedildi',
+    'plan.clock_off_day_confirm': 'Şimdi bir doz kaydedilsin mi? Sıradaki planlı doz yine {day} saat {time}.',
     'plan.clock_skipped': 'Atlandı',
     'plan.clock_skip': 'Atla',
     'plan.clock_restore': 'Atlamayı geri al',

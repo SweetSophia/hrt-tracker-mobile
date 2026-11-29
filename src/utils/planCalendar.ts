@@ -141,9 +141,10 @@ function timedSeries(item: PlanItem, events: DoseEvent[], nowMs: number): Calend
     const today = localPlanDay(nowMs);
     const firstDay = latest.effectiveOn > today ? latest.effectiveOn : today;
     const todayRows = planAgenda(item, events, nowMs)?.today ?? [];
+    // Reminders for today follow the agenda. Later days account for pre-entered doses.
     const handled = new Set([
-        ...handledPlanSlots(item, events, nowMs),
-        ...todayRows.filter(row => row.ms < nowMs).map(row => row.slot),
+        ...handledPlanSlots(item, events, nowMs).filter(slot => slot.slice(0, 10) > today),
+        ...todayRows.filter(row => row.ms < nowMs || row.status !== 'pending').map(row => row.slot),
     ]);
     const repeating = planClockSeries(latest).map((series): CalendarSeries => {
         let first = nextClockSlot(series, firstDay);
@@ -167,7 +168,7 @@ function timedSeries(item: PlanItem, events: DoseEvent[], nowMs: number): Calend
     // appointments once, followed by the new repeating series.
     if (firstDay === today) return repeating;
     const remaining = todayRows
-        .filter(row => row.ms >= nowMs && !handled.has(row.slot))
+        .filter(row => row.ms >= nowMs && row.status === 'pending')
         .map(row => ({ start: localSlot(row.day, row.time), key: row.slot }));
     return [...repeating, ...remaining];
 }
@@ -190,8 +191,11 @@ export function planToCalendar(plan: PlanItem[], events: DoseEvent[], words: Cal
             // Today's inferred reminders still apply until the pending revision starts.
             const current = { ...item, everyDays: active.everyDays, timesPerDay: active.timesPerDay };
             const remaining = untimedSeries(current, events, nowMs)
+                .sort((a, b) => a.start.getTime() - b.start.getTime())
+                // Number all of the day's inferred slots before dropping past ones.
+                .map(({ start }, index) => ({ start, key: `${today}-inferred-${index}` }))
                 .filter(({ start }) => start.getTime() >= nowMs && localPlanDay(start.getTime()) === today)
-                .map(({ start }) => ({ start: local(start), key: local(start) }));
+                .map(({ start, key }) => ({ start: local(start), key }));
             series.push(...remaining);
         }
         series.forEach((s, k) => {

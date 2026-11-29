@@ -44,6 +44,8 @@ export const JA = {
     'plan.clock_rest': '今日の予定はありません',
     'plan.clock_early': '{time}の予定です。今すぐ記録しますか？',
     'plan.clock_logged': '記録済み',
+    'plan.clock_logged_today': '今日記録済み',
+    'plan.clock_off_day_confirm': '今回の分を記録しますか？次の予定は{day}の{time}のままです。',
     'plan.clock_skipped': 'スキップ済み',
     'plan.clock_skip': 'スキップ',
     'plan.clock_restore': 'スキップを取り消す',

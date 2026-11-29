@@ -38,6 +38,8 @@ export const ZH = {
     'plan.clock_rest': '今天没有安排用药',
     'plan.clock_early': '这次用药原定在 {time}。现在记录吗？',
     'plan.clock_logged': '已记录',
+    'plan.clock_logged_today': '今天已记录',
+    'plan.clock_off_day_confirm': '现在记录这次用药吗？下次计划用药时间仍是{day} {time}。',
     'plan.clock_skipped': '已跳过',
     'plan.clock_skip': '跳过',
     'plan.clock_restore': '取消跳过',

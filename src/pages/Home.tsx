@@ -74,9 +74,9 @@ interface HomeProps {
     plan: PlanItem[];
     onLogPlanItem: (item: PlanItem, occurrence?: PlanOccurrence) => void;
     onSkipPlanOccurrence: (item: PlanItem, occurrence: PlanOccurrence, restore: boolean) => void;
-    /** Plan items with a dose tapped in from here that can still be taken back. */
-    undoableIds: string[];
-    onUndoPlanLog: (itemId: string) => void;
+    /** Doses logged from Overview that can still be undone here. */
+    undoableDoseIds: string[];
+    onUndoPlanLog: (eventId: string) => void;
     onNavigateToPlan: () => void;
     /** Where a running-low line leads: the stock it is about, to recount or restock. */
     onNavigateToSupplies: () => void;
@@ -115,7 +115,7 @@ const Home: React.FC<HomeProps> = ({
     plan,
     onLogPlanItem,
     onSkipPlanOccurrence,
-    undoableIds,
+    undoableDoseIds,
     onUndoPlanLog,
     onNavigateToPlan,
     onNavigateToSupplies,
@@ -572,7 +572,7 @@ const Home: React.FC<HomeProps> = ({
                                                 label={label}
                                                 agenda={agenda}
                                                 nowH={exactH}
-                                                undoableIds={undoableIds}
+                                                undoableDoseIds={undoableDoseIds}
                                                 onLog={onLogPlanItem}
                                                 onSkip={onSkipPlanOccurrence}
                                                 onUndo={onUndoPlanLog}
@@ -684,17 +684,12 @@ const Home: React.FC<HomeProps> = ({
                                             ) : (
                                                 <div className="flex min-w-0 items-center gap-3">{text}</div>
                                             )}
-                                            {/* Undo stays as long as a tap is on record, beside the next tap
-                                        while more doses are due today and alone once they are all in.
-                                        The tick shares the log button's place and is drawn on there
-                                        when the last of today's doses goes in, so the slot answers
-                                        the tap instead of going blank. Each button is described by
-                                        the drug it logs: three rows read "Took it" three times. */}
+                                            {/* Undo belongs to the displayed dose. Each action is described by its drug. */}
                                             <div className="-mr-2 flex shrink-0 items-center">
-                                                {undoableIds.includes(item.id) && (
+                                                {loggedToday && undoableDoseIds.includes(loggedToday.id) && (
                                                     <button
                                                         type="button"
-                                                        onClick={() => onUndoPlanLog(item.id)}
+                                                        onClick={() => onUndoPlanLog(loggedToday.id)}
                                                         aria-describedby={labelId}
                                                         className={`${headerAction} ${muted} tap-target`}
                                                     >

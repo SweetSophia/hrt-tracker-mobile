@@ -44,6 +44,8 @@ export const EN_BASE = {
     'plan.clock_rest': 'No dose scheduled today',
     'plan.clock_early': 'This dose is scheduled for {time}. Log it now?',
     'plan.clock_logged': 'Logged',
+    'plan.clock_logged_today': 'Logged today',
+    'plan.clock_off_day_confirm': 'Log a dose now? The next scheduled dose will still be {day} at {time}.',
     'plan.clock_skipped': 'Skipped',
     'plan.clock_skip': 'Skip',
     'plan.clock_restore': 'Undo skip',
