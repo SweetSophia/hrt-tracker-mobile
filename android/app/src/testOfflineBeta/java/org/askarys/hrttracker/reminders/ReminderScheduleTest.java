@@ -43,7 +43,10 @@ public class ReminderScheduleTest {
     @Test
     public void atTimeResolvesLordHowesHalfHourFoldToTheEarlierInstant() {
         int autumn = ReminderSchedule.dayAt(utc(2024, 4, 7, 0, 0), UTC);
+        assertEquals(utc(2024, 4, 6, 14, 29), ReminderSchedule.atTime(autumn, 89, LORD_HOWE));
+        assertEquals(utc(2024, 4, 6, 14, 30), ReminderSchedule.atTime(autumn, 90, LORD_HOWE));
         assertEquals(utc(2024, 4, 6, 14, 45), ReminderSchedule.atTime(autumn, 105, LORD_HOWE));
+        assertEquals(utc(2024, 4, 6, 14, 59), ReminderSchedule.atTime(autumn, 119, LORD_HOWE));
         assertEquals(utc(2024, 4, 6, 15, 30), ReminderSchedule.atTime(autumn, 120, LORD_HOWE));
     }
 

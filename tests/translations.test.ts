@@ -294,6 +294,20 @@ describe('complete language packs', () => {
     });
 });
 
+describe('dose reminder copy', () => {
+    // Check these explicitly because some locales inherit keys from English.
+    const reminderCopy = ['storage.save_failed', 'storage.retry_save', 'storage.retry', 'doseReminder.cleanupPending'];
+
+    it.each(locales)('authors the reminder copy in %s', locale => {
+        const pack: Record<string, string> = TRANSLATIONS[locale];
+        const english: Record<string, string> = TRANSLATIONS.en;
+        for (const key of reminderCopy) {
+            expect(pack[key]?.trim(), `${locale} ${key}`).toBeTruthy();
+            if (locale !== 'en') expect(pack[key], `${locale} ${key}`).not.toBe(english[key]);
+        }
+    });
+});
+
 describe('report copy', () => {
     const reportLocales = Object.keys(REPORT_COPY) as (keyof typeof REPORT_COPY)[];
 

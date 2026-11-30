@@ -61,6 +61,7 @@ export const EN_BASE = {
     'doseReminder.confirm': 'Did you take {name} scheduled for {time}?',
     'doseReminder.stale': 'This reminder is no longer due.',
     'doseReminder.pending': 'A reminder is waiting in Overview.',
+    'doseReminder.cleanupPending': 'Reminders are off. The app will retry removing reminder data.',
     'plan.clock_off_day_confirm': 'Log a dose now? The next scheduled dose will still be {day} at {time}.',
     'plan.clock_skipped': 'Skipped',
     'plan.clock_skip': 'Skip',

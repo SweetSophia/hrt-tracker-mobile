@@ -136,35 +136,44 @@ export function useAndroidDoseReminders(
             });
     }, [port, status?.enabled, mode, plan, events, nowMs, title, body, channel, refresh, resume]);
 
+    useEffect(() => {
+        if (status?.cleanupPending) refreshBridge.current?.();
+    }, [status?.cleanupPending, nowMs]);
+
     if (!port) return null;
+    const setEnabled = (enabled: boolean) => {
+        if (updating.current) return;
+        updating.current = true;
+        setPending(true);
+        setBridgeError(false);
+        setSettingsError(false);
+        void port
+            .setEnabled({ enabled })
+            .then(next => {
+                setStatus(next);
+                if (!next.enabled) setScheduleError(false);
+            })
+            .catch(() => setBridgeError(true))
+            .finally(() => {
+                updating.current = false;
+                setPending(false);
+            });
+    };
     return {
         status,
         pending,
         error: bridgeError || (status?.enabled === true && scheduleError),
         settingsError,
-        setEnabled(enabled) {
-            if (updating.current) return;
-            updating.current = true;
-            setPending(true);
-            setBridgeError(false);
-            setSettingsError(false);
-            void port
-                .setEnabled({ enabled })
-                .then(next => {
-                    setStatus(next);
-                    if (!next.enabled) setScheduleError(false);
-                })
-                .catch(() => setBridgeError(true))
-                .finally(() => {
-                    updating.current = false;
-                    setPending(false);
-                });
-        },
+        setEnabled,
         openSettings(kind) {
             setSettingsError(false);
             void port.openSettings({ kind }).catch(() => setSettingsError(true));
         },
         retry() {
+            if (status?.cleanupPending) {
+                setEnabled(false);
+                return;
+            }
             submitted.current = null;
             setBridgeError(false);
             setScheduleError(false);

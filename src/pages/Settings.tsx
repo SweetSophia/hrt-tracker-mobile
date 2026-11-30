@@ -181,13 +181,15 @@ const AndroidUpdateSection = ({ updates, t }: { updates: AndroidUpdates; t: Sett
 
 const DoseReminderSection = ({ reminders, t }: { reminders: AndroidDoseReminders; t: SettingsProps['t'] }) => {
     const { status, pending, error, settingsError } = reminders;
-    const feedback = status?.enabled
-        ? !status.notificationsAllowed
-            ? t('doseReminder.blocked')
-            : !status.exactAlarmsAllowed
-              ? t('doseReminder.approximate')
-              : null
-        : null;
+    const feedback = status?.cleanupPending
+        ? t('doseReminder.cleanupPending')
+        : status?.enabled
+          ? !status.notificationsAllowed
+              ? t('doseReminder.blocked')
+              : !status.exactAlarmsAllowed
+                ? t('doseReminder.approximate')
+                : null
+          : null;
     return (
         <div>
             <SectionHeading title={t('settings.section.reminders')} />
@@ -208,7 +210,9 @@ const DoseReminderSection = ({ reminders, t }: { reminders: AndroidDoseReminders
                 {status?.enabled && status.notificationsAllowed && !status.exactAlarmsAllowed && (
                     <NavRow label={t('doseReminder.allowExact')} onClick={() => reminders.openSettings('exact')} />
                 )}
-                {error && <NavRow label={t('doseReminder.retry')} onClick={reminders.retry} />}
+                {(error || status?.cleanupPending) && (
+                    <NavRow label={t('doseReminder.retry')} onClick={reminders.retry} />
+                )}
             </div>
             {feedback && (
                 <p role="status" className={`mt-1 text-sm ${muted}`}>

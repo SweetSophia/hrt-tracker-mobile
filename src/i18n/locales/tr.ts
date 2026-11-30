@@ -18,8 +18,11 @@ export const TR = {
         'Android şifrelenmiş kayıtları açamadı. Bu uygulamayı kaldırmayın veya depolama alanını temizlemeyin. Dışa aktardığınız yedekleri saklayın. Telefonunuzu yeniden başlatıp kilidini açtıktan sonra yeniden yüklemeyi deneyin.',
     'storage.startup_backup':
         'Kayıtlar hâlâ açılmıyorsa ve dışa aktarılmış bir yedeğiniz varsa, uygulamanın uyumlu bir sürümünü ayrı ve boş bir kurulumda kullanın. Yedeği geri yüklerken ve kayıtları doğrularken çevrimdışı kalın ve oturum açmayın.',
+    'storage.save_failed':
+        'Değişiklikler kaydedilemedi. Son onaylanan kayıtlar hâlâ gösteriliyor. Kayıtları yenileyip tekrar deneyin.',
     'storage.device_save_failed': 'Bu ayar kaydedilemedi. Önceki ayarınız hâlâ geçerli.',
     'storage.retry_save': 'Yeniden dene',
+    'storage.retry': 'Kayıtları yenile',
     'model.loading': 'Tahminler güncelleniyor…',
     'model.error': 'Tahminler hesaplanamadı. Kayıtlarınıza hâlâ erişebilirsiniz.',
     'model.retry': 'Yeniden hesapla',
@@ -65,6 +68,7 @@ export const TR = {
     'doseReminder.confirm': 'Saat {time} için planlanan {name} dozunu aldınız mı?',
     'doseReminder.stale': 'Bu hatırlatıcı artık geçerli değil.',
     'doseReminder.pending': 'Genel bakışta bir hatırlatıcı var.',
+    'doseReminder.cleanupPending': 'Hatırlatıcılar kapalı. Uygulama hatırlatıcı verilerini silmeyi yeniden deneyecek.',
     'plan.clock_off_day_confirm': 'Şimdi bir doz kaydedilsin mi? Sıradaki planlı doz yine {day} saat {time}.',
     'plan.clock_skipped': 'Atlandı',
     'plan.clock_skip': 'Atla',

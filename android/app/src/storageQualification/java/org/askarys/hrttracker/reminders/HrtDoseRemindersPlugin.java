@@ -1,6 +1,7 @@
 package org.askarys.hrttracker.reminders;
 
 import android.Manifest;
+import android.content.Context;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Build;
@@ -27,6 +28,8 @@ import org.json.JSONObject;
 public final class HrtDoseRemindersPlugin extends Plugin {
     private static final Pattern OPEN_PATH = Pattern.compile("/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}");
     private boolean supported;
+    private volatile boolean destroyed;
+    // Only the reminder worker reads or changes this queue.
     private final ArrayDeque<String> pendingTokens = new ArrayDeque<>();
 
     @Override public void load() {
@@ -42,31 +45,54 @@ public final class HrtDoseRemindersPlugin extends Plugin {
     }
 
     @Override protected void handleOnNewIntent(Intent intent) {
-        if (acceptOpen(intent)) notifyListeners("reminderOpen", new JSObject());
+        acceptOpen(intent);
     }
 
     @Override protected void handleOnResume() {
-        if (supported) DoseReminders.refresh(getContext(), false);
+        if (!supported) return;
+        Context context = getContext().getApplicationContext();
+        DoseReminders.WORKER.execute(() -> {
+            if (destroyed) return;
+            try {
+                DoseReminders.refresh(context, false);
+            } catch (RuntimeException unavailable) {
+                // Reconciliation already armed a recovery wake when there was work to finish.
+            }
+        });
     }
 
-    private boolean acceptOpen(Intent intent) {
-        if (!supported || intent == null || !DoseReminders.OPEN.equals(intent.getAction())) return false;
+    @Override protected void handleOnDestroy() {
+        destroyed = true;
+    }
+
+    private void acceptOpen(Intent intent) {
+        if (!supported || intent == null || !DoseReminders.OPEN.equals(intent.getAction())) return;
         Uri uri = intent.getData();
-        if (uri == null || !"hrttracker".equals(uri.getScheme()) || !"reminder".equals(uri.getEncodedAuthority())) return false;
+        if (uri == null || !"hrttracker".equals(uri.getScheme()) || !"reminder".equals(uri.getEncodedAuthority())) return;
         String path = uri.getEncodedPath();
-        if (path == null || !OPEN_PATH.matcher(path).matches() || uri.getQuery() != null || uri.getFragment() != null) return false;
+        if (path == null || !OPEN_PATH.matcher(path).matches() || uri.getQuery() != null || uri.getFragment() != null) return;
         String token = path.substring(1);
-        if (pendingTokens.contains(token) || !DoseReminders.recognizesOpen(getContext(), token)) return false;
-        pendingTokens.addLast(token);
-        return true;
+        Context context = getContext().getApplicationContext();
+        DoseReminders.WORKER.execute(() -> {
+            if (destroyed || pendingTokens.contains(token)) return;
+            try {
+                if (!DoseReminders.recognizesOpen(context, token)) return;
+            } catch (RuntimeException unavailable) {
+                return;
+            }
+            pendingTokens.addLast(token);
+            bridge.executeOnMainThread(() -> {
+                if (!destroyed) notifyListeners("reminderOpen", new JSObject());
+            });
+        });
     }
 
     @PluginMethod public void getStatus(PluginCall call) {
-        onBundledPage(call, () -> call.resolve(status()));
+        onWorker(call, () -> call.resolve(status()));
     }
 
     @PluginMethod public void setEnabled(PluginCall call) {
-        onBundledPage(call, () -> {
+        onWorker(call, () -> {
             Object enabled = call.getData().opt("enabled");
             if (!(enabled instanceof Boolean value) || !DoseReminders.setEnabled(getContext(), value)) {
                 reject(call);
@@ -74,7 +100,7 @@ public final class HrtDoseRemindersPlugin extends Plugin {
             }
             if (value && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
                 && getPermissionState("notifications") != PermissionState.GRANTED) {
-                requestPermissionForAlias("notifications", call, "notificationPermissionResult");
+                onBundledPage(call, () -> requestPermissionForAlias("notifications", call, "notificationPermissionResult"));
             } else {
                 call.resolve(status());
             }
@@ -83,14 +109,14 @@ public final class HrtDoseRemindersPlugin extends Plugin {
 
     @PermissionCallback private void notificationPermissionResult(PluginCall call) {
         if (call == null) return;
-        onBundledPage(call, () -> {
+        onWorker(call, () -> {
             DoseReminders.refresh(getContext(), false);
             call.resolve(status());
         });
     }
 
     @PluginMethod public void syncSchedule(PluginCall call) {
-        onBundledPage(call, () -> {
+        onWorker(call, () -> {
             try {
                 switch (DoseReminders.replace(getContext(), call.getData().getJSONArray("rules"),
                     call.getData().getJSONObject("text"))) {
@@ -105,7 +131,7 @@ public final class HrtDoseRemindersPlugin extends Plugin {
     }
 
     @PluginMethod public void takeOpen(PluginCall call) {
-        onBundledPage(call, () -> {
+        onWorker(call, () -> {
             try {
                 JSONObject target = null;
                 while (!pendingTokens.isEmpty() && target == null) {
@@ -145,14 +171,23 @@ public final class HrtDoseRemindersPlugin extends Plugin {
     private JSObject status() {
         JSObject result = new JSObject();
         result.put("enabled", DoseReminders.enabled(getContext()));
+        result.put("cleanupPending", DoseReminders.cleanupPending(getContext()));
         result.put("notificationsAllowed", DoseReminders.notificationsAllowed(getContext()));
         result.put("exactAlarmsAllowed", DoseReminders.exactAlarmsAllowed(getContext()));
         return result;
     }
 
+    private void onWorker(PluginCall call, Runnable work) {
+        // Check the WebView on the main thread and serialize disk and alarm work with receiver events.
+        onBundledPage(call, () -> DoseReminders.WORKER.execute(() -> {
+            if (destroyed) reject(call);
+            else runOrReject(call, work);
+        }));
+    }
+
     private void onBundledPage(PluginCall call, Runnable work) {
         bridge.executeOnMainThread(() -> {
-            if (!supported || getActivity().isDestroyed()) {
+            if (destroyed || !supported || getActivity().isDestroyed()) {
                 reject(call);
                 return;
             }
@@ -162,12 +197,16 @@ public final class HrtDoseRemindersPlugin extends Plugin {
                 reject(call);
                 return;
             }
-            try {
-                work.run();
-            } catch (RuntimeException unavailable) {
-                reject(call);
-            }
+            runOrReject(call, work);
         });
+    }
+
+    private static void runOrReject(PluginCall call, Runnable work) {
+        try {
+            work.run();
+        } catch (RuntimeException unavailable) {
+            reject(call);
+        }
     }
 
     private static void reject(PluginCall call) {

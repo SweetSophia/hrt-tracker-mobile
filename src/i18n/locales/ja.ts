@@ -14,8 +14,11 @@ export const JA = {
         'Android で暗号化された記録を開けませんでした。このアプリをアンインストールしたり、アプリのストレージを消去したりしないでください。エクスポート済みのバックアップは保管してください。端末を再起動してロックを解除し、再読み込みしてください。',
     'storage.startup_backup':
         '記録を開けず、エクスポート済みのバックアップがある場合は、互換性のあるバージョンを新規にインストールした別の環境で復元してください。復元と記録の確認が終わるまでは、オフラインのままログインせずに作業してください。',
+    'storage.save_failed':
+        '変更を保存できませんでした。最後に確定した記録はそのまま表示されています。記録を更新して、もう一度お試しください。',
     'storage.device_save_failed': 'この設定を保存できませんでした。以前の設定がそのまま使われます。',
     'storage.retry_save': '再試行',
+    'storage.retry': '記録を再読み込み',
     'model.loading': '推定値を更新中…',
     'model.error': '推定値を計算できませんでした。記録は引き続き利用できます。',
     'model.retry': '再計算',
@@ -62,6 +65,8 @@ export const JA = {
     'doseReminder.confirm': '{time}に予定していた{name}は済みましたか？',
     'doseReminder.stale': 'このリマインダーは現在の予定にはありません。',
     'doseReminder.pending': '概要に確認待ちのリマインダーがあります。',
+    'doseReminder.cleanupPending':
+        'リマインダーはオフです。アプリはリマインダーのデータを削除するためにもう一度試します。',
     'plan.clock_off_day_confirm': '今回の分を記録しますか？次の予定は{day}の{time}のままです。',
     'plan.clock_skipped': 'スキップ済み',
     'plan.clock_skip': 'スキップ',

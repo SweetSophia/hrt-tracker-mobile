@@ -14,8 +14,11 @@ export const KO = {
         'Android에서 암호화된 기록을 열 수 없습니다. 이 앱을 삭제하거나 앱 저장공간을 지우지 마세요. 내보낸 백업은 보관하세요. 휴대전화를 다시 시작하고 잠금을 해제한 뒤 새로고침을 시도하세요.',
     'storage.startup_backup':
         '기록을 여전히 열 수 없고 내보낸 백업이 있다면, 호환되는 버전의 앱을 새로 설치한 별도의 환경에서 복원하세요. 백업을 복원하고 기록을 확인하는 동안 오프라인 상태를 유지하고 로그인하지 마세요.',
+    'storage.save_failed':
+        '변경을 저장하지 못했어요. 마지막으로 확인된 기록은 그대로 표시되어요. 기록을 새로고침한 뒤 다시 시도해 주세요.',
     'storage.device_save_failed': '이 설정을 저장하지 못했습니다. 이전 설정이 그대로 사용됩니다.',
     'storage.retry_save': '다시 시도',
+    'storage.retry': '기록 새로고침',
     'model.loading': '추정값 업데이트 중…',
     'model.error': '추정값을 계산하지 못했습니다. 기록은 계속 이용할 수 있습니다.',
     'model.retry': '다시 계산',
@@ -62,6 +65,7 @@ export const KO = {
     'doseReminder.confirm': '{time}에 예정된 {name} 투약을 마쳤나요?',
     'doseReminder.stale': '이 알림은 더 이상 유효하지 않아요.',
     'doseReminder.pending': '개요에 확인할 알림이 있어요.',
+    'doseReminder.cleanupPending': '알림이 꺼졌어요. 앱이 알림 데이터를 지우기 위해 다시 시도해요.',
     'plan.clock_off_day_confirm': '지금 투약을 기록할까요? 다음 투약 예정은 그대로 {day} {time}입니다.',
     'plan.clock_skipped': '건너뜀',
     'plan.clock_skip': '건너뛰기',

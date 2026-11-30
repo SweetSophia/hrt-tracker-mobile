@@ -59,6 +59,7 @@ export const DE = {
     'doseReminder.confirm': 'Hast du die für {time} geplante Dosis {name} angewendet?',
     'doseReminder.stale': 'Diese Erinnerung ist nicht mehr aktuell.',
     'doseReminder.pending': 'In der Übersicht wartet eine Erinnerung.',
+    'doseReminder.cleanupPending': 'Erinnerungen sind aus. Die App versucht erneut, die Erinnerungsdaten zu entfernen.',
     'plan.clock_off_day_confirm': 'Jetzt eine Dosis eintragen? Die nächste Dosis bleibt für {day} um {time} geplant.',
     'plan.clock_skipped': 'Übersprungen',
     'plan.clock_skip': 'Überspringen',

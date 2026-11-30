@@ -64,6 +64,7 @@ export const RU = {
     'doseReminder.confirm': 'Доза «{name}» на {time} уже принята?',
     'doseReminder.stale': 'Это напоминание больше не актуально.',
     'doseReminder.pending': 'В обзоре есть напоминание.',
+    'doseReminder.cleanupPending': 'Напоминания отключены. Приложение повторит попытку удалить данные напоминаний.',
     'plan.clock_off_day_confirm': 'Записать дозу сейчас? Следующая доза по-прежнему {day} в {time}.',
     'plan.clock_skipped': 'Пропущено',
     'plan.clock_skip': 'Пропустить',

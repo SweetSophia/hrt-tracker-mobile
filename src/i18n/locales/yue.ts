@@ -23,8 +23,10 @@ export const YUE = {
         'Android 開唔到加密記錄。唔好移除呢個 App 或者清除佢嘅儲存空間。請保留之前匯出嘅備份。重新開機同解鎖之後，再試下重新載入。',
     'storage.startup_backup':
         '如果仲係開唔到記錄，而你有之前匯出嘅備份，請另外安裝呢個 App 嘅相容版本，並確認新裝嗰份 App 入面冇任何現有資料。還原備份同核對記錄嗰陣，請保持離線，亦唔好登入。',
+    'storage.save_failed': '修改儲存唔到。而家顯示嘅係上次確認咗嘅記錄。重新載入記錄再試。',
     'storage.device_save_failed': '呢個設定儲存唔到。仲用緊你之前嗰個設定。',
     'storage.retry_save': '再試一次',
+    'storage.retry': '重新載入記錄',
     'model.loading': '更新緊估算…',
     'model.error': '未能計算估算值，記錄仍然可以用。',
     'model.retry': '重新計算',
@@ -106,6 +108,7 @@ export const YUE = {
     'doseReminder.confirm': '預定 {time} 用嘅 {name}，你用咗未？',
     'doseReminder.stale': '呢個提示已經唔適用。',
     'doseReminder.pending': '總覽有個提示等你確認。',
+    'doseReminder.cleanupPending': '提示已經閂咗。App 會再試清除提示資料。',
     'plan.clock_off_day_confirm': '而家記低今次用藥？下次仍然係{day} {time}。',
     'plan.clock_skipped': '已跳過',
     'plan.clock_skip': '跳過',

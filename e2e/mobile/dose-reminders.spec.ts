@@ -1,25 +1,48 @@
 import { expect, test, type Page } from '@playwright/test';
 import { Ester, Route } from '../../src/domain/types';
-import type { DoseReminderRule, DoseReminderTarget } from '../../src/platform/contracts/doseReminders';
-import { reminderDay, scheduleDoseReminders } from '../../src/utils/doseReminders';
-import { draftToItem, freshDraft } from '../../src/utils/plan';
+import type {
+    DoseReminderRule,
+    DoseReminderStatus,
+    DoseReminderTarget,
+} from '../../src/platform/contracts/doseReminders';
+import { scheduleDoseReminders } from '../../src/utils/doseReminders';
+import type { PlanItem } from '../../src/utils/plan';
 import { baseStorage, seedStorage, type DoseEventFixture } from '../helpers';
 
 test.use({ timezoneId: 'UTC', viewport: { width: 390, height: 844 } });
 
 const now = new Date('2026-11-23T12:00:00Z');
-const plan = [
-    draftToItem(
-        { ...freshDraft(Route.oral, Ester.E2), freq: 'd2', firstDay: '2026-11-23', clockTimes: ['08:00', '10:00'] },
-        'synthetic-reminder-plan',
-        undefined,
-        now.getTime(),
-    )!,
+// The page runs in UTC with a pinned clock, so the civil day under test is
+// fixed. The fixture must not follow the zone of the machine that runs the
+// test: the plan revision and the reminder targets are written against this
+// civil date instead of being derived from Date, so the same fixture holds
+// under any TZ the suite is run with.
+const CIVIL_DAY = '2026-11-23';
+const civilDayNumber = (day: string) => Date.parse(`${day}T00:00:00Z`) / 86_400_000;
+const plan: PlanItem[] = [
+    {
+        id: 'synthetic-reminder-plan',
+        route: Route.oral,
+        ester: Ester.E2,
+        doseMG: 2,
+        extras: {},
+        everyDays: 1,
+        timesPerDay: 2,
+        schedule: [
+            {
+                everyDays: 1,
+                timesPerDay: 2,
+                effectiveOn: CIVIL_DAY,
+                firstDay: CIVIL_DAY,
+                clockTimes: ['08:00', '10:00'],
+            },
+        ],
+    },
 ];
 const targets = scheduleDoseReminders('transfem', plan, [], now.getTime()).map(({ planKey, minuteOfDay }) => ({
     planKey,
     minuteOfDay,
-    day: reminderDay(now.getTime()),
+    day: civilDayNumber(CIVIL_DAY),
 }));
 
 interface ReminderHarness {
@@ -28,6 +51,8 @@ interface ReminderHarness {
     pending(): number;
     listening(): boolean;
     failNextDoseWrite(): void;
+    status(): DoseReminderStatus;
+    setEnabledCalls(): boolean[];
     syncs: DoseReminderRule[][];
 }
 
@@ -37,12 +62,32 @@ declare global {
     }
 }
 
-function installBridge(options: { recovering?: boolean; settingsUnavailable?: boolean }) {
+interface BridgeOptions {
+    recovering?: boolean;
+    settingsUnavailable?: boolean;
+    /** The native side starts with reminders off: the app opts in. */
+    reminders?: boolean;
+    exactAlarmsAllowed?: boolean;
+    /** The native side is interrupted once while it removes reminder data. */
+    cleanupPendingOnce?: boolean;
+}
+
+function installBridge(options: BridgeOptions) {
     const queue: DoseReminderTarget[] = [];
     const listeners = new Map<string, { event: string; notify: (data: object) => void }>();
     let recovering = options.recovering;
     let id = 0;
     let failWrite = false;
+    let enabled = options.reminders === true;
+    let cleanupPending = false;
+    let cleanupPendingOnce = options.cleanupPendingOnce === true;
+    const setEnabledCalls: boolean[] = [];
+    const status = (): DoseReminderStatus => ({
+        enabled,
+        cleanupPending,
+        notificationsAllowed: true,
+        exactAlarmsAllowed: options.exactAlarmsAllowed ?? !options.settingsUnavailable,
+    });
     const dispatch = (name: string, data: object) => {
         for (const { event, notify } of listeners.values()) {
             if (event === name) notify(data);
@@ -59,6 +104,8 @@ function installBridge(options: { recovering?: boolean; settingsUnavailable?: bo
         failNextDoseWrite: () => {
             failWrite = true;
         },
+        status,
+        setEnabledCalls: () => [...setEnabledCalls],
         syncs: [],
     };
     const setItem = Storage.prototype.setItem;
@@ -83,7 +130,7 @@ function installBridge(options: { recovering?: boolean; settingsUnavailable?: bo
                     name: 'HrtDoseReminders',
                     methods: [
                         ...listenerMethods,
-                        ...['takeOpen', 'getStatus', 'syncSchedule', 'openSettings'].map(name => ({
+                        ...['takeOpen', 'getStatus', 'setEnabled', 'syncSchedule', 'openSettings'].map(name => ({
                             name,
                             rtype: 'promise',
                         })),
@@ -103,20 +150,26 @@ function installBridge(options: { recovering?: boolean; settingsUnavailable?: bo
             nativePromise: async (
                 _plugin: string,
                 method: string,
-                input: { callbackId: string; rules: DoseReminderRule[] },
+                input: { callbackId?: string; enabled?: boolean; rules?: DoseReminderRule[] },
             ) => {
-                if (method === 'removeListener') listeners.delete(input.callbackId);
+                if (method === 'removeListener') listeners.delete(input.callbackId ?? '');
                 else if (method === 'takeOpen') return { target: queue.shift() ?? null };
-                else if (method === 'getStatus')
-                    return {
-                        enabled: true,
-                        notificationsAllowed: true,
-                        exactAlarmsAllowed: !options.settingsUnavailable,
-                    };
-                else if (method === 'openSettings' && options.settingsUnavailable)
-                    throw new Error('Synthetic Android settings launch failure');
-                else if (method === 'syncSchedule') {
-                    harness.syncs.push(input.rules);
+                else if (method === 'getStatus') return status();
+                else if (method === 'setEnabled') {
+                    const next = input.enabled === true;
+                    setEnabledCalls.push(next);
+                    enabled = next;
+                    // Turning reminders off can be interrupted before the
+                    // native side has removed the reminder data.
+                    if (!next && cleanupPendingOnce) {
+                        cleanupPendingOnce = false;
+                        cleanupPending = true;
+                    } else cleanupPending = false;
+                    return status();
+                } else if (method === 'openSettings') {
+                    if (options.settingsUnavailable) throw new Error('Synthetic Android settings launch failure');
+                } else if (method === 'syncSchedule') {
+                    harness.syncs.push(input.rules ?? []);
                     if (recovering) {
                         recovering = false;
                         throw Object.assign(new Error('Synthetic Android recovery'), { code: 'REMINDERS_RECOVERING' });
@@ -127,10 +180,7 @@ function installBridge(options: { recovering?: boolean; settingsUnavailable?: bo
     });
 }
 
-async function launch(
-    page: Page,
-    options: { intro?: boolean; recovering?: boolean; settingsUnavailable?: boolean } = {},
-) {
+async function launch(page: Page, options: BridgeOptions & { intro?: boolean } = {}) {
     await page.clock.setFixedTime(now);
     await seedStorage(
         page.context(),
@@ -144,6 +194,11 @@ async function launch(
 const review = (page: Page) => page.getByRole('region', { name: 'Dose reminders' });
 const records = (page: Page) =>
     page.evaluate(() => JSON.parse(localStorage.getItem('hrt-events') ?? '[]') as DoseEventFixture[]);
+const remindersToggle = (page: Page) => page.getByRole('switch', { name: 'Dose reminders' });
+const openReminders = async (page: Page) => {
+    await page.getByRole('button', { name: 'Settings', exact: true }).click();
+    await page.getByRole('button', { name: /^General/ }).click();
+};
 
 test('notification targets wait through the intro and each can be confirmed separately', async ({ page }) => {
     await launch(page, { intro: true });
@@ -171,7 +226,7 @@ test('notification targets wait through the intro and each can be confirmed sepa
 
 test('a failed dose write keeps the review open and retry logs exactly one dose', async ({ page }) => {
     await launch(page);
-    await page.getByRole('button', { name: 'Settings', exact: true }).click();
+    await openReminders(page);
     await page.evaluate(target => {
         window.__reminderHarness.failNextDoseWrite();
         window.__reminderHarness.open([target]);
@@ -185,9 +240,8 @@ test('a failed dose write keeps the review open and retry logs exactly one dose'
 });
 
 test('native recovery retains the submitted rules and offers retry', async ({ page }) => {
-    await launch(page, { recovering: true });
-    await page.getByRole('button', { name: 'Settings', exact: true }).click();
-    await page.getByRole('button', { name: /^General/ }).click();
+    await launch(page, { recovering: true, reminders: true });
+    await openReminders(page);
     const retry = page.getByRole('button', { name: 'Retry reminders', exact: true });
     await expect(retry).toBeVisible();
     const syncs = () => page.evaluate(() => window.__reminderHarness.syncs.map(rules => rules.length));
@@ -198,9 +252,8 @@ test('native recovery retains the submitted rules and offers retry', async ({ pa
 });
 
 test('a successful reminder sync on resume clears the prior scheduling error', async ({ page }) => {
-    await launch(page, { recovering: true });
-    await page.getByRole('button', { name: 'Settings', exact: true }).click();
-    await page.getByRole('button', { name: /^General/ }).click();
+    await launch(page, { recovering: true, reminders: true });
+    await openReminders(page);
     const retry = page.getByRole('button', { name: 'Retry reminders', exact: true });
     await expect(retry).toBeVisible();
     await page.evaluate(() => window.__reminderHarness.resume());
@@ -211,9 +264,8 @@ test('a successful reminder sync on resume clears the prior scheduling error', a
 });
 
 test('an Android settings launch failure gives instructions for opening settings manually', async ({ page }) => {
-    await launch(page, { settingsUnavailable: true });
-    await page.getByRole('button', { name: 'Settings', exact: true }).click();
-    await page.getByRole('button', { name: /^General/ }).click();
+    await launch(page, { settingsUnavailable: true, reminders: true });
+    await openReminders(page);
     await page.getByRole('button', { name: 'Allow precise timing', exact: true }).click();
     await expect(
         page
@@ -222,3 +274,103 @@ test('an Android settings launch failure gives instructions for opening settings
     ).toBeVisible();
     await expect(page.getByRole('button', { name: 'Retry reminders', exact: true })).toHaveCount(0);
 });
+
+test('reminders stay off until the user opts in, and opting out stops the schedule', async ({ page }) => {
+    await launch(page);
+    await openReminders(page);
+    const toggle = remindersToggle(page);
+    await expect(toggle).toHaveAttribute('aria-checked', 'false');
+    // Nothing is scheduled while the reminders are off.
+    expect(await page.evaluate(() => window.__reminderHarness.syncs)).toEqual([]);
+    await toggle.click();
+    await expect(toggle).toHaveAttribute('aria-checked', 'true');
+    // The clock times of the plan are the rules the native side keeps.
+    await expect.poll(() => page.evaluate(() => window.__reminderHarness.syncs.length)).toBe(1);
+    const rules = await page.evaluate(() => window.__reminderHarness.syncs[0]);
+    expect(rules.map(rule => rule.minuteOfDay).sort((a, b) => a - b)).toEqual([480, 600]);
+    expect(rules.map(rule => rule.planKey)).toEqual([targets[0].planKey, targets[0].planKey]);
+    expect(rules.map(rule => rule.firstDay)).toEqual([targets[0].day, targets[0].day]);
+    await toggle.click();
+    await expect(toggle).toHaveAttribute('aria-checked', 'false');
+    expect(await page.evaluate(() => window.__reminderHarness.status().enabled)).toBe(false);
+    // The native side removes the alarms itself, so nothing else is scheduled.
+    expect(await page.evaluate(() => window.__reminderHarness.syncs.length)).toBe(1);
+    expect(await page.evaluate(() => window.__reminderHarness.setEnabledCalls())).toEqual([true, false]);
+});
+
+test('a successful Android settings launch says nothing about a failure', async ({ page }) => {
+    await launch(page, { reminders: true, exactAlarmsAllowed: false });
+    await openReminders(page);
+    await page.getByRole('button', { name: 'Allow precise timing', exact: true }).click();
+    await expect(
+        page
+            .getByText('Couldn’t open Android settings. Try again or open Settings on your device.', { exact: true })
+            .filter({ visible: true }),
+    ).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Retry reminders', exact: true })).toHaveCount(0);
+});
+
+test('an interrupted cleanup keeps the retry offer until the status clears', async ({ page }) => {
+    await launch(page, { reminders: true, cleanupPendingOnce: true });
+    await openReminders(page);
+    const toggle = remindersToggle(page);
+    await expect(toggle).toHaveAttribute('aria-checked', 'true');
+    await toggle.click();
+    const notice = page.getByRole('status').filter({ hasText: 'Reminders are off' });
+    await expect(notice).toBeVisible();
+    const retry = page.getByRole('button', { name: 'Retry reminders', exact: true });
+    await expect(retry).toBeVisible();
+    // The retry asks the native side to remove the reminder data again.
+    await retry.click();
+    await expect(notice).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Retry reminders', exact: true })).toHaveCount(0);
+    expect(await page.evaluate(() => window.__reminderHarness.setEnabledCalls())).toEqual([false, false]);
+    expect(await page.evaluate(() => window.__reminderHarness.status().cleanupPending)).toBe(false);
+});
+
+test('the same slot asked for from Overview and the prompt is written once', async ({ page }) => {
+    await launch(page);
+    await page.evaluate(target => window.__reminderHarness.open([target]), targets[0]);
+    await expect(review(page)).toContainText('08:00');
+    await askForTheSameSlotTwice(page);
+    // One dose is logged, and the prompt closes instead of reporting a
+    // failure that never happened.
+    await expect(review(page)).toHaveCount(0);
+    expect(await records(page)).toHaveLength(1);
+});
+
+test('a dose write that fails for both asks stays retryable', async ({ page }) => {
+    await launch(page);
+    await page.evaluate(target => window.__reminderHarness.open([target]), targets[0]);
+    await expect(review(page)).toContainText('08:00');
+    await page.evaluate(() => window.__reminderHarness.failNextDoseWrite());
+    await askForTheSameSlotTwice(page);
+    await expect(review(page).getByRole('alert')).toContainText('Changes could not be saved');
+    expect(await records(page)).toEqual([]);
+    await review(page).getByRole('button', { name: 'Retry', exact: true }).click();
+    await expect(review(page)).toHaveCount(0);
+    expect(await records(page)).toHaveLength(1);
+});
+
+/**
+ * The Overview row and the reminder prompt ask for one and the same slot.
+ * Both presses land in the same task, so the second ask finds the first
+ * write still running, which is the case the app has to get right.
+ */
+async function askForTheSameSlotTwice(page: Page) {
+    await page.evaluate(() => {
+        const buttonNamed = (scope: Element, name: string) =>
+            Array.from(scope.querySelectorAll('button')).find(button => button.textContent?.trim() === name);
+        const prompt = document.querySelector('section[aria-label="Dose reminders"]');
+        const row = Array.from(document.querySelectorAll('li')).find(item =>
+            Array.from(item.querySelectorAll('.tabular-nums')).some(cell => cell.textContent?.trim() === '08:00'),
+        );
+        if (!prompt || !row) throw new Error('The reminder prompt and the Overview row are missing');
+        const fromOverview = buttonNamed(row, 'Took it');
+        const fromPrompt = buttonNamed(prompt, 'Took it');
+        if (!fromOverview || !fromPrompt) throw new Error('Both "Took it" buttons are missing');
+        if (fromOverview.disabled || fromPrompt.disabled) throw new Error('A "Took it" button is disabled');
+        fromOverview.click();
+        fromPrompt.click();
+    });
+}

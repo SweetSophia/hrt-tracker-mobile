@@ -55,6 +55,7 @@ export const ZH = {
     'doseReminder.confirm': '计划在 {time} 使用的 {name}，你已经用过了吗？',
     'doseReminder.stale': '这条提醒已失效。',
     'doseReminder.pending': '概览中有一条提醒待确认。',
+    'doseReminder.cleanupPending': '提醒已关闭。应用会重试清理提醒数据。',
     'plan.clock_off_day_confirm': '现在记录这次用药吗？下次计划用药时间仍是{day} {time}。',
     'plan.clock_skipped': '已跳过',
     'plan.clock_skip': '跳过',

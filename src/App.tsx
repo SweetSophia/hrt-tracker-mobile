@@ -713,22 +713,45 @@ const AppContent = ({ session }: { session: UiSession }) => {
     // way is kept, newest last, so the taps can be taken back one at a time:
     // three doses in a day are three taps and three undos.
     const [planLogs, setPlanLogs] = useState<{ eventId: string; addedIds: string[] }[]>([]);
-    const pendingPlanItems = useRef(new Set<string>());
+    // The same dose can be asked for twice: a tap on the Overview and the
+    // reminder prompt for that same slot, one after the other. The second ask
+    // waits for the write already running instead of reporting a failure that
+    // never happened, so one dose is logged once and a failed write stays
+    // retryable. The record scope is part of the key: a write still running
+    // when the account or the HRT mode changes belongs to that scope alone.
+    const pendingPlanItems = useRef(new Map<string, Promise<boolean>>());
     const handleLogPlanItem = async (item: PlanItem, occurrence?: PlanOccurrence) => {
         const actionId = occurrence?.id ?? item.id;
-        if (pendingPlanItems.current.has(actionId)) return false;
-        pendingPlanItems.current.add(actionId);
-        try {
-            const eventId = uuidv4();
-            const addedIds = occurrence
-                ? await changePlanOccurrence(item.id, occurrence.slot, { kind: 'take', eventId, removalId: uuidv4() })
-                : await addEvents([planEvent(item, eventId, Date.now())], item.replacePreviousPatch);
-            if (!addedIds?.length) return false;
-            setPlanLogs(logs => [...logs, { eventId, addedIds }]);
-            return true;
-        } finally {
-            pendingPlanItems.current.delete(actionId);
-        }
+        const actionKey = `${scope}|${actionId}`;
+        const running = pendingPlanItems.current.get(actionKey);
+        if (running) return running;
+        const work = (async (): Promise<boolean> => {
+            try {
+                const eventId = uuidv4();
+                const addedIds = occurrence
+                    ? await changePlanOccurrence(item.id, occurrence.slot, {
+                          kind: 'take',
+                          eventId,
+                          removalId: uuidv4(),
+                      })
+                    : await addEvents([planEvent(item, eventId, Date.now())], item.replacePreviousPatch);
+                if (!addedIds?.length) return false;
+                setPlanLogs(logs => [...logs, { eventId, addedIds }]);
+                return true;
+            } catch {
+                // The prompt offers a retry; a rejected write is that retry's
+                // starting point, not a second failure to report.
+                return false;
+            }
+        })();
+        // The slot is freed once the write settles, which is after the map
+        // holds it: a throw before the first await must not leave the slot
+        // marked as running for good, and a failed write must stay retryable.
+        const write = work.finally(() => {
+            pendingPlanItems.current.delete(actionKey);
+        });
+        pendingPlanItems.current.set(actionKey, write);
+        return write;
     };
     const handleUndoPlanLog = async (eventId: string) => {
         const log = planLogs.find(entry => entry.eventId === eventId);

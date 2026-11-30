@@ -17,6 +17,7 @@ export interface DoseReminderTarget {
 
 export interface DoseReminderStatus {
     enabled: boolean;
+    cleanupPending: boolean;
     notificationsAllowed: boolean;
     exactAlarmsAllowed: boolean;
 }

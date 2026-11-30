@@ -23,6 +23,8 @@ import java.util.Set;
 import java.util.TimeZone;
 import java.util.TreeSet;
 import java.util.UUID;
+import java.util.concurrent.Executor;
+import java.util.concurrent.Executors;
 import org.askarys.hrttracker.spike.MainActivity;
 import org.askarys.hrttracker.spike.R;
 import org.json.JSONArray;
@@ -33,13 +35,16 @@ import org.json.JSONObject;
 final class DoseReminders {
     static final String FIRE = "org.askarys.hrttracker.reminder.FIRE";
     static final String RECOVER = "org.askarys.hrttracker.reminder.RECOVER";
+    static final String RECOVERY_ATTEMPT = "org.askarys.hrttracker.reminder.RECOVERY_ATTEMPT";
     static final String OPEN = "org.askarys.hrttracker.reminder.OPEN";
     static final String CHANNEL = "dose-reminders";
+    static final Executor WORKER = Executors.newSingleThreadExecutor(task -> new Thread(task, "Dose reminders"));
     private static final String PREFS = "hrt_dose_reminders";
+    private static final String CLEANUP_PENDING = "cleanupPending";
+    private static final int RECOVERY_REQUEST = 2;
     private static final int NOTIFICATION_ID = 1;
     private static final long LATE_WINDOW_MS = 4 * 3_600_000L;
     private static final long FALLBACK_DELAY_MS = 5 * 60_000L;
-    private static final long RECOVERY_DELAY_MS = 60_000L;
     private static final int MIN_DAY = -719528;
     private static final int MAX_DAY = 2932896;
 
@@ -72,6 +77,17 @@ final class DoseReminders {
 
     static boolean enabled(Context context) { return prefs(context).getBoolean("enabled", false); }
 
+    static boolean cleanupPending(Context context) {
+        SharedPreferences preferences = prefs(context);
+        return !preferences.getBoolean("enabled", false) && hasCleanupWork(preferences);
+    }
+
+    private static boolean hasCleanupWork(SharedPreferences preferences) {
+        // Older disabled snapshots can still have a delivery ledger without the cleanup marker.
+        return preferences.getBoolean(CLEANUP_PENDING, false)
+            || preferences.contains("deliveries") || preferences.contains("config");
+    }
+
     static boolean notificationsAllowed(Context context) {
         if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) return false;
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return true;
@@ -86,14 +102,23 @@ final class DoseReminders {
 
     static synchronized boolean setEnabled(Context context, boolean enabled) {
         SharedPreferences preferences = prefs(context);
-        armRecovery(context);
-        SharedPreferences.Editor edit = preferences.edit().putBoolean("enabled", enabled);
-        if (!enabled) {
-            // Fence delivery first. Keep the tags until Android has removed the notifications.
-            edit.remove("config").remove("cursor").remove("notificationAccess").remove("wallSample").remove("elapsedSample");
+        boolean wasEnabled = preferences.getBoolean("enabled", false);
+        if (enabled && !wasEnabled && hasCleanupWork(preferences) && !refresh(context, false)) return false;
+        if (enabled != wasEnabled) {
+            armRecovery(context, 0);
+            SharedPreferences.Editor edit = preferences.edit().putBoolean("enabled", enabled);
+            // Persist the opt-out before erasing data. Keep the notification tags until cancellation.
+            if (!enabled) edit.putBoolean(CLEANUP_PENDING, true);
+            if (!edit.commit()) {
+                preferences.edit().putBoolean("enabled", wasEnabled).remove(CLEANUP_PENDING).apply();
+                return false;
+            }
         }
-        if (!edit.commit()) return false;
-        refresh(context, false);
+        try {
+            refresh(context, false);
+        } catch (RuntimeException unavailable) {
+            // The preference is already saved. Status can report pending cleanup and the alarm can retry.
+        }
         return true;
     }
 
@@ -118,7 +143,7 @@ final class DoseReminders {
         String serialized = snapshot.toString();
         if (serialized.length() > 256_000) throw new JSONException("Reminder schedule is too large");
         // A first schedule has no existing wakeup to recover a process death after this commit.
-        armRecovery(context);
+        armRecovery(context, 0);
         if (!serialized.equals(preferences.getString("config", ""))
             && !preferences.edit().putString("config", serialized).commit()) return SyncResult.NOT_SAVED;
         try {
@@ -130,9 +155,12 @@ final class DoseReminders {
     }
 
     static synchronized void clockChanged(Context context, boolean timezoneChanged) {
-        if (!enabled(context)) return;
+        if (!enabled(context)) {
+            if (cleanupPending(context)) refresh(context, false);
+            return;
+        }
         SharedPreferences preferences = prefs(context);
-        armRecovery(context);
+        armRecovery(context, 0);
         long now = System.currentTimeMillis();
         long elapsed = SystemClock.elapsedRealtime();
         long previousElapsed = preferences.getLong("elapsedSample", elapsed);
@@ -156,24 +184,30 @@ final class DoseReminders {
         refresh(context, false);
     }
 
-    static synchronized boolean refresh(Context context, boolean fire) {
+    static boolean refresh(Context context, boolean fire) {
+        return refresh(context, fire, 0);
+    }
+
+    static synchronized boolean refresh(Context context, boolean fire, int recoveryAttempt) {
         SharedPreferences preferences = prefs(context);
         if (!preferences.getBoolean("enabled", false)) {
-            String pendingCleanup = preferences.getString("deliveries", null);
-            if (pendingCleanup != null) {
-                armRecovery(context);
+            boolean pending = hasCleanupWork(preferences);
+            if (pending) armRecovery(context, recoveryAttempt);
+            cancelAlarms(context);
+            if (pending) {
                 for (Delivery outstanding : deliveries(preferences)) cancelNotification(context, outstanding);
-                if (!preferences.edit().remove("deliveries").commit()) {
-                    preferences.edit().putString("deliveries", pendingCleanup).apply();
+                if (!preferences.edit().remove("config").remove("cursor").remove("notificationAccess")
+                    .remove("wallSample").remove("elapsedSample").remove("deliveries").remove(CLEANUP_PENDING).commit()) {
+                    // A failed commit changes the process cache. Retain the cleanup obligation for a later write.
+                    preferences.edit().putBoolean(CLEANUP_PENDING, true).apply();
                     return false;
                 }
             }
-            cancelAlarms(context);
             cancelRecovery(context);
             return true;
         }
-        // Keep a separate wakeup until both preferences and Android have caught up.
-        armRecovery(context);
+        // Keep a bounded recovery wake while preferences and Android catch up.
+        armRecovery(context, recoveryAttempt);
         Config config = config(preferences);
         boolean allowed = notificationsAllowed(context);
         long now = System.currentTimeMillis();
@@ -225,9 +259,17 @@ final class DoseReminders {
         if (!saveLedger(reviewed, ledger.values())) return false;
 
         boolean postedAll = !allowed || postPending(context, preferences, ledger, config.copy());
+        // A claim made before access was blocked can still post within its original window.
+        boolean pendingWhileBlocked = !allowed && ledger.values().stream().anyMatch(delivery -> !delivery.posted());
         if (next == Long.MAX_VALUE) cancelAlarms(context);
         else arm(context, Math.max(next, now + 1));
-        if (postedAll) cancelRecovery(context);
+        if (pendingWhileBlocked) {
+            // Continue at the longest delay until the claim ages out, in case Android misses an unblock event.
+            int blockedAttempt = ReminderRecovery.forBlockedClaim(recoveryAttempt);
+            if (blockedAttempt != recoveryAttempt) armRecovery(context, blockedAttempt);
+        } else if (postedAll) {
+            cancelRecovery(context);
+        }
         return postedAll;
     }
 
@@ -272,7 +314,7 @@ final class DoseReminders {
             SharedPreferences.Editor edit = preferences.edit();
             if (rearm) {
                 // The tap already dismissed the notification. Re-arm the slot for the corrected local time.
-                armRecovery(context);
+                armRecovery(context, 0);
                 ledger.remove(index);
                 edit.putLong("cursor", Math.min(previousCursor, now));
             } else {
@@ -323,17 +365,26 @@ final class DoseReminders {
     }
 
     private static PendingIntent alarmIntent(Context context, int request) {
-        Intent intent = new Intent(context, DoseReminderReceiver.class).setAction(request == 2 ? RECOVER : FIRE);
+        Intent intent = new Intent(context, DoseReminderReceiver.class).setAction(FIRE);
         return PendingIntent.getBroadcast(context, request, intent, PendingIntent.FLAG_IMMUTABLE);
     }
 
-    private static void armRecovery(Context context) {
+    private static void armRecovery(Context context, int attempt) {
+        long delay = ReminderRecovery.delayMs(attempt);
+        if (delay == 0L) return;
+        Intent next = new Intent(context, DoseReminderReceiver.class).setAction(RECOVER)
+            .putExtra(RECOVERY_ATTEMPT, attempt + 1);
+        PendingIntent pending = PendingIntent.getBroadcast(context, RECOVERY_REQUEST, next,
+            PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
         context.getSystemService(AlarmManager.class).setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP,
-            SystemClock.elapsedRealtime() + RECOVERY_DELAY_MS, alarmIntent(context, 2));
+            SystemClock.elapsedRealtime() + delay, pending);
     }
 
     private static void cancelRecovery(Context context) {
-        context.getSystemService(AlarmManager.class).cancel(alarmIntent(context, 2));
+        Intent recovery = new Intent(context, DoseReminderReceiver.class).setAction(RECOVER);
+        PendingIntent pending = PendingIntent.getBroadcast(context, RECOVERY_REQUEST, recovery,
+            PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_NO_CREATE);
+        if (pending != null) context.getSystemService(AlarmManager.class).cancel(pending);
     }
 
     private static void cancelAlarms(Context context) {

@@ -64,6 +64,7 @@ export const UK = {
     'doseReminder.confirm': 'Ви вже прийняли дозу «{name}», заплановану на {time}?',
     'doseReminder.stale': 'Це нагадування більше не актуальне.',
     'doseReminder.pending': 'В огляді є нагадування.',
+    'doseReminder.cleanupPending': 'Нагадування вимкнено. Застосунок повторить спробу видалити дані нагадувань.',
     'plan.clock_off_day_confirm': 'Записати дозу зараз? Наступна доза, як і заплановано, буде {day} о {time}.',
     'plan.clock_skipped': 'Пропущено',
     'plan.clock_skip': 'Пропустити',

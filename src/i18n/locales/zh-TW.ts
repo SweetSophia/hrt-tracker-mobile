@@ -17,8 +17,10 @@ export const ZH_TW = {
         'Android 無法開啟加密記錄。請勿移除此 App 或清除它的儲存空間。請保留已匯出的備份。重新啟動並解鎖手機後，再試著重新載入。',
     'storage.startup_backup':
         '如果仍無法開啟記錄，且有已匯出的備份，請另外安裝此 App 的相容版本，並確認該安裝沒有任何既有資料。還原備份並核對記錄期間，請保持離線且不要登入。',
+    'storage.save_failed': '無法儲存變更。目前顯示上次確認的記錄。請重新載入記錄後再試。',
     'storage.device_save_failed': '無法儲存這個設定。目前仍使用你之前的設定。',
     'storage.retry_save': '重試',
+    'storage.retry': '重新載入記錄',
     'model.loading': '正在更新估算…',
     'model.error': '無法計算估算值。紀錄仍可使用。',
     'model.retry': '重新計算',
@@ -63,6 +65,7 @@ export const ZH_TW = {
     'doseReminder.confirm': '原定 {time} 使用的 {name}，你已經使用了嗎？',
     'doseReminder.stale': '這則提醒已失效。',
     'doseReminder.pending': '總覽中有一則提醒待確認。',
+    'doseReminder.cleanupPending': '提醒已關閉。App 會重試清除提醒資料。',
     'plan.clock_off_day_confirm': '現在記錄這次用藥嗎？下次用藥仍是{day} {time}。',
     'plan.clock_skipped': '已略過',
     'plan.clock_skip': '略過',
