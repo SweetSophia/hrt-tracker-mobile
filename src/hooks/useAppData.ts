@@ -374,8 +374,9 @@ export const useAppData = (showDialog: ShowDialog, { withPrediction = false }: {
                       recordRevision: context.snapshots[recordNamespace(context.scope)].revision,
                   });
                   return async confirmed => {
-                      if (!readRecordState(confirmed).plan.some(item => item.id === id)) return;
-                      await reminders.releasePlanCancellation({ planKey, cancellationToken });
+                      if (readRecordState(confirmed).plan.some(item => item.id === id)) {
+                          await reminders.releasePlanCancellation({ planKey, cancellationToken });
+                      }
                       return true;
                   };
               }

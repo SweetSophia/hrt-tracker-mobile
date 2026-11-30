@@ -363,13 +363,17 @@ test('notification targets wait through the intro and each can be confirmed sepa
     expect(await records(page)).toHaveLength(1);
 });
 
-test('a failed dose write survives navigation and retry logs exactly one dose', async ({ page }) => {
+test('a failed dose write survives navigation and record refresh, and retry logs exactly one dose', async ({
+    page,
+}) => {
     await launch(page);
     await openReminders(page);
-    await page.evaluate(target => {
+    await page.evaluate(pending => {
         window.__reminderHarness.failNextDoseWrite();
-        window.__reminderHarness.open([target]);
-    }, targets[0]);
+        window.__reminderHarness.open(pending);
+    }, targets);
+    await expect(review(page)).toContainText('08:00');
+    await expect.poll(() => page.evaluate(() => window.__reminderHarness.acknowledged)).toEqual([targets[0].token]);
     await review(page).getByRole('button', { name: 'Took it', exact: true }).click();
     await expect(review(page).getByRole('alert')).toContainText('Changes could not be saved');
     expect(await records(page)).toEqual([]);
@@ -378,7 +382,19 @@ test('a failed dose write survives navigation and retry logs exactly one dose', 
     await page.getByRole('button', { name: 'Overview', exact: true }).click();
     await expect(review(page).getByRole('alert')).toContainText('Changes could not be saved');
     await expect(review(page)).toBeFocused();
+
+    const refresh = page.getByRole('button', { name: 'Refresh records', exact: true });
+    await refresh.click();
+    await expect(refresh).toHaveCount(0);
+    await expect(review(page)).toContainText('08:00');
+    await expect(review(page).getByRole('alert')).toContainText('Changes could not be saved');
+    await expect(review(page)).toBeFocused();
+    expect(await records(page)).toEqual([]);
+
     await review(page).getByRole('button', { name: 'Retry', exact: true }).click();
+    await expect(review(page)).toContainText('10:00');
+    await expect(review(page).getByRole('button', { name: 'Took it', exact: true })).toBeVisible();
+    await review(page).getByRole('button', { name: 'Cancel', exact: true }).click();
     await expect(review(page)).toHaveCount(0);
     expect(await records(page)).toHaveLength(1);
 });
@@ -699,6 +715,28 @@ test.describe('a daylight-saving gap that crosses midnight', () => {
         });
     }
 
+    test('keeps the active untimed plan available beside the previous day’s skipped slot', async ({ page }) => {
+        const skip = { slot: `${logicalDay}T23:30`, eventId: null };
+        const fixturePlan = [
+            {
+                ...shiftedPlan,
+                schedule: [
+                    ...shiftedPlan.schedule!,
+                    { everyDays: 1, timesPerDay: 1, effectiveOn: nextDay, firstDay: nextDay, clockTimes: [] },
+                ],
+                outcomes: [skip],
+            },
+        ];
+        await launch(page, { fixtureNow, fixturePlan });
+        const undoSkip = page.getByRole('button', { name: 'Undo skip', exact: true });
+        await expect(undoSkip).toBeVisible();
+        await page.getByRole('button', { name: 'Took it', exact: true }).click();
+        await expect.poll(() => records(page)).toHaveLength(1);
+        await expect(undoSkip).toBeVisible();
+        const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('hrt-plan') ?? '[]') as PlanItem[]);
+        expect(saved[0].outcomes).toEqual([skip]);
+    });
+
     test('exports the remaining old appointment before an edit takes effect', async ({ page }) => {
         const fixturePlan = [
             {
@@ -930,14 +968,21 @@ test.describe('deleting a plan on Android', () => {
         await expect.poll(() => scheduleSizes(page)).toEqual([4, 2, 2, 0]);
     });
 
-    test('waits for cancellation before deleting a plan without dose times', async ({ page }) => {
+    test('settles cancellation at the next revision even when the deleted plan had no dose times', async ({ page }) => {
         const untimed: PlanItem = { ...plan[0], id: 'synthetic-untimed-plan', schedule: undefined };
         await launch(page, { reminders: true, planCancellation: 'hold', fixturePlan: [untimed] });
         await expect.poll(() => scheduleSizes(page)).toEqual([0]);
+        const [recordRevision] = await page.evaluate(() => window.__reminderHarness.scheduleRevisions);
+        expect(Number.isSafeInteger(recordRevision)).toBe(true);
         await deleteTestPlan(page);
         await expect.poll(() => page.evaluate(() => window.__reminderHarness.cancelPlans.length)).toBe(1);
         expect(await persistedPlan(page)).toHaveLength(1);
         await page.evaluate(() => window.__reminderHarness.releaseCancelPlan());
         await expect.poll(() => persistedPlan(page)).toEqual([]);
+        await expect.poll(() => scheduleSizes(page)).toEqual([0, 0]);
+        expect(await page.evaluate(() => window.__reminderHarness.scheduleRevisions)).toEqual([
+            recordRevision,
+            Number(recordRevision) + 1,
+        ]);
     });
 });

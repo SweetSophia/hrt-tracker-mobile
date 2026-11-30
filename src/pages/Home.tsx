@@ -564,26 +564,25 @@ const Home: React.FC<HomeProps> = ({
                                     const exactH = exactMs / 3600000;
                                     const label = planItemLabel(item, plan, t);
                                     const agenda = planAgenda(item, events, exactMs);
-                                    if (agenda) {
-                                        return (
-                                            <TimedPlanRow
-                                                key={item.id}
-                                                item={item}
-                                                label={label}
-                                                agenda={agenda}
-                                                nowH={exactH}
-                                                undoableDoseIds={undoableDoseIds}
-                                                onLog={onLogPlanItem}
-                                                onSkip={onSkipPlanOccurrence}
-                                                onUndo={onUndoPlanLog}
-                                                onEdit={onEditEvent}
-                                            />
-                                        );
-                                    }
+                                    const active = planScheduleOn(item.schedule, localPlanDay(exactMs));
+                                    const timedRow = agenda && (
+                                        <TimedPlanRow
+                                            key={item.id}
+                                            item={item}
+                                            label={label}
+                                            agenda={agenda}
+                                            nowH={exactH}
+                                            undoableDoseIds={undoableDoseIds}
+                                            onLog={onLogPlanItem}
+                                            onSkip={onSkipPlanOccurrence}
+                                            onUndo={onUndoPlanLog}
+                                            onEdit={onEditEvent}
+                                        />
+                                    );
+                                    // A clock gap can carry a timed row into a day with an active untimed plan.
+                                    if (timedRow && active?.clockTimes.length !== 0) return timedRow;
                                     const st = planStatus(item, events, exactH);
-                                    const cadence =
-                                        planScheduleOn(item.schedule, localPlanDay(exactMs))?.everyDays ??
-                                        item.everyDays;
+                                    const cadence = active?.everyDays ?? item.everyDays;
                                     const sentence =
                                         st.kind === 'taken'
                                             ? 'plan.taken'
@@ -670,8 +669,8 @@ const Home: React.FC<HomeProps> = ({
                                             </span>
                                         </>
                                     );
-                                    return (
-                                        <div key={item.id} className="flex items-center justify-between gap-3 py-1.5">
+                                    const untimedRow = (
+                                        <div className="flex items-center justify-between gap-3 py-1.5">
                                             {loggedToday ? (
                                                 <button
                                                     type="button"
@@ -713,6 +712,12 @@ const Home: React.FC<HomeProps> = ({
                                                 </span>
                                             </div>
                                         </div>
+                                    );
+                                    return (
+                                        <React.Fragment key={item.id}>
+                                            {untimedRow}
+                                            {timedRow}
+                                        </React.Fragment>
                                     );
                                 })}
                                 {/* Each line leads to the stock it is about, so the medicine

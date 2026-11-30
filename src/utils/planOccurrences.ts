@@ -297,9 +297,16 @@ export function planAgenda(
     }
     const allById = new Map(matching.map(event => [event.id, event]));
     const matchDay = createPlanDayMatcher(item, dosesOn, allById, nowH);
-    const today = matchDay(day, slots).map<PlanOccurrenceRow>(row => {
-        const { event, ...pending } = row;
-        if (!event || event.timeH <= nowH) return row;
+    const rows = matchDay(day, slots);
+    // The resolved day's match carries over assignments already made on the nominal day.
+    // Use that match for slots shifted into tomorrow so future entries reserve the same slot in both agendas.
+    const tomorrowRows = rows.some(row => row.status === 'pending' && localPlanDay(row.ms) === tomorrow)
+        ? matchDay(tomorrow)
+        : [];
+    const today = rows.map<PlanOccurrenceRow>(row => {
+        const assigned = tomorrowRows.find(candidate => candidate.slot === row.slot) ?? row;
+        const { event, ...pending } = assigned;
+        if (!event || event.timeH <= nowH) return assigned;
         return { ...pending, status: 'pending', scheduledEvent: event };
     });
     return { today };

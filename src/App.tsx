@@ -5,6 +5,7 @@ import {
     usePortablePreference,
     useDevicePreference,
     useApplicationRuntime,
+    useRecordController,
 } from './contexts/RecordsContext';
 import {
     Suspense,
@@ -31,7 +32,6 @@ import { v4 as uuidv4 } from 'uuid';
 import { PlanItem, planEvent } from './utils/plan';
 import type { PlanOccurrence } from './utils/planOccurrences';
 import { resolveReminder } from './utils/doseReminders';
-import type { DoseReminderOpen } from './platform/contracts/doseReminders';
 import { parseCloudBackup } from './utils/cloudBackup';
 import {
     classifyCompleteBackupOutcome,
@@ -130,6 +130,21 @@ const AppContent = ({ session }: { session: UiSession }) => {
     // on the plan's doses. Off unless switched on in Settings; a display
     // preference, so it stays on the device. ---
     const runtime = useApplicationRuntime();
+    const { controller, state: records } = useRecordController();
+    const recordScope = records.status === 'ready' ? records.scope : undefined;
+    const mountedRecordScope = useRef<typeof recordScope>(undefined);
+    useLayoutEffect(() => {
+        mountedRecordScope.current = recordScope;
+        return () => {
+            mountedRecordScope.current = undefined;
+        };
+    }, [recordScope]);
+    const hasCurrentRecords = useCallback(() => {
+        const current = controller.getState();
+        return (
+            current.status === 'ready' && current.scope === recordScope && mountedRecordScope.current === recordScope
+        );
+    }, [controller, recordScope]);
     const androidUpdates = useAndroidUpdates(runtime.androidUpdates);
     const [showPrediction, setShowPrediction] = usePortablePreference('app-show-prediction', raw => raw === 'true');
 
@@ -311,28 +326,11 @@ const AppContent = ({ session }: { session: UiSession }) => {
 
     // --- First run ---
     const [showOnboarding, setShowOnboarding] = useState(() => shouldShowOnboarding(runtime));
-    const [reminderTargets, setReminderTargets] = useState<DoseReminderOpen[]>([]);
-    const [reminderSave, setReminderSave] = useState<{ token: string; status: 'saving' | 'failed' }>();
-    const reminderTarget = reminderTargets[0];
-    const reminderSaveStatus = reminderSave?.token === reminderTarget?.token ? reminderSave?.status : undefined;
-    const reminderAction = useRef<{ target: DoseReminderOpen; saving: boolean } | null>(null);
-    // The queue head owns the save across review unmounts. Invalidate its action
-    // when the head changes or AppContent leaves.
-    useLayoutEffect(() => {
-        reminderAction.current = reminderTarget ? { target: reminderTarget, saving: false } : null;
-        return () => {
-            reminderAction.current = null;
-        };
-    }, [reminderTarget]);
-    const dismissReminder = (target: DoseReminderOpen) => {
-        reminderAction.current = null;
-        setReminderTargets(queue => (queue[0] === target ? queue.slice(1) : queue));
-        setReminderSave(save => (save?.token === target.token ? undefined : save));
-    };
+    const reminderReview = session.reminderReview;
+    const reminder = useSyncExternalStore(reminderReview.subscribe, reminderReview.getSnapshot);
+    const reminderTarget = reminder?.target;
     const closeReminder = () => {
-        const action = reminderAction.current;
-        if (!action || action.target !== reminderTarget || action.saving) return;
-        dismissReminder(action.target);
+        if (reminder && reminder.saveStatus !== 'saving' && hasCurrentRecords()) reminderReview.replaceHead(reminder);
     };
     const [shortcutNotice, setShortcutNotice] = useState(0);
     useEffect(() => {
@@ -374,9 +372,8 @@ const AppContent = ({ session }: { session: UiSession }) => {
             channel: t('doseReminder.channel'),
         },
         target => {
-            setReminderTargets(queue =>
-                queue.some(queued => queued.token === target.token) ? queue : [...queue, target],
-            );
+            if (!hasCurrentRecords()) return;
+            reminderReview.enqueue(target);
             if (showOnboarding) return;
             refreshCurrentTime();
             // Keep an existing editor intact. The reminder will be waiting in Overview.
@@ -400,8 +397,8 @@ const AppContent = ({ session }: { session: UiSession }) => {
     const acknowledgeReminder = doseReminders?.acknowledgeOpen;
     const presentedToken = canPresentReminder ? reminderTarget?.token : undefined;
     useEffect(() => {
-        if (presentedToken) acknowledgeReminder?.(presentedToken);
-    }, [acknowledgeReminder, presentedToken]);
+        if (presentedToken && hasCurrentRecords()) acknowledgeReminder?.(presentedToken);
+    }, [acknowledgeReminder, hasCurrentRecords, presentedToken]);
 
     // --- Developer mode (unlocks the milk tea easter egg) ---
     const [devMode, setDevMode] = useDevicePreference('app-dev-mode', raw => raw === 'true');
@@ -749,32 +746,23 @@ const AppContent = ({ session }: { session: UiSession }) => {
     // three doses in a day are three taps and three undos.
     const [planLogs, setPlanLogs] = useState<{ eventId: string; addedIds: string[] }[]>([]);
     // Overview and reminder confirmation share a write for the same slot and record scope.
-    const pendingPlanItems = useRef(new Map<string, Promise<boolean>>());
     const handleLogPlanItem = (item: PlanItem, occurrence?: PlanOccurrence): Promise<boolean> => {
-        const actionId = occurrence?.id ?? item.id;
-        const actionKey = `${scope}|${actionId}`;
-        const running = pendingPlanItems.current.get(actionKey);
-        if (running) return running;
-        const write = (async () => {
+        if (!hasCurrentRecords()) return Promise.resolve(false);
+        return reminderReview.runPlanWrite(occurrence?.id ?? item.id, async () => {
             const eventId = uuidv4();
             const addedIds = occurrence
                 ? await changePlanOccurrence(item.id, occurrence.slot, { kind: 'take', eventId, removalId: uuidv4() })
                 : await addEvents([planEvent(item, eventId, Date.now())], item.replacePreviousPatch);
             if (!addedIds?.length) return false;
-            setPlanLogs(logs => [...logs, { eventId, addedIds }]);
+            if (hasCurrentRecords()) setPlanLogs(logs => [...logs, { eventId, addedIds }]);
             return true;
-        })().finally(() => {
-            pendingPlanItems.current.delete(actionKey);
         });
-        pendingPlanItems.current.set(actionKey, write);
-        return write;
     };
     const confirmReminder = async () => {
-        const action = reminderAction.current;
-        if (!action || action.target !== reminderTarget || action.saving) return;
-        const { target } = action;
-        action.saving = true;
-        setReminderSave({ token: target.token, status: 'saving' });
+        if (!reminder || reminder.saveStatus === 'saving' || !hasCurrentRecords()) return;
+        const { target } = reminder;
+        const attempt = { target, saveStatus: 'saving' } as const;
+        if (!reminderReview.replaceHead(reminder, attempt)) return;
         let saved: boolean;
         try {
             const match = resolveReminder(target, mode, plan, events, Date.now());
@@ -782,13 +770,7 @@ const AppContent = ({ session }: { session: UiSession }) => {
         } catch {
             saved = false;
         }
-        if (reminderAction.current !== action) return;
-        if (saved) {
-            dismissReminder(target);
-            return;
-        }
-        action.saving = false;
-        setReminderSave({ token: target.token, status: 'failed' });
+        reminderReview.replaceHead(attempt, saved ? undefined : { target, saveStatus: 'failed' });
     };
     const handleUndoPlanLog = async (eventId: string) => {
         const log = planLogs.find(entry => entry.eventId === eventId);
@@ -1106,8 +1088,8 @@ const AppContent = ({ session }: { session: UiSession }) => {
                             key={reminderTarget.token}
                             match={resolveReminder(reminderTarget, mode, plan, events, currentTime.getTime())}
                             plan={plan}
-                            saving={reminderSaveStatus === 'saving'}
-                            failed={reminderSaveStatus === 'failed'}
+                            saving={reminder.saveStatus === 'saving'}
+                            failed={reminder.saveStatus === 'failed'}
                             onClose={closeReminder}
                             onConfirm={() => void confirmReminder()}
                         />
@@ -1150,9 +1132,9 @@ const AppContent = ({ session }: { session: UiSession }) => {
                                 regimens={regimens}
                                 plan={plan}
                                 onLogPlanItem={(item, occurrence) => {
-                                    void handleLogPlanItem(item, occurrence).catch(() =>
-                                        showDialog('alert', t('storage.save_failed')),
-                                    );
+                                    void handleLogPlanItem(item, occurrence).catch(() => {
+                                        if (hasCurrentRecords()) showDialog('alert', t('storage.save_failed'));
+                                    });
                                 }}
                                 onSkipPlanOccurrence={(item, occurrence, restore) =>
                                     void changePlanOccurrence(item.id, occurrence.slot, {
@@ -1561,6 +1543,16 @@ const getShareRoute = (): { isShareRoute: boolean; token: string | null; shareKe
 
 const App = () => {
     const [session] = useState(() => new UiSession());
+    const { controller } = useApplicationRuntime();
+    useLayoutEffect(() => {
+        // Observe scope changes while RecordBoundary has AppContent unmounted.
+        const syncScope = () => {
+            const state = controller.getState();
+            session.reminderReview.setScope(state.status === 'idle' ? undefined : state.scope);
+        };
+        syncScope();
+        return controller.subscribe(syncScope);
+    }, [controller, session]);
     const [shareRoute, setShareRoute] = useState(getShareRoute);
     useEffect(() => {
         const updateRoute = () => setShareRoute(getShareRoute());

@@ -65,7 +65,7 @@ final class DoseReminders {
     private record Copy(String title, String body, String channel) {}
     private record Config(List<Series> series, Copy copy) {}
 
-    private record Target(String planKey, int day, int minuteOfDay) {
+    record Target(String planKey, int day, int minuteOfDay) {
         String key() { return planKey + "/" + day + "/" + minuteOfDay; }
 
         JSONObject json() throws JSONException {
@@ -73,8 +73,31 @@ final class DoseReminders {
         }
     }
 
-    private record Delivery(Target target, String token, boolean posted) {
+    enum DeliveryState { PENDING, POSTED, REARMING }
+
+    record Delivery(Target target, String token, DeliveryState state) {
+        static Delivery claim(Target target) {
+            return new Delivery(target, UUID.randomUUID().toString(), DeliveryState.PENDING);
+        }
+
         String tag() { return "reminder/" + token; }
+        boolean pending() { return state == DeliveryState.PENDING; }
+        boolean posted() { return state == DeliveryState.POSTED; }
+
+        boolean matchesOpen(String candidate) {
+            return state != DeliveryState.REARMING && !token.isEmpty() && token.equals(candidate);
+        }
+
+        Delivery rearm() {
+            return new Delivery(target, token, DeliveryState.REARMING);
+        }
+
+        Delivery afterRetraction(long at, long now, boolean current) {
+            if (!current || at < now - LATE_WINDOW_MS) return null;
+            // Keep the slot reserved until its corrected time, after the obsolete tag has been canceled.
+            if (at > now) return new Delivery(target, "", DeliveryState.REARMING);
+            return claim(target);
+        }
     }
 
     enum SyncResult { READY, RECOVERING, INCOMPLETE, NOT_SAVED }
@@ -133,21 +156,24 @@ final class DoseReminders {
         return true;
     }
 
-    static synchronized String cancelPlan(Context context, String planKey, long recordRevision) throws JSONException {
+    static synchronized String cancelPlan(Context context, String planKey, long recordRevision, Object owner)
+        throws JSONException {
         if (!PLAN_KEY.matcher(planKey).matches()) throw new JSONException("Invalid reminder plan");
         SharedPreferences preferences = prefs(context);
         if (PLAN_CHANGES.isStale(recordRevision, preferences.getLong(RECORD_REVISION, -1L))) return null;
         if (!preferences.getBoolean("enabled", false)) {
             // Remember the deletion if reminders are enabled before the record commit finishes.
-            return PLAN_CHANGES.recordCancellation(planKey, recordRevision);
+            return PLAN_CHANGES.recordCancellation(planKey, recordRevision, owner);
         }
 
         Map<String, Long> pending = cancellations(preferences);
+        // The confirmed revision already supersedes cancellations from older snapshots.
+        pending.values().removeIf(revision -> revision < recordRevision);
         pending.put(planKey, recordRevision);
         String updated = omitPlan(preferences.getString("config", null), planKey);
         armRecovery(context, 0);
-        if (!saveSchedule(preferences, updated, pending, recordRevision)) return null;
-        String token = PLAN_CHANGES.recordCancellation(planKey, recordRevision);
+        if (!saveSchedule(context, preferences, updated, pending, recordRevision)) return null;
+        String token = PLAN_CHANGES.recordCancellation(planKey, recordRevision, owner);
         try {
             refresh(context, false);
         } catch (RuntimeException unavailable) {
@@ -156,18 +182,23 @@ final class DoseReminders {
         return token;
     }
 
-    static synchronized boolean releasePlanCancellation(Context context, String planKey, String token)
+    static synchronized boolean releasePlanCancellation(Context context, String planKey, String token, Object owner)
         throws JSONException {
-        if (!PLAN_CHANGES.ownsCancellation(planKey, token)) return true;
+        if (!PLAN_CHANGES.ownsCancellation(planKey, token, owner)) return true;
         if (PLAN_CHANGES.lastCancellation(planKey)) {
             SharedPreferences preferences = prefs(context);
             Map<String, Long> pending = cancellations(preferences);
-            if (pending.remove(planKey) != null && !saveSchedule(preferences, preferences.getString("config", null),
+            if (pending.remove(planKey) != null && !saveSchedule(context, preferences, preferences.getString("config", null),
                 pending, preferences.getLong(RECORD_REVISION, -1L))) return false;
         }
         // Rules are resent only from the active confirmed records. The saved schedule stays pruned until then.
-        PLAN_CHANGES.releaseCancellation(planKey, token);
+        PLAN_CHANGES.releaseCancellation(planKey, token, owner);
         return true;
+    }
+
+    static synchronized void abandonPlanCancellations(Object owner) {
+        // Keep the durable schedule pruned until a replacement reads the confirmed records.
+        PLAN_CHANGES.abandonOwner(owner);
     }
 
     static synchronized SyncResult replace(Context context, JSONArray rules, JSONObject text, long recordRevision)
@@ -199,7 +230,7 @@ final class DoseReminders {
             });
         // A first schedule has no existing wakeup to recover a process death after this commit.
         armRecovery(context, 0);
-        if (!saveSchedule(preferences, snapshot.toString(), pending, recordRevision)) return SyncResult.NOT_SAVED;
+        if (!saveSchedule(context, preferences, snapshot.toString(), pending, recordRevision)) return SyncResult.NOT_SAVED;
         PLAN_CHANGES.recordSnapshot(recordRevision);
         try {
             createChannel(context, copy);
@@ -261,24 +292,54 @@ final class DoseReminders {
         return pending;
     }
 
-    private static boolean saveSchedule(SharedPreferences preferences, String config, Map<String, Long> pending,
-        long recordRevision) {
+    private static boolean saveSchedule(Context context, SharedPreferences preferences, String config,
+        Map<String, Long> pending, long recordRevision) throws JSONException {
         String previousConfig = preferences.getString("config", null);
         String previousPending = preferences.getString(CANCELED_PLANS, null);
         long previousRevision = preferences.getLong(RECORD_REVISION, -1L);
         String savedPending = pending.isEmpty() ? null : new JSONObject(pending).toString();
         if (Objects.equals(config, previousConfig) && Objects.equals(savedPending, previousPending)
             && recordRevision == previousRevision) return true;
-        if (preferences.edit().putString("config", config).putString(CANCELED_PLANS, savedPending)
-            .putLong(RECORD_REVISION, recordRevision).commit()) return true;
+        SharedPreferences.Editor edit = preferences.edit().putString("config", config)
+            .putString(CANCELED_PLANS, savedPending).putLong(RECORD_REVISION, recordRevision);
+        String previousLedger = null;
+        if (previousPending != null && !previousPending.equals(savedPending)) {
+            Set<String> settled = cancellations(preferences).keySet();
+            settled.removeAll(pending.keySet());
+            String ledger = retireCanceledDeliveries(context, preferences, settled);
+            if (ledger != null) {
+                previousLedger = preferences.getString("deliveries", "[]");
+                edit.putString("deliveries", ledger);
+            }
+        }
+        if (edit.commit()) return true;
 
         // SharedPreferences changes its in-process values even when a disk write fails.
         SharedPreferences.Editor restore = preferences.edit().putString("config", previousConfig)
             .putString(CANCELED_PLANS, previousPending);
+        if (previousLedger != null) restore.putString("deliveries", previousLedger);
         if (previousRevision < 0) restore.remove(RECORD_REVISION);
         else restore.putLong(RECORD_REVISION, previousRevision);
         restore.apply();
         return false;
+    }
+
+    private static String retireCanceledDeliveries(Context context, SharedPreferences preferences,
+        Set<String> settled) throws JSONException {
+        if (settled.isEmpty()) return null;
+        // Clear any tags left by an interrupted cancellation before its tombstone stops blocking opens.
+        List<Delivery> kept = new ArrayList<>();
+        boolean changed = false;
+        for (Delivery delivery : deliveries(preferences)) {
+            if (!settled.contains(delivery.target().planKey()) || (delivery.posted() && delivery.token().isEmpty())) {
+                kept.add(delivery);
+                continue;
+            }
+            cancelNotification(context, delivery);
+            if (delivery.posted()) kept.add(new Delivery(delivery.target(), "", DeliveryState.POSTED));
+            changed = true;
+        }
+        return changed ? deliveryJson(kept).toString() : null;
     }
 
     static synchronized void clockChanged(Context context, boolean timezoneChanged) {
@@ -344,23 +405,28 @@ final class DoseReminders {
         long cursor = Math.min(preferences.getLong("cursor", now), now);
         if (!allowed) cursor = now;
         long earliest = Math.max(cursor, now - LATE_WINDOW_MS);
+        long next = Long.MAX_VALUE;
         Map<String, Delivery> ledger = new HashMap<>();
         for (Delivery sent : deliveries(preferences)) {
             Target target = sent.target();
             long at = ReminderSchedule.atTime(target.day(), target.minuteOfDay(), zone);
             boolean current = ReminderSchedule.dayAt(at, zone) == day && contains(config, target);
-            if (!current || !ReminderSchedule.retainDelivery(sent.posted(), at, now, LATE_WINDOW_MS)) {
+            if (sent.state() == DeliveryState.REARMING) {
+                cancelNotification(context, sent);
+                sent = sent.afterRetraction(at, now, current);
+                if (sent == null) continue;
+                if (sent.state() == DeliveryState.REARMING) next = Math.min(next, at);
+            } else if (!current || !ReminderSchedule.retainDelivery(sent.posted(), at, now, LATE_WINDOW_MS)) {
                 cancelNotification(context, sent);
                 if (!sent.posted()) continue;
-                sent = new Delivery(target, "", true);
+                sent = new Delivery(target, "", DeliveryState.POSTED);
             } else if (!allowed && sent.posted()) {
                 cancelNotification(context, sent);
-                sent = new Delivery(target, "", true);
+                sent = new Delivery(target, "", DeliveryState.POSTED);
             }
             if (Math.abs((long) target.day() - day) <= 2) ledger.put(target.key(), sent);
         }
 
-        long next = Long.MAX_VALUE;
         // Continue to the next slot while Android notifications are blocked. A later wake
         // can observe restored access even when the app never returns to the foreground.
         for (Series entry : config.series()) {
@@ -373,7 +439,7 @@ final class DoseReminders {
                 if (at > after && (at > now || ReminderSchedule.dayAt(at, zone) == day)
                     && !ledger.containsKey(target.key())) {
                     if (allowed && fire && at <= now) {
-                        ledger.put(target.key(), new Delivery(target, UUID.randomUUID().toString(), false));
+                        ledger.put(target.key(), Delivery.claim(target));
                     } else {
                         next = Math.min(next, at);
                         break;
@@ -384,7 +450,7 @@ final class DoseReminders {
         }
         SharedPreferences.Editor reviewed = preferences.edit().putLong("cursor", fire ? now : cursor)
             .putLong("wallSample", now).putLong("elapsedSample", SystemClock.elapsedRealtime());
-        boolean pendingDelivery = ledger.values().stream().anyMatch(delivery -> !delivery.posted());
+        boolean pendingDelivery = ledger.values().stream().anyMatch(Delivery::pending);
         if (pendingDelivery) {
             // Keep a wake armed through a delivery failure, up to the slot's delivery deadline.
             int pendingAttempt = ReminderRecovery.forPendingDelivery(recoveryAttempt);
@@ -404,10 +470,10 @@ final class DoseReminders {
         boolean complete = true;
         for (Map.Entry<String, Delivery> entry : ledger.entrySet()) {
             Delivery delivery = entry.getValue();
-            if (delivery.posted()) continue;
+            if (!delivery.pending()) continue;
             createChannel(context, copy);
             if (post(context, delivery, copy)) {
-                entry.setValue(new Delivery(delivery.target(), delivery.token(), true));
+                entry.setValue(new Delivery(delivery.target(), delivery.token(), DeliveryState.POSTED));
                 changed = true;
             } else {
                 complete = false;
@@ -420,9 +486,10 @@ final class DoseReminders {
     static synchronized boolean recognizesOpen(Context context, String token) throws JSONException {
         if (token.isEmpty() || !enabled(context)) return false;
         SharedPreferences preferences = prefs(context);
-        Set<String> canceled = cancellations(preferences).keySet();
-        return deliveries(preferences).stream().anyMatch(delivery -> token.equals(delivery.token())
-            && !canceled.contains(delivery.target().planKey()));
+        for (Delivery delivery : deliveries(preferences)) {
+            if (delivery.matchesOpen(token)) return canOpenTarget(preferences, delivery.target());
+        }
+        return false;
     }
 
     static synchronized JSONObject open(Context context, String token) throws JSONException {
@@ -431,8 +498,8 @@ final class DoseReminders {
         List<Delivery> ledger = deliveries(preferences);
         for (int index = 0; index < ledger.size(); index++) {
             Delivery sent = ledger.get(index);
-            if (!token.equals(sent.token())) continue;
-            if (cancellations(preferences).containsKey(sent.target().planKey())) return null;
+            if (!sent.matchesOpen(token)) continue;
+            if (!canOpenTarget(preferences, sent.target())) return null;
             if (rearmIfEarly(context, preferences, ledger, index)) return null;
             return sent.target().json().put("token", token);
         }
@@ -445,13 +512,13 @@ final class DoseReminders {
         List<Delivery> ledger = deliveries(preferences);
         for (int index = 0; index < ledger.size(); index++) {
             Delivery sent = ledger.get(index);
-            if (!token.equals(sent.token())) continue;
+            if (!sent.matchesOpen(token)) continue;
             // The clock may have changed while the WebView was waiting to show the review.
             if (rearmIfEarly(context, preferences, ledger, index)) return;
             String previous = preferences.getString("deliveries", "[]");
             // The review is already visible. Clear the alert before retiring its token.
             cancelNotification(context, sent);
-            ledger.set(index, new Delivery(sent.target(), "", true));
+            ledger.set(index, new Delivery(sent.target(), "", DeliveryState.POSTED));
             if (!saveLedger(preferences.edit(), ledger)) {
                 preferences.edit().putString("deliveries", previous).apply();
                 throw new JSONException("Could not save reminder acknowledgement");
@@ -473,8 +540,8 @@ final class DoseReminders {
         String previous = preferences.getString("deliveries", "[]");
         long previousCursor = preferences.getLong("cursor", now);
         armRecovery(context, 0);
-        // Keep the old tag available for cancellation if reconciliation is interrupted.
-        ledger.set(index, new Delivery(target, sent.token(), false));
+        // Retire the tap token and keep its tag retractable in the same commit.
+        ledger.set(index, sent.rearm());
         SharedPreferences.Editor edit = preferences.edit().putLong("cursor", Math.min(previousCursor, now));
         if (!saveLedger(edit, ledger)) {
             preferences.edit().putString("deliveries", previous).putLong("cursor", previousCursor).apply();
@@ -482,6 +549,11 @@ final class DoseReminders {
         }
         refresh(context, false);
         return true;
+    }
+
+    private static boolean canOpenTarget(SharedPreferences preferences, Target target) throws JSONException {
+        // A successor snapshot can clear a cancellation marker before the old ledger is reconciled.
+        return !cancellations(preferences).containsKey(target.planKey()) && contains(config(preferences), target);
     }
 
     private static boolean contains(Config config, Target target) {
@@ -642,7 +714,9 @@ final class DoseReminders {
             for (int index = 0; index < rows.length(); index++) {
                 JSONObject row = rows.getJSONObject(index);
                 Target target = new Target(row.getString("planKey"), row.getInt("day"), row.getInt("minuteOfDay"));
-                result.add(new Delivery(target, row.getString("token"), row.optBoolean("posted", true)));
+                DeliveryState state = row.optBoolean("posted", true) ? DeliveryState.POSTED : DeliveryState.PENDING;
+                if (row.optBoolean("rearming", false)) state = DeliveryState.REARMING;
+                result.add(new Delivery(target, row.getString("token"), state));
             }
         } catch (JSONException invalid) {
             result.clear();
@@ -653,7 +727,9 @@ final class DoseReminders {
     private static JSONArray deliveryJson(Iterable<Delivery> deliveries) throws JSONException {
         JSONArray result = new JSONArray();
         for (Delivery delivery : deliveries) {
-            result.put(delivery.target().json().put("token", delivery.token()).put("posted", delivery.posted()));
+            JSONObject row = delivery.target().json().put("token", delivery.token()).put("posted", delivery.posted());
+            if (delivery.state() == DeliveryState.REARMING) row.put("rearming", true);
+            result.put(row);
         }
         return result;
     }

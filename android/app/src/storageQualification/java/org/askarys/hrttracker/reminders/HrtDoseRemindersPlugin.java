@@ -29,6 +29,7 @@ public final class HrtDoseRemindersPlugin extends Plugin {
     private static final Pattern OPEN_PATH = Pattern.compile("/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}");
     private boolean supported;
     private volatile boolean destroyed;
+    private final Object cancellationOwner = new Object();
     // Only the reminder worker reads or changes this queue.
     private final ArrayDeque<String> pendingTokens = new ArrayDeque<>();
 
@@ -63,6 +64,8 @@ public final class HrtDoseRemindersPlugin extends Plugin {
 
     @Override protected void handleOnDestroy() {
         destroyed = true;
+        Object owner = cancellationOwner;
+        DoseReminders.WORKER.execute(() -> DoseReminders.abandonPlanCancellations(owner));
     }
 
     private void acceptOpen(Intent intent) {
@@ -119,7 +122,7 @@ public final class HrtDoseRemindersPlugin extends Plugin {
         onWorker(call, () -> {
             try {
                 String token = call.getData().get("planKey") instanceof String planKey
-                    ? DoseReminders.cancelPlan(getContext(), planKey, recordRevision(call)) : null;
+                    ? DoseReminders.cancelPlan(getContext(), planKey, recordRevision(call), cancellationOwner) : null;
                 if (token != null) call.resolve(new JSObject().put("cancellationToken", token));
                 else reject(call);
             } catch (JSONException invalid) {
@@ -133,7 +136,7 @@ public final class HrtDoseRemindersPlugin extends Plugin {
             try {
                 if (call.getData().get("planKey") instanceof String planKey
                     && call.getData().get("cancellationToken") instanceof String token
-                    && DoseReminders.releasePlanCancellation(getContext(), planKey, token)) call.resolve();
+                    && DoseReminders.releasePlanCancellation(getContext(), planKey, token, cancellationOwner)) call.resolve();
                 else reject(call);
             } catch (JSONException invalid) {
                 reject(call);

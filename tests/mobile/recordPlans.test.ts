@@ -14,7 +14,7 @@ import type { RecordScope } from '../../src/records/scope';
 import { emptySyncState, emptyTombstones } from '../../src/utils/syncMerge';
 import { COMPLETE_BACKUP_FORMAT } from '../../src/utils/backupBundle';
 import { planOccurrenceEdit } from '../../src/records/commands';
-import { draftToItem, freshDraft } from '../../src/utils/plan';
+import { draftToItem, freshDraft, planEvent } from '../../src/utils/plan';
 
 export const scope: RecordScope = { backend: 'offline', owner: 'local', mode: 'transfem' };
 const ns = recordNamespace(scope);
@@ -139,6 +139,32 @@ it.each([
         const result = planOccurrenceEdit(input, item.id, slot, action, stamp);
         expect(result.result).toBeNull();
         expect(result.changes.every(change => !Object.keys(change.puts).length && !change.removes.length)).toBe(true);
+    }
+});
+
+it('blocks recording and skipping a shifted slot reserved by a future dose across midnight in Nuuk', () => {
+    const timezone = process.env.TZ;
+    process.env.TZ = 'America/Nuuk';
+    try {
+        const stamp = new Date('2026-03-28T22:30:00').getTime();
+        const item = draftToItem(
+            { ...freshDraft(Route.oral, Ester.E2), clockTimes: ['23:30'] },
+            'pill',
+            undefined,
+            stamp,
+        )!;
+        const scheduled = planEvent(item, 'scheduled', new Date('2026-03-29T00:35:00').getTime());
+        const input = context({ 'hrt-plan': JSON.stringify([item]), 'hrt-events': JSON.stringify([scheduled]) });
+        for (const action of [{ kind: 'take', eventId: 'duplicate', removalId: 'remove' }, { kind: 'skip' }] as const) {
+            const result = planOccurrenceEdit(input, item.id, '2026-03-28T23:30', action, stamp);
+            expect(result.result).toBeNull();
+            expect(result.changes.every(change => !Object.keys(change.puts).length && !change.removes.length)).toBe(
+                true,
+            );
+        }
+    } finally {
+        if (timezone === undefined) delete process.env.TZ;
+        else process.env.TZ = timezone;
     }
 });
 

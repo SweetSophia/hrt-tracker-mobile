@@ -172,6 +172,49 @@ describe('timed medication plan', () => {
             process.env.TZ = 'America/Nuuk';
         });
 
+        it('reserves an after-midnight entry in the agenda on both dates and excludes its Android reminder', () => {
+            const item = plan();
+            const now = at(nominalDay, '22:30');
+            const due = at(resolvedDay, '00:30');
+            const events = [planEvent(item, 'future-manual', at(resolvedDay, '00:35'))];
+            const minuteOfDay = 23 * 60 + 30;
+            const rule = scheduleDoseReminders('transfem', [item], events, now).find(
+                candidate => candidate.minuteOfDay === minuteOfDay,
+            )!;
+            const day = reminderDay(now);
+            expect(rule.excludedDays).toEqual([day]);
+            expect(matchPlanDoses(item, events, now / 3600000)).toEqual([
+                { slot: shiftedSlot, ms: due, event: events[0] },
+            ]);
+            expect(
+                resolveReminder({ planKey: rule.planKey, day, minuteOfDay }, 'transfem', [item], events, due),
+            ).toBeUndefined();
+            for (const openedAt of [due, now]) {
+                const rows = planAgenda(item, events, openedAt)?.today ?? [];
+                expect(rows.filter(row => row.scheduledEvent)).toMatchObject([
+                    { slot: shiftedSlot, ms: due, status: 'pending', scheduledEvent: events[0] },
+                ]);
+            }
+        });
+
+        it('keeps the shifted slot open when a future entry belongs to a closer slot on its own date', () => {
+            const original = plan();
+            const now = at(nominalDay, '22:30');
+            const item = draftToItem(
+                { ...itemToDraft(original), clockTimes: ['00:45', '08:00'] },
+                original.id,
+                original,
+                now,
+            )!;
+            const dose = planEvent(item, 'future-manual', at(resolvedDay, '00:43'));
+            const shifted = planAgenda(item, [dose], now)?.today.find(row => row.slot === shiftedSlot);
+            expect(shifted?.status).toBe('pending');
+            expect(shifted?.scheduledEvent).toBeUndefined();
+            expect(matchPlanDoses(item, [dose], now / 3600000)).toEqual([
+                { slot: `${resolvedDay}T00:45`, ms: at(resolvedDay, '00:45'), event: dose },
+            ]);
+        });
+
         it('shows the inferred dose as logged after midnight when native reminders already exclude its slot', () => {
             const item = plan();
             const dose = planEvent(item, 'early-manual', at(nominalDay, '22:00'));
@@ -260,6 +303,35 @@ describe('timed medication plan', () => {
             expect(open).toContain('DTSTART:20260329T193000');
             expect(planToCalendar([item], [dose], words, now)).not.toContain('DTSTART:20260328T233000');
         });
+
+        it.each(['pending', 'skipped', 'linked', 'inferred', 'scheduled'] as const)(
+            'exports the carried appointment after midnight with a pending edit only if it is open (%s)',
+            status => {
+                const original = plan();
+                const now = at(resolvedDay, '00:10');
+                const item = draftToItem(
+                    { ...itemToDraft(original), clockTimes: ['08:15', '19:30'] },
+                    original.id,
+                    original,
+                    now,
+                )!;
+                const dose = planEvent(
+                    item,
+                    'existing-dose',
+                    status === 'scheduled' ? at(resolvedDay, '00:35') : at(nominalDay, '22:00'),
+                );
+                const events = status === 'pending' || status === 'skipped' ? [] : [dose];
+                if (status === 'skipped' || status === 'linked') {
+                    item.outcomes = [{ slot: shiftedSlot, eventId: status === 'skipped' ? null : dose.id }];
+                }
+                const starts = planToCalendar([item], events, { title: () => 'Medicine', note: 'Plan' }, now).match(
+                    /^DTSTART:.+$/gm,
+                );
+                expect(starts).toContain('DTSTART:20260329T080000');
+                expect(starts).toContain('DTSTART:20260330T081500');
+                expect(starts?.includes('DTSTART:20260328T233000')).toBe(status === 'pending');
+            },
+        );
     });
 
     it('exports chosen local times and omits a skipped occurrence even with a late matching dose', () => {

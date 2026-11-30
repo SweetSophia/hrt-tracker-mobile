@@ -37,7 +37,7 @@ Dose reminders are available in the Android release APK, the offline beta previe
 
 In **Medication plan**, turn on **Set dose times** for the doses you want to be reminded about. In **Settings → General**, turn on **Dose reminders** and allow notifications. The reminders work offline and follow the local times in the active tracker mode. A tap opens the slot in Overview for you to confirm.
 
-Deleting a medication plan cancels its reminders before saving the deletion. If deletion fails and the app confirms the plan is still saved, it reschedules upcoming reminders. Use **Refresh records** if the app needs another attempt to read the records or restore the schedule. If Android stops the app before saving the deletion, a fresh launch restores the schedule for the still-saved plan.
+Deleting a medication plan cancels its reminders before saving the deletion. If the app cannot confirm the save, use **Refresh records** to check whether the plan is still saved. The app restores upcoming reminders for a plan that remains saved. If rescheduling fails, use **Settings → General → Retry reminders**. If Android stops the app before the deletion saves, restarting the app restores the reminders for the still-saved plan.
 
 When precise alarm access is unavailable, Android can deliver reminders later than planned. Use **Allow precise timing** in Settings to open the Android permission screen. The app restores future reminders after a reboot once Android finishes starting up. **Remind me in my calendar** remains available from Medication plan. [Android alarm delivery](https://developer.android.com/develop/background-work/services/alarms)
 

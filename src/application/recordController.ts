@@ -220,6 +220,8 @@ export class RecordController {
                 checkAcknowledgement(session.snapshots, changes, snapshots);
                 session.snapshots = snapshots;
                 session.needsRefresh = false;
+                // A guarded write may change the native schedule even when its projected rules match.
+                if (recover) this.recoveryVersion++;
                 if (session.generation === this.generation) {
                     const pending = this.recoveries.get(scopeKey(session.scope));
                     this.publish({

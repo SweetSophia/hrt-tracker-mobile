@@ -144,7 +144,9 @@ function timedSeries(item: PlanItem, events: DoseEvent[], nowMs: number): Calend
     // Exclude covered slots and any remaining appointments that have already passed.
     const handled = new Set([
         ...handledPlanSlots(item, events, nowMs),
-        ...todayRows.filter(row => row.ms < nowMs).map(row => row.slot),
+        ...todayRows
+            .filter(row => row.status !== 'pending' || row.scheduledEvent || row.ms < nowMs)
+            .map(row => row.slot),
     ]);
     const repeating = planClockSeries(latest).map((series): CalendarSeries => {
         let first = nextClockSlot(series, firstDay);
