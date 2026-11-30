@@ -217,6 +217,16 @@ export function planOccurrencesOn(item: ScheduledItem, day: string): PlanOccurre
     );
 }
 
+/** A time in a clock gap can resolve on the following calendar day. Keep its original slot ID. */
+function planOccurrencesOnActualDay(
+    item: ScheduledItem,
+    day: string,
+    planned = planOccurrencesOn(item, day),
+): PlanOccurrence[] {
+    const previousDay = dayString(dayNumber(day) - 1);
+    return [...planOccurrencesOn(item, previousDay), ...planned].filter(slot => localPlanDay(slot.ms) === day);
+}
+
 export function nextPlanOccurrence(item: ScheduledItem, day: string): PlanOccurrence | undefined {
     let next: PlanOccurrence | undefined;
     item.schedule?.forEach((revision, index, schedule) => {
@@ -268,21 +278,17 @@ export function planAgenda(
     if (!item.schedule) return null;
     const day = localPlanDay(nowMs);
     const active = planScheduleOn(item.schedule, day);
-    if (active && !active.clockTimes.length) return null;
-    const slots = planOccurrencesOn(item, day);
+    const scheduledSlots = planOccurrencesOn(item, day);
+    const slots = planOccurrencesOnActualDay(item, day, scheduledSlots);
+    if (active && !active.clockTimes.length && !slots.length) return null;
     const tomorrow = followingPlanDay(day);
-    const todayStart = wallTime(day, '00:00') / HOUR_MS;
-    const tomorrowStart = wallTime(tomorrow, '00:00') / HOUR_MS;
     const nowH = nowMs / HOUR_MS;
     const dosesToday = events.filter(
-        event =>
-            event.route === item.route &&
-            event.ester === item.ester &&
-            event.timeH >= todayStart &&
-            event.timeH < tomorrowStart,
+        event => event.route === item.route && event.ester === item.ester && localPlanDay(doseTimeMs(event)) === day,
     );
     if (!slots.length) {
-        const next = nextPlanOccurrence(item, active ? tomorrow : day);
+        const shifted = scheduledSlots.find(slot => localPlanDay(slot.ms) > day);
+        const next = shifted ?? nextPlanOccurrence(item, active ? tomorrow : day);
         if (!active && !next) return null;
         let taken: DoseEvent | undefined;
         let planned: DoseEvent | undefined;
@@ -367,7 +373,7 @@ export function matchPlanDoses(
     const links = outcomeLinks(item.outcomes);
     const matched: { slot: string; ms: number; event: DoseEvent }[] = [];
     for (const [day, doses] of byDay) {
-        for (const row of matchPlanRows(planOccurrencesOn(item, day), doses, links, nowH)) {
+        for (const row of matchPlanRows(planOccurrencesOnActualDay(item, day), doses, links, nowH)) {
             if (row.event) matched.push({ slot: row.slot, ms: row.ms, event: row.event });
         }
     }

@@ -134,10 +134,13 @@ export function useAndroidDoseReminders(
             })
             .catch(error => {
                 if (submitted.current !== submission) return;
-                submitted.current = null;
                 setScheduleError(true);
+                const code = isRecord(error) ? error.code : undefined;
+                // Keep the accepted rules and retry a partial schedule only when its inputs change or the user asks.
+                if (code === 'REMINDERS_INCOMPLETE') return;
+                submitted.current = null;
                 // Android already saved these rules and has a wakeup to finish scheduling.
-                if (isRecord(error) && error.code === 'REMINDERS_RECOVERING') return;
+                if (code === 'REMINDERS_RECOVERING') return;
                 // A failed replacement must not leave the previous plan firing indefinitely.
                 void port.syncSchedule({ ...input, rules: [] }).catch(() => {});
             });

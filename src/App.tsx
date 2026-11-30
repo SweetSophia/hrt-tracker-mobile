@@ -6,7 +6,16 @@ import {
     useDevicePreference,
     useApplicationRuntime,
 } from './contexts/RecordsContext';
-import { Suspense, useState, useEffect, useLayoutEffect, useMemo, useCallback, useRef } from 'react';
+import {
+    Suspense,
+    useState,
+    useEffect,
+    useLayoutEffect,
+    useMemo,
+    useCallback,
+    useRef,
+    useSyncExternalStore,
+} from 'react';
 import { useTranslation, LanguageProvider } from './contexts/LanguageContext';
 import { useDialog, DialogProvider } from './contexts/DialogContext';
 import { HRTModeProvider, useHRTMode } from './contexts/HRTModeContext';
@@ -45,7 +54,7 @@ import type { ReportEstimateSource } from './reports/types';
 import { ModelStatus } from './components/ModelStatus';
 import { useAppNavigation, tabForView, ViewKey } from './hooks/useAppNavigation';
 import { isSteppingBack } from './hooks/navHistory';
-import { appBackOwners } from './application/backNavigation';
+import { appBackOwners, BACK_PRIORITY } from './application/backNavigation';
 import { hasLauncherShortcutBlocker, useLauncherShortcut } from './hooks/useLauncherShortcut';
 import { useAndroidDoseReminders } from './hooks/useAndroidDoseReminders';
 import DoseReminderReview from './components/DoseReminderReview';
@@ -360,8 +369,13 @@ const AppContent = ({ session }: { session: UiSession }) => {
             handleViewChange('home');
         },
     );
+    const reminderBlocked = useSyncExternalStore(
+        appBackOwners.subscribe,
+        () => !!reminderTarget && appBackOwners.hasActiveOwner(BACK_PRIORITY.form),
+    );
+    const canPresentReminder = !showOnboarding && currentView === 'home' && !reminderBlocked;
     const acknowledgeReminder = doseReminders?.acknowledgeOpen;
-    const presentedToken = !showOnboarding && currentView === 'home' ? reminderTarget?.token : undefined;
+    const presentedToken = canPresentReminder ? reminderTarget?.token : undefined;
     useEffect(() => {
         if (presentedToken) acknowledgeReminder?.(presentedToken);
     }, [acknowledgeReminder, presentedToken]);
@@ -1043,7 +1057,7 @@ const AppContent = ({ session }: { session: UiSession }) => {
                     key={currentView}
                     className={`main-view flex-1 flex flex-col overflow-y-auto scrollbar-hide scroll-pb-nav bg-[var(--bg)] ${supportsViewTransitions || (move !== 'push' && move !== 'pop') ? '' : `view-in-${move}`}`}
                 >
-                    {currentView === 'home' && reminderTarget && (
+                    {canPresentReminder && reminderTarget && (
                         <DoseReminderReview
                             key={JSON.stringify(reminderTarget)}
                             match={resolveReminder(reminderTarget, mode, plan, events, currentTime.getTime())}

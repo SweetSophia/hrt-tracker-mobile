@@ -64,11 +64,13 @@ export function resolveReminder(
     events: DoseEvent[],
     nowMs: number,
 ) {
-    if (target.day !== reminderDay(nowMs)) return undefined;
+    const day = reminderDay(nowMs);
+    if (target.day < day - 1 || target.day > day) return undefined;
     const item = plan.find(entry => entry.schedule && planKey(mode, entry.id) === target.planKey);
     if (!item) return undefined;
     const occurrence = planAgenda(item, events, nowMs)?.today.find(
         row =>
+            civilDay(row.day) === target.day &&
             minuteOfDay(row.time) === target.minuteOfDay &&
             row.ms <= nowMs &&
             row.status === 'pending' &&

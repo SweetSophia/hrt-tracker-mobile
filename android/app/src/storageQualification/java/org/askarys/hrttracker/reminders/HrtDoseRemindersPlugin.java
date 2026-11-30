@@ -122,6 +122,7 @@ public final class HrtDoseRemindersPlugin extends Plugin {
                     call.getData().getJSONObject("text"))) {
                     case READY -> call.resolve();
                     case RECOVERING -> call.reject("Android is retrying reminder scheduling.", "REMINDERS_RECOVERING");
+                    case INCOMPLETE -> call.reject("Some reminders are unavailable.", "REMINDERS_INCOMPLETE");
                     case NOT_SAVED -> reject(call);
                 }
             } catch (JSONException invalid) {

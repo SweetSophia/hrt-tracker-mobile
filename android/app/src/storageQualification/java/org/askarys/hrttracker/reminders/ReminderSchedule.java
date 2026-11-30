@@ -64,6 +64,11 @@ final class ReminderSchedule {
         return posted || (at <= now && at >= now - lateWindow);
     }
 
+    /** A slot on the previous plan day can land today when an offset change crosses midnight. */
+    static int firstCandidateDay(int today, long after, TimeZone zone) {
+        return Math.max(today, dayAt(after, zone)) - 1;
+    }
+
     /**
      * Returns the instant of the local wall-clock time {@code minuteOfDay} on civil day
      * {@code day} in {@code zone}, in milliseconds since the epoch.

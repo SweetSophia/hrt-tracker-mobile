@@ -40,7 +40,7 @@ export default function DoseReminderReview({
             setSaving(false);
         }
     };
-    useNativeBackOwner(close, true, BACK_PRIORITY.prompt);
+    useNativeBackOwner(close, true, BACK_PRIORITY.reminder);
     useEffect(() => {
         review.current?.focus();
     }, []);

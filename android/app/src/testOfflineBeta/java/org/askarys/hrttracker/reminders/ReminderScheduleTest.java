@@ -151,6 +151,20 @@ public class ReminderScheduleTest {
     }
 
     @Test
+    public void scansThePreviousPlanDayWhenAGapMovesASlotPastMidnight() {
+        TimeZone nuuk = TimeZone.getTimeZone("America/Nuuk");
+        int planDay = ReminderSchedule.dayAt(utc(2026, 3, 28, 0, 0), UTC);
+        int minute = 23 * 60 + 30;
+        long at = ReminderSchedule.atTime(planDay, minute, nuuk);
+        int today = ReminderSchedule.dayAt(at, nuuk);
+        ReminderSchedule.Rule rule = rule(planDay, planDay + 1, 1, minute, Collections.emptySet());
+
+        assertEquals(utc(2026, 3, 29, 1, 30), at);
+        assertEquals(planDay + 1, today);
+        assertEquals(planDay, rule.nextDay(ReminderSchedule.firstCandidateDay(today, at - 1, nuuk)));
+    }
+
+    @Test
     public void atTimeUsesTheNewOffsetAfterATransitionBeforeTheEpoch() {
         int day = ReminderSchedule.dayAt(utc(1969, 4, 27, 12, 0), NEW_YORK);
         assertEquals(utc(1969, 4, 27, 7, 30), ReminderSchedule.atTime(day, 3 * 60 + 30, NEW_YORK));

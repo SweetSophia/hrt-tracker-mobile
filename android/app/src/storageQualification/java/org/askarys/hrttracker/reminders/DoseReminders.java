@@ -43,6 +43,9 @@ final class DoseReminders {
     private static final int NOTIFICATION_ID = 1;
     private static final long LATE_WINDOW_MS = 4 * 3_600_000L;
     private static final long FALLBACK_DELAY_MS = 5 * 60_000L;
+    private static final int MAX_RULES = 4_096;
+    private static final int MAX_SNAPSHOT_CHARS = 256_000;
+    private static final int MAX_RULE_CHARS = MAX_SNAPSHOT_CHARS / 4;
     private static final int MIN_DAY = -719528;
     private static final int MAX_DAY = 2932896;
 
@@ -65,7 +68,7 @@ final class DoseReminders {
         String tag() { return "reminder/" + token; }
     }
 
-    enum SyncResult { READY, RECOVERING, NOT_SAVED }
+    enum SyncResult { READY, RECOVERING, INCOMPLETE, NOT_SAVED }
 
     private DoseReminders() {}
 
@@ -127,26 +130,39 @@ final class DoseReminders {
         Config previous = config(preferences);
         Map<String, Long> sinceBySeries = new HashMap<>();
         for (Series series : previous.series()) sinceBySeries.put(series.identity(), series.since());
-        if (rules.length() > 4096) throw new JSONException("Too many reminder rules");
         Copy copy = new Copy(copyText(text, "title"), copyText(text, "body"), copyText(text, "channel"));
         JSONArray schedule = new JSONArray();
-        for (int index = 0; index < rules.length(); index++) {
-            JSONObject incoming = rules.getJSONObject(index);
-            ReminderSchedule.Rule rule = readRule(incoming);
-            long since = sinceBySeries.getOrDefault(new Series(rule, now).identity(), now);
-            schedule.put(ruleJson(rule).put("since", since));
-        }
         JSONObject snapshot = new JSONObject()
             .put("rules", schedule).put("title", copy.title()).put("body", copy.body()).put("channel", copy.channel());
+        int remaining = MAX_SNAPSHOT_CHARS - snapshot.toString().length();
+        int count = Math.min(rules.length(), MAX_RULES);
+        boolean incomplete = count < rules.length();
+        for (int index = 0; index < count; index++) {
+            JSONObject incoming = rules.getJSONObject(index);
+            if (incoming.toString().length() > MAX_RULE_CHARS) {
+                incomplete = true;
+                continue;
+            }
+            ReminderSchedule.Rule rule = readRule(incoming);
+            long since = sinceBySeries.getOrDefault(new Series(rule, now).identity(), now);
+            JSONObject savedRule = ruleJson(rule).put("since", since);
+            int chars = savedRule.toString().length() + (schedule.length() == 0 ? 0 : 1);
+            if (chars > remaining) {
+                incomplete = true;
+                continue;
+            }
+            schedule.put(savedRule);
+            remaining -= chars;
+        }
         String serialized = snapshot.toString();
-        if (serialized.length() > 256_000) throw new JSONException("Reminder schedule is too large");
         // A first schedule has no existing wakeup to recover a process death after this commit.
         armRecovery(context, 0);
         if (!serialized.equals(preferences.getString("config", ""))
             && !preferences.edit().putString("config", serialized).commit()) return SyncResult.NOT_SAVED;
         try {
             createChannel(context, copy);
-            return refresh(context, false) ? SyncResult.READY : SyncResult.RECOVERING;
+            if (!refresh(context, false)) return SyncResult.RECOVERING;
+            return incomplete ? SyncResult.INCOMPLETE : SyncResult.READY;
         } catch (RuntimeException unavailable) {
             return SyncResult.RECOVERING;
         }
@@ -211,15 +227,14 @@ final class DoseReminders {
         long now = System.currentTimeMillis();
         TimeZone zone = TimeZone.getDefault();
         int day = ReminderSchedule.dayAt(now, zone);
-        long dayStart = ReminderSchedule.atTime(day, 0, zone);
         long cursor = Math.min(preferences.getLong("cursor", now), now);
         if (!allowed) cursor = now;
-        long earliest = Math.max(Math.max(cursor, now - LATE_WINDOW_MS), dayStart - 1);
+        long earliest = Math.max(cursor, now - LATE_WINDOW_MS);
         Map<String, Delivery> ledger = new HashMap<>();
         for (Delivery sent : deliveries(preferences)) {
             Target target = sent.target();
             long at = ReminderSchedule.atTime(target.day(), target.minuteOfDay(), zone);
-            boolean current = target.day() == day && contains(config, target);
+            boolean current = ReminderSchedule.dayAt(at, zone) == day && contains(config, target);
             if (!current || !ReminderSchedule.retainDelivery(sent.posted(), at, now, LATE_WINDOW_MS)) {
                 cancelNotification(context, sent);
                 if (!sent.posted()) continue;
@@ -237,12 +252,13 @@ final class DoseReminders {
         for (Series entry : config.series()) {
             ReminderSchedule.Rule rule = entry.rule();
             long after = Math.max(earliest, entry.since());
-            int candidate = rule.nextDay(Math.max(day, ReminderSchedule.dayAt(after, zone)));
+            int candidate = rule.nextDay(ReminderSchedule.firstCandidateDay(day, after, zone));
             while (candidate <= MAX_DAY) {
                 long at = ReminderSchedule.atTime(candidate, rule.minuteOfDay, zone);
                 Target target = new Target(rule.planKey, candidate, rule.minuteOfDay);
-                if (at > after && !ledger.containsKey(target.key())) {
-                    if (allowed && fire && candidate == day && at <= now) {
+                if (at > after && (at > now || ReminderSchedule.dayAt(at, zone) == day)
+                    && !ledger.containsKey(target.key())) {
+                    if (allowed && fire && at <= now) {
                         ledger.put(target.key(), new Delivery(target, UUID.randomUUID().toString(), false));
                     } else {
                         next = Math.min(next, at);
@@ -332,8 +348,8 @@ final class DoseReminders {
         Target target = sent.target();
         long now = System.currentTimeMillis();
         TimeZone zone = TimeZone.getDefault();
-        if (target.day() != ReminderSchedule.dayAt(now, zone)
-            || ReminderSchedule.atTime(target.day(), target.minuteOfDay(), zone) <= now
+        long at = ReminderSchedule.atTime(target.day(), target.minuteOfDay(), zone);
+        if (at <= now || ReminderSchedule.dayAt(at, zone) != ReminderSchedule.dayAt(now, zone)
             || !contains(config(preferences), target)) return false;
 
         String previous = preferences.getString("deliveries", "[]");
@@ -471,7 +487,7 @@ final class DoseReminders {
         int interval = integer(row.get("intervalDays"), 1, 7300);
         int minute = integer(row.get("minuteOfDay"), 0, 1439);
         JSONArray values = row.getJSONArray("excludedDays");
-        if (!planKey.matches("[0-9a-f]{64}") || values.length() > 4096) throw new JSONException("Invalid reminder rule");
+        if (!planKey.matches("[0-9a-f]{64}")) throw new JSONException("Invalid reminder rule");
         Set<Integer> excluded = new TreeSet<>();
         for (int index = 0; index < values.length(); index++) {
             excluded.add(integer(values.get(index), firstDay, Math.min(untilDay - 1, MAX_DAY)));

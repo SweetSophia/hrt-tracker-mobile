@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import { Ester, Route } from '../../src/domain/types';
 import type {
     DoseReminderOpen,
@@ -48,6 +48,7 @@ const targets = scheduleDoseReminders('transfem', plan, [], now.getTime()).map((
 
 interface ReminderHarness {
     open(targets: DoseReminderOpen[]): void;
+    back(): void;
     resume(): void;
     pending(): number;
     acknowledged: string[];
@@ -72,6 +73,7 @@ declare global {
 
 interface BridgeOptions {
     recovering?: boolean;
+    incompleteSchedule?: boolean;
     settingsUnavailable?: boolean;
     /** The native side starts with reminders off: the app opts in. */
     reminders?: boolean;
@@ -109,6 +111,7 @@ function installBridge(options: BridgeOptions) {
             queue.push(...targets);
             dispatch('reminderOpen', {});
         },
+        back: () => dispatch('backButton', {}),
         resume: () => dispatch('appStateChange', { isActive: true }),
         pending: () => queue.length,
         acknowledged: [],
@@ -208,6 +211,9 @@ function installBridge(options: BridgeOptions) {
                     if (options.settingsUnavailable) throw new Error('Synthetic Android settings launch failure');
                 } else if (method === 'syncSchedule') {
                     harness.syncs.push(input.rules ?? []);
+                    if (options.incompleteSchedule && input.rules?.length) {
+                        throw Object.assign(new Error('Synthetic partial schedule'), { code: 'REMINDERS_INCOMPLETE' });
+                    }
                     if (recovering) {
                         recovering = false;
                         throw Object.assign(new Error('Synthetic Android recovery'), { code: 'REMINDERS_RECOVERING' });
@@ -218,11 +224,19 @@ function installBridge(options: BridgeOptions) {
     });
 }
 
-async function launch(page: Page, options: BridgeOptions & { intro?: boolean } = {}) {
-    await page.clock.setFixedTime(now);
+async function launch(
+    page: Page,
+    {
+        intro,
+        fixtureNow = now,
+        fixturePlan = plan,
+        ...options
+    }: BridgeOptions & { intro?: boolean; fixtureNow?: Date; fixturePlan?: PlanItem[] } = {},
+) {
+    await page.clock.setFixedTime(fixtureNow);
     await seedStorage(
         page.context(),
-        baseStorage({ 'hrt-plan': JSON.stringify(plan), 'app-onboarded': String(!options.intro) }),
+        baseStorage({ 'hrt-plan': JSON.stringify(fixturePlan), 'app-onboarded': String(!intro) }),
     );
     await page.addInitScript(installBridge, options);
     await page.goto('/');
@@ -291,6 +305,20 @@ test('native recovery retains the submitted rules and offers retry', async ({ pa
     await retry.click();
     await expect.poll(syncs).toEqual([2, 2]);
     await expect(retry).toHaveCount(0);
+});
+
+test('a partially accepted schedule keeps the available reminders and offers retry', async ({ page }) => {
+    await launch(page, { reminders: true, incompleteSchedule: true });
+    await openReminders(page);
+    const syncs = () => page.evaluate(() => window.__reminderHarness.syncs.map(rules => rules.length));
+    const retry = page.getByRole('button', { name: 'Retry reminders', exact: true });
+    await expect(retry).toBeVisible();
+    expect(await syncs()).toEqual([2]);
+
+    await retry.click();
+    await expect.poll(syncs).toEqual([2, 2]);
+    await expect(retry).toBeVisible();
+    expect(await syncs()).toEqual([2, 2]);
 });
 
 test('a successful reminder sync on resume clears the prior scheduling error', async ({ page }) => {
@@ -421,6 +449,82 @@ test('an unexpected Overview dose preparation failure is reported and can be ret
         .getByRole('listitem')
         .filter({ hasText: '08:00' })
         .getByRole('button', { name: 'Took it', exact: true });
+    await failDosePreparation(takeDose);
+    const dialog = page.getByRole('status').filter({ hasText: 'Changes could not be saved' });
+    await expect(dialog).toContainText('Changes could not be saved');
+    expect(await records(page)).toEqual([]);
+    await dialog.getByRole('button', { name: 'OK', exact: true }).click();
+    await takeDose.click();
+    await expect.poll(async () => (await records(page)).length).toBe(1);
+});
+
+test('a reminder waits for the existing Overview prompt to relinquish Back and focus', async ({ page }) => {
+    await launch(page, { reminders: true });
+    await failDosePreparation(
+        page.getByRole('listitem').filter({ hasText: '10:00' }).getByRole('button', { name: 'Took it', exact: true }),
+    );
+    const dialog = page.getByRole('status').filter({ hasText: 'Changes could not be saved' });
+    const ok = dialog.getByRole('button', { name: 'OK', exact: true });
+    await expect(ok).toBeFocused();
+
+    await page.evaluate(target => window.__reminderHarness.open([target]), targets[0]);
+    await expect.poll(() => page.evaluate(() => window.__reminderHarness.pending())).toBe(0);
+    await expect(ok).toBeFocused();
+    await expect(review(page)).toHaveCount(0);
+    expect(await page.evaluate(() => window.__reminderHarness.acknowledged)).toEqual([]);
+
+    await page.evaluate(() => window.__reminderHarness.back());
+    await expect(dialog).toHaveCount(0);
+    await expect(review(page)).toBeFocused();
+    await expect.poll(() => page.evaluate(() => window.__reminderHarness.acknowledged)).toEqual([targets[0].token]);
+    expect(await records(page)).toEqual([]);
+});
+
+test.describe('a daylight-saving gap that crosses midnight', () => {
+    test.use({ timezoneId: 'America/Nuuk' });
+
+    test('opens the shifted appointment and records it once after explicit confirmation', async ({ page }) => {
+        const logicalDay = '2026-03-28';
+        const fixtureNow = new Date('2026-03-29T01:31:00Z');
+        const fixturePlan: PlanItem[] = [
+            {
+                ...plan[0],
+                timesPerDay: 1,
+                schedule: [
+                    {
+                        everyDays: 1,
+                        timesPerDay: 1,
+                        effectiveOn: logicalDay,
+                        firstDay: logicalDay,
+                        clockTimes: ['23:30'],
+                    },
+                ],
+            },
+        ];
+        const [rule] = scheduleDoseReminders('transfem', fixturePlan, [], fixtureNow.getTime());
+        const target = {
+            planKey: rule.planKey,
+            day: civilDayNumber(logicalDay),
+            minuteOfDay: rule.minuteOfDay,
+            token: targets[0].token,
+        };
+        await launch(page, { reminders: true, fixtureNow, fixturePlan });
+        await page.evaluate(target => window.__reminderHarness.open([target]), target);
+        const take = review(page).getByRole('button', { name: 'Took it', exact: true });
+        await expect(take).toBeVisible();
+        expect(await records(page)).toEqual([]);
+        await take.click();
+        await expect(review(page)).toHaveCount(0);
+        expect(await records(page)).toHaveLength(1);
+
+        await page.evaluate(target => window.__reminderHarness.open([target]), { ...target, token: targets[1].token });
+        await expect(review(page).getByRole('button', { name: 'OK', exact: true })).toBeVisible();
+        await expect(take).toHaveCount(0);
+        expect(await records(page)).toHaveLength(1);
+    });
+});
+
+async function failDosePreparation(takeDose: Locator) {
     await takeDose.evaluate((button: HTMLButtonElement) => {
         const randomUUID = crypto.randomUUID;
         crypto.randomUUID = () => {
@@ -432,13 +536,7 @@ test('an unexpected Overview dose preparation failure is reported and can be ret
             crypto.randomUUID = randomUUID;
         }
     });
-    const dialog = page.getByRole('status').filter({ hasText: 'Changes could not be saved' });
-    await expect(dialog).toContainText('Changes could not be saved');
-    expect(await records(page)).toEqual([]);
-    await dialog.getByRole('button', { name: 'OK', exact: true }).click();
-    await takeDose.click();
-    await expect.poll(async () => (await records(page)).length).toBe(1);
-});
+}
 
 /**
  * The Overview row and the reminder prompt ask for one and the same slot.
