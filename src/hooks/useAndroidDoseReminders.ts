@@ -36,10 +36,11 @@ export function useAndroidDoseReminders(
     const [pending, setPending] = useState(false);
     const latestOpen = useRef(onOpen);
     const refreshBridge = useRef<(() => void) | null>(null);
-    const submitted = useRef<{ signature: string; resync: number } | null>(null);
+    const submitted = useRef<{ signature: string; attempt: number } | null>(null);
     const updating = useRef(false);
     const [refresh, setRefresh] = useState(0);
     const [resume, setResume] = useState(0);
+    const attempt = refresh + resync;
     const { title, body, channel } = text;
     const acknowledgeOpen = useCallback(
         (token: string) => {
@@ -126,9 +127,11 @@ export function useAndroidDoseReminders(
         const rules = scheduleDoseReminders(mode, plan, events, Date.now());
         const schedule = { rules, text: { title, body, channel } };
         const signature = JSON.stringify(schedule);
-        if (submitted.current?.signature === signature && submitted.current.resync === resync) return;
+        const previous = submitted.current;
+        const unchanged = previous?.signature === signature;
+        if (unchanged && previous.attempt === attempt) return;
         const input = { ...schedule, recordRevision };
-        const submission = { signature, resync };
+        const submission = { signature, attempt };
         submitted.current = submission;
         void port
             .syncSchedule(input)
@@ -139,29 +142,15 @@ export function useAndroidDoseReminders(
                 if (submitted.current !== submission) return;
                 setScheduleError(true);
                 const code = isRecord(error) ? error.code : undefined;
-                // Keep the accepted rules and retry a partial schedule only when its inputs change or the user asks.
-                if (code === 'REMINDERS_INCOMPLETE') return;
+                // A same-schedule retry (such as recovery after a failed deletion) must keep existing rules.
+                if (unchanged || code === 'REMINDERS_INCOMPLETE') return;
                 submitted.current = null;
                 // Android already saved these rules and has a wakeup to finish scheduling.
                 if (code === 'REMINDERS_RECOVERING') return;
                 // A failed replacement must not leave the previous plan firing indefinitely.
                 void port.syncSchedule({ ...input, rules: [] }).catch(() => {});
             });
-    }, [
-        port,
-        status?.enabled,
-        mode,
-        plan,
-        events,
-        recordRevision,
-        resync,
-        nowMs,
-        title,
-        body,
-        channel,
-        refresh,
-        resume,
-    ]);
+    }, [port, status?.enabled, mode, plan, events, recordRevision, attempt, nowMs, title, body, channel, resume]);
 
     useEffect(() => {
         if (status?.cleanupPending) refreshBridge.current?.();
@@ -202,7 +191,6 @@ export function useAndroidDoseReminders(
                 setEnabled(false);
                 return;
             }
-            submitted.current = null;
             setBridgeError(false);
             setScheduleError(false);
             refreshBridge.current?.();

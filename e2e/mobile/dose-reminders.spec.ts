@@ -85,6 +85,7 @@ interface BridgeOptions {
     exactAlarmsAllowed?: boolean;
     planCancellation?: 'hold' | 'reject';
     failPlanWrite?: boolean;
+    failPlanResync?: boolean;
     /** The native side is interrupted once while it removes reminder data. */
     cleanupPendingOnce?: boolean;
 }
@@ -96,6 +97,7 @@ function installBridge(options: BridgeOptions) {
     let id = 0;
     let failWrite = false;
     let failPlanWrite = options.failPlanWrite;
+    let failPlanResync = options.failPlanResync;
     let enabled = options.reminders === true;
     let cleanupPending = false;
     let cleanupPendingOnce = options.cleanupPendingOnce === true;
@@ -155,7 +157,7 @@ function installBridge(options: BridgeOptions) {
             failWrite = false;
             throw new DOMException('Synthetic dose write failure', 'AbortError');
         }
-        if (key === 'hrt-plan' && value === '[]' && failPlanWrite) {
+        if (key === 'hrt-plan' && failPlanWrite && harness.cancelPlans.length) {
             failPlanWrite = false;
             throw new DOMException('Synthetic plan write failure', 'AbortError');
         }
@@ -241,6 +243,10 @@ function installBridge(options: BridgeOptions) {
                 } else if (method === 'syncSchedule') {
                     harness.syncs.push(input.rules ?? []);
                     harness.scheduleRevisions.push(input.recordRevision);
+                    if (failPlanResync && harness.releasedPlans.length) {
+                        failPlanResync = false;
+                        throw new Error('Synthetic schedule save failure during recovery');
+                    }
                     if (options.incompleteSchedule && input.rules?.length) {
                         throw Object.assign(new Error('Synthetic partial schedule'), { code: 'REMINDERS_INCOMPLETE' });
                     }
@@ -658,13 +664,14 @@ test.describe('deleting a plan on Android', () => {
     const scheduleSizes = (page: Page) =>
         page.evaluate(() => window.__reminderHarness.syncs.map(rules => rules.length));
 
-    /** Opens the real Plan screen and confirms the Delete prompt for the only row. */
-    async function deleteTheOnlyPlan(page: Page) {
+    /** Opens the real Plan screen and confirms deletion of the synthetic 2 mg plan. */
+    async function deleteTestPlan(page: Page) {
         await page.getByRole('button', { name: 'Medication plan', exact: true }).click();
         const row = page.locator('button[aria-expanded="false"]:not([aria-haspopup])').filter({ hasText: /2 mg/ });
         await expect(row).toHaveCount(1);
         await row.click();
-        await page.getByRole('button', { name: 'Delete', exact: true }).click();
+        const selected = page.locator('button[aria-expanded="true"]:not([aria-haspopup])').filter({ hasText: /2 mg/ });
+        await selected.locator('..').getByRole('button', { name: 'Delete', exact: true }).click();
         const prompt = page.locator('[data-prompt="confirm"]');
         await expect(prompt).toBeVisible();
         await prompt.getByRole('button', { name: 'Delete', exact: true }).click();
@@ -675,7 +682,7 @@ test.describe('deleting a plan on Android', () => {
         await expect.poll(() => scheduleSizes(page)).toEqual([2]);
         const [recordRevision] = await page.evaluate(() => window.__reminderHarness.scheduleRevisions);
         expect(Number.isSafeInteger(recordRevision)).toBe(true);
-        await deleteTheOnlyPlan(page);
+        await deleteTestPlan(page);
         await expect
             .poll(() => page.evaluate(() => window.__reminderHarness.cancelPlans))
             .toEqual([{ planKey: targets[0].planKey, recordRevision }]);
@@ -694,7 +701,7 @@ test.describe('deleting a plan on Android', () => {
     test('keeps the plan and reports a failed cancellation', async ({ page }) => {
         await launch(page, { reminders: true, planCancellation: 'reject' });
         await expect.poll(() => scheduleSizes(page)).toEqual([2]);
-        await deleteTheOnlyPlan(page);
+        await deleteTestPlan(page);
         await expect(page.getByRole('alert').filter({ hasText: 'Changes could not be saved' })).toBeVisible();
         expect(await page.evaluate(() => window.__reminderHarness.cancelPlans)).toHaveLength(1);
         expect(await persistedPlan(page)).toHaveLength(1);
@@ -705,7 +712,7 @@ test.describe('deleting a plan on Android', () => {
         await launch(page, { reminders: true, failPlanWrite: true });
         await expect.poll(() => scheduleSizes(page)).toEqual([2]);
         const [recordRevision] = await page.evaluate(() => window.__reminderHarness.scheduleRevisions);
-        await deleteTheOnlyPlan(page);
+        await deleteTestPlan(page);
         await expect(page.getByRole('alert').filter({ hasText: 'Changes could not be saved' })).toBeVisible();
         expect(await persistedPlan(page)).toEqual([expect.objectContaining({ id: plan[0].id })]);
         await expect
@@ -718,11 +725,30 @@ test.describe('deleting a plan on Android', () => {
         ]);
     });
 
+    test('keeps the other schedule when resync after a failed deletion also fails', async ({ page }) => {
+        const control: PlanItem = { ...plan[0], id: 'synthetic-control-plan', doseMG: 1 };
+        await launch(page, {
+            reminders: true,
+            failPlanWrite: true,
+            failPlanResync: true,
+            fixturePlan: [...plan, control],
+        });
+        await expect.poll(() => scheduleSizes(page)).toEqual([4]);
+        await deleteTestPlan(page);
+        await openReminders(page);
+        const retry = page.getByRole('button', { name: 'Retry reminders', exact: true });
+        await expect(retry).toBeVisible();
+        expect(await scheduleSizes(page)).toEqual([4, 4]);
+        await retry.click();
+        await expect(retry).toBeHidden();
+        expect(await scheduleSizes(page)).toEqual([4, 4, 4]);
+    });
+
     test('waits for cancellation before deleting a plan without dose times', async ({ page }) => {
         const untimed: PlanItem = { ...plan[0], id: 'synthetic-untimed-plan', schedule: undefined };
         await launch(page, { reminders: true, planCancellation: 'hold', fixturePlan: [untimed] });
         await expect.poll(() => scheduleSizes(page)).toEqual([0]);
-        await deleteTheOnlyPlan(page);
+        await deleteTestPlan(page);
         await expect.poll(() => page.evaluate(() => window.__reminderHarness.cancelPlans.length)).toBe(1);
         expect(await persistedPlan(page)).toHaveLength(1);
         await page.evaluate(() => window.__reminderHarness.releaseCancelPlan());
