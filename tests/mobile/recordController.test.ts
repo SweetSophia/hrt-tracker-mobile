@@ -198,7 +198,8 @@ it('retries a failed recovery only after rereading its original record scope', a
     const store = new TestStore();
     const controller = new RecordController(store);
     await controller.activate(scope);
-    store.commit.mockRejectedValueOnce(new Error('synthetic commit failure'));
+    const commitError = new Error('synthetic commit failure');
+    store.commit.mockRejectedValueOnce(commitError);
     const recover = vi.fn(async (context: RecordContext) => {
         expect(context.scope).toEqual(scope);
     });
@@ -206,8 +207,11 @@ it('retries a failed recovery only after rereading its original record scope', a
 
     await expect(controller.dispatch(increment, async () => recover)).rejects.toThrow('synthetic commit failure');
     expect(recover).toHaveBeenCalledOnce();
+    await expect(controller.dispatch(increment)).resolves.toEqual({ result: 71, active: true });
+    expect(controller.getState()).toHaveProperty('error', commitError);
     await controller.activate({ ...scope, mode: 'transmasc' });
     expect(recover).toHaveBeenCalledOnce();
+    expect(controller.getState()).not.toHaveProperty('error');
     await controller.activate(scope);
     expect(recover).toHaveBeenCalledTimes(2);
     expect(controller.getState()).not.toHaveProperty('error');

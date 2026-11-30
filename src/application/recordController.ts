@@ -96,7 +96,7 @@ export class RecordController {
     private generation = 0;
     private session?: Session;
     private activation?: { key: string; promise: Promise<void> };
-    private recoveries = new Map<RecoverRecordCommit, string>();
+    private recoveries = new Map<string, { callbacks: Set<RecoverRecordCommit>; error: unknown }>();
 
     constructor(private readonly store: RecordStore) {}
 
@@ -143,11 +143,13 @@ export class RecordController {
     }
 
     private async recoverCommits(key: string, confirmed: RecordContext): Promise<void> {
-        for (const [recover, recoveryScope] of this.recoveries) {
-            if (recoveryScope !== key) continue;
+        const pending = this.recoveries.get(key);
+        if (!pending) return;
+        for (const recover of pending.callbacks) {
             await recover(confirmed);
-            this.recoveries.delete(recover);
+            pending.callbacks.delete(recover);
         }
+        this.recoveries.delete(key);
     }
 
     activate(scope: RecordScope): Promise<void> {
@@ -209,14 +211,23 @@ export class RecordController {
                 checkAcknowledgement(session.snapshots, changes, snapshots);
                 session.snapshots = snapshots;
                 session.needsRefresh = false;
-                if (session.generation === this.generation)
-                    this.publish({ status: 'ready', scope: session.scope, snapshots });
+                if (session.generation === this.generation) {
+                    const pending = this.recoveries.get(scopeKey(session.scope));
+                    this.publish({
+                        status: 'ready',
+                        scope: session.scope,
+                        snapshots,
+                        ...(pending && { error: pending.error }),
+                    });
+                }
                 return { result: plan.result, active: session.generation === this.generation };
             } catch (error) {
                 if (error instanceof StaleRevisionError) session.needsRefresh = true;
                 if (recover) {
                     const key = scopeKey(session.scope);
-                    this.recoveries.set(recover, key);
+                    const pending = this.recoveries.get(key) ?? { callbacks: new Set<RecoverRecordCommit>(), error };
+                    pending.callbacks.add(recover);
+                    this.recoveries.set(key, pending);
                     session.needsRefresh = true;
                     try {
                         session.snapshots = await this.readSnapshots(session.scope);

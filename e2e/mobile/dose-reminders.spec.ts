@@ -82,6 +82,7 @@ interface BridgeOptions {
     recovering?: boolean;
     failResyncAfterNativeRecovery?: boolean;
     incompleteSchedule?: boolean;
+    failPartialRetry?: boolean;
     settingsUnavailable?: boolean;
     /** The native side starts with reminders off: the app opts in. */
     reminders?: boolean;
@@ -268,6 +269,8 @@ function installBridge(options: BridgeOptions) {
                         throw new Error('Synthetic schedule save failure during recovery');
                     }
                     if (options.incompleteSchedule && input.rules?.length) {
+                        if (options.failPartialRetry && harness.syncs.length === 2)
+                            throw new Error('Synthetic retry failure after partial schedule');
                         throw Object.assign(new Error('Synthetic partial schedule'), { code: 'REMINDERS_INCOMPLETE' });
                     }
                     if (recovering) {
@@ -411,7 +414,7 @@ test('native recovery retains the submitted rules and offers retry', async ({ pa
 });
 
 test('a partially accepted schedule keeps the available reminders and offers retry', async ({ page }) => {
-    await launch(page, { reminders: true, incompleteSchedule: true });
+    await launch(page, { reminders: true, incompleteSchedule: true, failPartialRetry: true });
     await openReminders(page);
     const syncs = () => page.evaluate(() => window.__reminderHarness.syncs.map(rules => rules.length));
     const retry = page.getByRole('button', { name: 'Retry reminders', exact: true });
