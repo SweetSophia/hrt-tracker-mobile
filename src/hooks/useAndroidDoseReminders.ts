@@ -161,20 +161,18 @@ export function useAndroidDoseReminders(
             .catch(error => {
                 const code = isRecord(error) ? error.code : undefined;
                 if (code === 'REMINDERS_RECOVERING' || code === 'REMINDERS_INCOMPLETE') {
-                    scheduleSession.remember(order, signature);
+                    const partial = code === 'REMINDERS_INCOMPLETE' || scheduleSession.hasPartial(signature);
+                    scheduleSession.remember(order, signature, partial);
                 }
                 if (submitted.current !== submission) return;
-                const alreadyAccepted = scheduleSession.hasAccepted(signature);
-                setScheduleIssue(current =>
-                    code === 'REMINDERS_INCOMPLETE' || (alreadyAccepted && current === 'partial') ? 'partial' : 'error',
-                );
+                setScheduleIssue(scheduleSession.hasPartial(signature) ? 'partial' : 'error');
                 if (code === 'REMINDERS_RECOVERING') {
                     // Android saved these rules and has a recovery wakeup. Keep the signature when resending on resume.
                     submission.recovering = true;
                     return;
                 }
                 // A retry of the schedule Android already accepted must keep its installed rules.
-                if (alreadyAccepted) return;
+                if (scheduleSession.hasAccepted(signature)) return;
                 submitted.current = null;
                 // A failed replacement must not leave the previous plan firing indefinitely.
                 const clearingOrder = scheduleSession.nextOrder();

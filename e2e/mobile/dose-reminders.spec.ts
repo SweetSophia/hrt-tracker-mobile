@@ -81,8 +81,7 @@ declare global {
 interface BridgeOptions {
     recovering?: boolean;
     failResyncAfterNativeRecovery?: boolean;
-    incompleteSchedule?: boolean;
-    failPartialRetry?: boolean;
+    scheduleErrors?: string[];
     settingsUnavailable?: boolean;
     /** The native side starts with reminders off: the app opts in. */
     reminders?: boolean;
@@ -268,11 +267,8 @@ function installBridge(options: BridgeOptions) {
                         failPlanResync = false;
                         throw new Error('Synthetic schedule save failure during recovery');
                     }
-                    if (options.incompleteSchedule && input.rules?.length) {
-                        if (options.failPartialRetry && harness.syncs.length === 2)
-                            throw new Error('Synthetic retry failure after partial schedule');
-                        throw Object.assign(new Error('Synthetic partial schedule'), { code: 'REMINDERS_INCOMPLETE' });
-                    }
+                    const code = options.scheduleErrors?.[harness.syncs.length - 1];
+                    if (code) throw Object.assign(new Error('Synthetic schedule failure'), { code });
                     if (recovering) {
                         recovering = false;
                         throw Object.assign(new Error('Synthetic Android recovery'), { code: 'REMINDERS_RECOVERING' });
@@ -414,7 +410,7 @@ test('native recovery retains the submitted rules and offers retry', async ({ pa
 });
 
 test('a partially accepted schedule keeps the available reminders and offers retry', async ({ page }) => {
-    await launch(page, { reminders: true, incompleteSchedule: true, failPartialRetry: true });
+    await launch(page, { reminders: true, scheduleErrors: ['REMINDERS_INCOMPLETE', 'REMINDERS_UNAVAILABLE'] });
     await openReminders(page);
     const syncs = () => page.evaluate(() => window.__reminderHarness.syncs.map(rules => rules.length));
     const retry = page.getByRole('button', { name: 'Retry reminders', exact: true });
@@ -848,6 +844,7 @@ test.describe('deleting a plan on Android', () => {
             failPlanWrite: true,
             failCancellationReleaseOnce: true,
             failPlanResync: true,
+            scheduleErrors: ['REMINDERS_INCOMPLETE'],
             fixturePlan: [...plan, control],
         });
         await expect.poll(() => scheduleSizes(page)).toEqual([4]);
@@ -857,11 +854,32 @@ test.describe('deleting a plan on Android', () => {
         await expect.poll(() => page.evaluate(() => window.__reminderHarness.releasedPlans.length)).toBe(2);
         await openReminders(page);
         const retry = page.getByRole('button', { name: 'Retry reminders', exact: true });
+        const partial = page.getByRole('status').filter({ hasText: 'Some reminders couldn’t be scheduled' });
         await expect(retry).toBeVisible();
+        await expect(partial).toBeVisible();
         expect(await scheduleSizes(page)).toEqual([4, 4]);
         await retry.click();
         await expect(retry).toBeHidden();
+        await expect(partial).toBeHidden();
         expect(await scheduleSizes(page)).toEqual([4, 4, 4]);
+    });
+
+    test('a different schedule that Android is recovering drops the old partial warning', async ({ page }) => {
+        const control: PlanItem = { ...plan[0], id: 'synthetic-control-plan', doseMG: 1 };
+        await launch(page, {
+            reminders: true,
+            scheduleErrors: ['REMINDERS_INCOMPLETE', 'REMINDERS_RECOVERING'],
+            fixturePlan: [...plan, control],
+        });
+        await openReminders(page);
+        const partial = page.getByRole('status').filter({ hasText: 'Some reminders couldn’t be scheduled' });
+        await expect(partial).toBeVisible();
+        await page.getByRole('button', { name: 'Overview', exact: true }).click();
+        await deleteTestPlan(page);
+        await expect.poll(() => scheduleSizes(page)).toEqual([4, 2]);
+        await openReminders(page);
+        await expect(page.getByRole('button', { name: 'Retry reminders', exact: true })).toBeVisible();
+        await expect(partial).toHaveCount(0);
     });
 
     test('failed overlapping submissions still clear stale rules when Android accepted only the old schedule', async ({

@@ -3,18 +3,26 @@ import type { NavigationSession, ViewKey } from './useAppNavigation';
 export type EncryptedExport = { readonly status: 'saving' } | { readonly status: 'saved'; readonly password: string };
 export class ReminderScheduleSession {
     private order = 0;
-    private accepted: { order: number; signature: string | null } = { order: 0, signature: null };
+    private accepted: { order: number; signature: string | null; partial: boolean } = {
+        order: 0,
+        signature: null,
+        partial: false,
+    };
 
     nextOrder(): number {
         return ++this.order;
     }
 
-    remember(order: number, signature: string | null): void {
-        if (order > this.accepted.order) this.accepted = { order, signature };
+    remember(order: number, signature: string | null, partial = false): void {
+        if (order > this.accepted.order) this.accepted = { order, signature, partial };
     }
 
     hasAccepted(signature: string): boolean {
         return this.accepted.signature === signature;
+    }
+
+    hasPartial(signature: string): boolean {
+        return this.hasAccepted(signature) && this.accepted.partial;
     }
 
     reset(): void {
