@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
+import { readFile } from 'node:fs/promises';
 import { Ester, Route } from '../../src/domain/types';
 import type {
     DoseReminderOpen,
@@ -230,13 +231,23 @@ async function launch(
         intro,
         fixtureNow = now,
         fixturePlan = plan,
+        fixtureEvents = [],
         ...options
-    }: BridgeOptions & { intro?: boolean; fixtureNow?: Date; fixturePlan?: PlanItem[] } = {},
+    }: BridgeOptions & {
+        intro?: boolean;
+        fixtureNow?: Date;
+        fixturePlan?: PlanItem[];
+        fixtureEvents?: DoseEventFixture[];
+    } = {},
 ) {
     await page.clock.setFixedTime(fixtureNow);
     await seedStorage(
         page.context(),
-        baseStorage({ 'hrt-plan': JSON.stringify(fixturePlan), 'app-onboarded': String(!intro) }),
+        baseStorage({
+            'hrt-plan': JSON.stringify(fixturePlan),
+            'hrt-events': JSON.stringify(fixtureEvents),
+            'app-onboarded': String(!intro),
+        }),
     );
     await page.addInitScript(installBridge, options);
     await page.goto('/');
@@ -482,32 +493,33 @@ test('a reminder waits for the existing Overview prompt to relinquish Back and f
 
 test.describe('a daylight-saving gap that crosses midnight', () => {
     test.use({ timezoneId: 'America/Nuuk' });
+    const logicalDay = '2026-03-28';
+    const nextDay = '2026-03-29';
+    const beforeGap = new Date('2026-03-29T00:30:00Z');
+    const fixtureNow = new Date('2026-03-29T01:31:00Z');
+    const shiftedPlan: PlanItem = {
+        ...plan[0],
+        timesPerDay: 1,
+        schedule: [
+            {
+                everyDays: 1,
+                timesPerDay: 1,
+                effectiveOn: logicalDay,
+                firstDay: logicalDay,
+                clockTimes: ['23:30'],
+            },
+        ],
+    };
+    const [rule] = scheduleDoseReminders('transfem', [shiftedPlan], [], fixtureNow.getTime());
+    const target = {
+        planKey: rule.planKey,
+        day: civilDayNumber(logicalDay),
+        minuteOfDay: rule.minuteOfDay,
+        token: targets[0].token,
+    };
 
     test('opens the shifted appointment and records it once after explicit confirmation', async ({ page }) => {
-        const logicalDay = '2026-03-28';
-        const fixtureNow = new Date('2026-03-29T01:31:00Z');
-        const fixturePlan: PlanItem[] = [
-            {
-                ...plan[0],
-                timesPerDay: 1,
-                schedule: [
-                    {
-                        everyDays: 1,
-                        timesPerDay: 1,
-                        effectiveOn: logicalDay,
-                        firstDay: logicalDay,
-                        clockTimes: ['23:30'],
-                    },
-                ],
-            },
-        ];
-        const [rule] = scheduleDoseReminders('transfem', fixturePlan, [], fixtureNow.getTime());
-        const target = {
-            planKey: rule.planKey,
-            day: civilDayNumber(logicalDay),
-            minuteOfDay: rule.minuteOfDay,
-            token: targets[0].token,
-        };
+        const fixturePlan = [shiftedPlan];
         await launch(page, { reminders: true, fixtureNow, fixturePlan });
         await page.evaluate(target => window.__reminderHarness.open([target]), target);
         const take = review(page).getByRole('button', { name: 'Took it', exact: true });
@@ -521,6 +533,48 @@ test.describe('a daylight-saving gap that crosses midnight', () => {
         await expect(review(page).getByRole('button', { name: 'OK', exact: true })).toBeVisible();
         await expect(take).toHaveCount(0);
         expect(await records(page)).toHaveLength(1);
+    });
+
+    test('preserves an early confirmation saved on the previous civil date', async ({ page }) => {
+        const eventId = 'earlier-confirmation';
+        const fixturePlan = [{ ...shiftedPlan, outcomes: [{ slot: `${logicalDay}T23:30`, eventId }] }];
+        const fixtureEvents = [
+            {
+                id: eventId,
+                route: shiftedPlan.route,
+                ester: shiftedPlan.ester,
+                doseMG: shiftedPlan.doseMG,
+                timeH: beforeGap.getTime() / 3_600_000,
+                extras: {},
+            },
+        ];
+        await launch(page, { reminders: true, fixtureNow, fixturePlan, fixtureEvents });
+        await page.evaluate(target => window.__reminderHarness.open([target]), target);
+        await expect(review(page).getByRole('button', { name: 'OK', exact: true })).toBeVisible();
+        await expect(review(page).getByRole('button', { name: 'Took it', exact: true })).toHaveCount(0);
+        await expect
+            .poll(() => page.evaluate(() => window.__reminderHarness.syncs[0]?.[0]?.excludedDays))
+            .toContain(target.day);
+        expect(await records(page)).toHaveLength(1);
+    });
+
+    test('exports the remaining old appointment before an edit takes effect', async ({ page }) => {
+        const fixturePlan = [
+            {
+                ...shiftedPlan,
+                schedule: [
+                    ...shiftedPlan.schedule!,
+                    { everyDays: 1, timesPerDay: 1, effectiveOn: nextDay, firstDay: nextDay, clockTimes: ['08:00'] },
+                ],
+            },
+        ];
+        await launch(page, { fixtureNow: beforeGap, fixturePlan });
+        await page.getByRole('button', { name: 'Medication plan', exact: true }).click();
+        const download = page.waitForEvent('download');
+        await page.getByRole('button', { name: /Remind me in my calendar/ }).click();
+        const ics = await readFile(await (await download).path(), 'utf8');
+        expect(ics).toContain('DTSTART:20260328T233000');
+        expect(ics).toContain('DTSTART:20260329T080000');
     });
 });
 
