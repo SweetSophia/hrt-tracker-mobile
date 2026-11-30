@@ -219,6 +219,34 @@ it('retries a failed recovery only after rereading its original record scope', a
     expect(recover).toHaveBeenCalledTimes(2);
 });
 
+it('publishes a deferred recovery alongside the confirmed records from a later write', async () => {
+    const store = new TestStore();
+    const controller = new RecordController(store);
+    await controller.activate(scope);
+    const commit = store.commit.getMockImplementation()!;
+    const recoverEarlier = vi.fn(async () => true);
+    recoverEarlier.mockRejectedValueOnce(new Error('synthetic release failure'));
+    store.commit.mockRejectedValueOnce(new Error('synthetic commit failure'));
+    await expect(controller.dispatch(increment, async () => recoverEarlier)).rejects.toThrow(
+        'synthetic commit failure',
+    );
+
+    const lostReceipt = new Error('synthetic lost acknowledgement');
+    store.commit.mockImplementationOnce(async changes => {
+        await commit(changes);
+        throw lostReceipt;
+    });
+    const recoverLater = vi.fn(async () => false);
+    await expect(controller.dispatch(increment, async () => recoverLater)).rejects.toBe(lostReceipt);
+
+    expect(recoverEarlier).toHaveBeenCalledTimes(2);
+    expect(recoverLater).toHaveBeenCalledOnce();
+    expect(weight(controller)).toBe('71');
+    expect(controller.getState()).toHaveProperty('recoveryVersion', 1);
+    await controller.dispatch(increment);
+    expect(controller.getState()).toHaveProperty('recoveryVersion', 1);
+});
+
 it('rejects a failed commit without publishing it and keeps later edits usable', async () => {
     const store = new TestStore();
     const controller = new RecordController(store);

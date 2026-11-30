@@ -10,10 +10,12 @@ export type RecordControllerState =
           readonly status: 'ready';
           readonly scope: RecordScope;
           readonly snapshots: StoreSnapshots;
+          readonly recoveryVersion: number;
           readonly error?: unknown;
       };
 
-type RecoverRecordCommit = (confirmed: RecordContext) => Promise<void>;
+/** Return true when recovery changed external state that consumers must reconcile. */
+type RecoverRecordCommit = (confirmed: RecordContext) => Promise<boolean | void>;
 export type BeforeRecordCommit = (context: RecordContext) => Promise<RecoverRecordCommit | void>;
 const scopeKey = (scope: RecordScope) => JSON.stringify([recordNamespace(scope), scope.mode]);
 
@@ -97,6 +99,7 @@ export class RecordController {
     private session?: Session;
     private activation?: { key: string; promise: Promise<void> };
     private recoveries = new Map<string, { callbacks: Set<RecoverRecordCommit>; error: unknown }>();
+    private recoveryVersion = 0;
 
     constructor(private readonly store: RecordStore) {}
 
@@ -146,7 +149,7 @@ export class RecordController {
         const pending = this.recoveries.get(key);
         if (!pending) return;
         for (const recover of pending.callbacks) {
-            await recover(confirmed);
+            if (await recover(confirmed)) this.recoveryVersion++;
             pending.callbacks.delete(recover);
         }
         this.recoveries.delete(key);
@@ -176,7 +179,13 @@ export class RecordController {
                 );
                 if (generation !== this.generation) return;
                 this.session = { generation, scope, snapshots, needsRefresh: false };
-                this.publish({ status: 'ready', scope, snapshots, ...(recoveryError ? { error: recoveryError } : {}) });
+                this.publish({
+                    status: 'ready',
+                    scope,
+                    snapshots,
+                    recoveryVersion: this.recoveryVersion,
+                    ...(recoveryError ? { error: recoveryError } : {}),
+                });
             } catch (error) {
                 if (generation === this.generation) this.publish({ status: 'error', scope, error });
                 throw error;
@@ -217,6 +226,7 @@ export class RecordController {
                         status: 'ready',
                         scope: session.scope,
                         snapshots,
+                        recoveryVersion: this.recoveryVersion,
                         ...(pending && { error: pending.error }),
                     });
                 }
@@ -238,7 +248,13 @@ export class RecordController {
                     }
                 }
                 if (session.generation === this.generation) {
-                    this.publish({ status: 'ready', scope: session.scope, snapshots: session.snapshots, error });
+                    this.publish({
+                        status: 'ready',
+                        scope: session.scope,
+                        snapshots: session.snapshots,
+                        recoveryVersion: this.recoveryVersion,
+                        error,
+                    });
                 }
                 throw error;
             }

@@ -98,7 +98,6 @@ export const useAppData = (showDialog: ShowDialog, { withPrediction = false }: {
     // The mobile shared model installs its own captured parameters inside its worker.
     applyPKOverrides(pkParams);
     const [currentTime, setCurrentTime] = useState(new Date());
-    const [reminderResync, setReminderResync] = useState(0);
     const refreshCurrentTime = useCallback(() => setCurrentTime(new Date()), []);
     const dispatch = <T>(operation: RecordOperation<T>, beforeCommit?: BeforeRecordCommit) => {
         liveContext(); // A retained UI callback cannot redirect a write to a new account/mode.
@@ -364,9 +363,8 @@ export const useAppData = (showDialog: ShowDialog, { withPrediction = false }: {
             return false;
         }
     };
-    const deletePlanItem = async (id: string) => {
+    const deletePlanItem = (id: string) => {
         const reminders = getAndroidDoseReminders();
-        let released = false;
         const cancelPlan: BeforeRecordCommit | undefined = reminders
             ? async context => {
                   if (!readRecordState(context).plan.some(item => item.id === id)) return;
@@ -378,13 +376,11 @@ export const useAppData = (showDialog: ShowDialog, { withPrediction = false }: {
                   return async confirmed => {
                       if (!readRecordState(confirmed).plan.some(item => item.id === id)) return;
                       await reminders.releasePlanCancellation({ planKey, cancellationToken });
-                      released = true;
+                      return true;
                   };
               }
             : undefined;
-        const deleted = await edit({ kind: 'plan', action: 'delete', ids: [id] }, cancelPlan);
-        if (released) setReminderResync(version => version + 1);
-        return deleted;
+        return edit({ kind: 'plan', action: 'delete', ids: [id] }, cancelPlan);
     };
     const changePlanOccurrence = async (itemId: string, slot: string, action: PlanOccurrenceAction) => {
         const now = Date.now();
@@ -547,7 +543,7 @@ export const useAppData = (showDialog: ShowDialog, { withPrediction = false }: {
         currentCPA,
         plan,
         recordRevision: state.snapshots[recordNamespace(identity)].revision,
-        reminderResync,
+        reminderResync: state.recoveryVersion,
         savePlanItem,
         deletePlanItem,
         changePlanOccurrence,
