@@ -1,5 +1,5 @@
 import { StaleRevisionError, type RecordStore, type StoreChange, type StoreSnapshots } from '../platform/contracts';
-import type { RecordOperation } from '../records/snapshot';
+import type { RecordContext, RecordOperation } from '../records/snapshot';
 import { namespacesFor, recordNamespace, validateChange, validateSnapshot, type RecordScope } from '../records/scope';
 
 export type RecordControllerState =
@@ -12,6 +12,8 @@ export type RecordControllerState =
           readonly snapshots: StoreSnapshots;
           readonly error?: unknown;
       };
+
+export type BeforeRecordCommit = (context: RecordContext) => Promise<void>;
 
 interface Session {
     readonly generation: number;
@@ -163,15 +165,21 @@ export class RecordController {
         return promise;
     }
 
-    dispatch<T>(operation: RecordOperation<T>): Promise<{ result: T; active: boolean }> {
+    dispatch<T>(
+        operation: RecordOperation<T>,
+        beforeCommit?: BeforeRecordCommit,
+    ): Promise<{ result: T; active: boolean }> {
         const session = this.session;
         if (this.state.status !== 'ready' || !session)
             return Promise.reject(new Error('Record controller is not ready'));
         return this.enqueue(async () => {
             try {
                 if (session.needsRefresh) throw new Error('Refresh records before trying again.');
-                const plan = operation({ scope: session.scope, snapshots: session.snapshots });
+                const context = { scope: session.scope, snapshots: session.snapshots };
+                const plan = operation(context);
                 const changes = checkedChanges(session, plan.changes);
+                if (beforeCommit && changes.some(change => Object.keys(change.puts).length || change.removes.length))
+                    await beforeCommit(context);
                 const acknowledgement = await this.store.commit(changes);
                 // A malformed acknowledgement leaves durability uncertain. Keep
                 // the previous confirmed UI and require an explicit reread.

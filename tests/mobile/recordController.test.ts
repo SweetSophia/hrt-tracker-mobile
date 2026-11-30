@@ -7,7 +7,7 @@ import {
     type StoreSnapshot,
     type StoreSnapshots,
 } from '../../src/platform/contracts';
-import { planRecordOperation } from '../../src/records';
+import { planRecordOperation, type RecordContext } from '../../src/records';
 import {
     namespacesFor,
     PREFERENCES_NAMESPACE,
@@ -115,6 +115,41 @@ it('serializes rapid edits against the last committed snapshot without optimisti
     expect(await second).toEqual({ result: 72, active: true });
     expect(weight(controller)).toBe('72');
     expect(store.commit.mock.calls[1][0][0].expectedRevision).toBe(1);
+});
+
+it('waits for pre-commit work on the queued revision before writing the record', async () => {
+    const store = new TestStore();
+    const controller = new RecordController(store);
+    await controller.activate(scope);
+    const gate = defer();
+    const beforeCommit = vi.fn((context: RecordContext) => {
+        expect(context.snapshots[recordNamespace(scope)].revision).toBe(1);
+        return gate.promise;
+    });
+
+    const first = controller.dispatch(increment);
+    const guarded = controller.dispatch(increment, beforeCommit);
+    await first;
+    await vi.waitFor(() => expect(beforeCommit).toHaveBeenCalledOnce());
+    expect(store.commit).toHaveBeenCalledOnce();
+    expect(weight(controller)).toBe('71');
+
+    gate.resolve();
+    expect(await guarded).toEqual({ result: 72, active: true });
+    expect(store.commit.mock.calls[1][0][0].expectedRevision).toBe(1);
+});
+
+it('keeps saved records and allows later writes if pre-commit work fails', async () => {
+    const store = new TestStore();
+    const controller = new RecordController(store);
+    await controller.activate(scope);
+
+    await expect(
+        controller.dispatch(increment, () => Promise.reject(new Error('synthetic pre-commit failure'))),
+    ).rejects.toThrow('synthetic pre-commit failure');
+    expect(store.commit).not.toHaveBeenCalled();
+    expect(controller.getState()).toHaveProperty('error');
+    expect(await controller.dispatch(increment)).toEqual({ result: 71, active: true });
 });
 
 it('rejects a failed commit without publishing it and keeps later edits usable', async () => {

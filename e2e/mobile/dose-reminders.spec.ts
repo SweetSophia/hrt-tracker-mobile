@@ -58,12 +58,15 @@ interface ReminderHarness {
     status(): DoseReminderStatus;
     setEnabledCalls(): boolean[];
     syncs: DoseReminderRule[][];
+    scheduleRevisions: (number | undefined)[];
+    cancelPlans: { planKey?: string; recordRevision?: number }[];
     /** Keep the next setEnabled call open, so the app keeps waiting for it. */
     holdSetEnabled(): void;
     /** Let the held call finish. */
     releaseSetEnabled(): void;
     /** Whether a setEnabled call is waiting on the hold. */
     held(): boolean;
+    releaseCancelPlan(): void;
 }
 
 declare global {
@@ -79,6 +82,7 @@ interface BridgeOptions {
     /** The native side starts with reminders off: the app opts in. */
     reminders?: boolean;
     exactAlarmsAllowed?: boolean;
+    planCancellation?: 'hold' | 'reject';
     /** The native side is interrupted once while it removes reminder data. */
     cleanupPendingOnce?: boolean;
 }
@@ -95,6 +99,9 @@ function installBridge(options: BridgeOptions) {
     let holdGate: Promise<void> | null = null;
     let releaseHold: (() => void) | null = null;
     let heldCall = false;
+    let releaseCancel: (() => void) | undefined;
+    const cancelGate =
+        options.planCancellation === 'hold' ? new Promise<void>(resolve => (releaseCancel = resolve)) : undefined;
     const setEnabledCalls: boolean[] = [];
     const status = (): DoseReminderStatus => ({
         enabled,
@@ -123,6 +130,8 @@ function installBridge(options: BridgeOptions) {
         status,
         setEnabledCalls: () => [...setEnabledCalls],
         syncs: [],
+        scheduleRevisions: [],
+        cancelPlans: [],
         holdSetEnabled() {
             holdGate = new Promise<void>(resolve => {
                 releaseHold = resolve;
@@ -134,6 +143,7 @@ function installBridge(options: BridgeOptions) {
             holdGate = null;
         },
         held: () => heldCall,
+        releaseCancelPlan: () => releaseCancel?.(),
     };
     const setItem = Storage.prototype.setItem;
     Storage.prototype.setItem = function (key, value) {
@@ -164,6 +174,7 @@ function installBridge(options: BridgeOptions) {
                             'setEnabled',
                             'syncSchedule',
                             'openSettings',
+                            'cancelPlan',
                         ].map(name => ({ name, rtype: 'promise' })),
                     ],
                 },
@@ -181,7 +192,14 @@ function installBridge(options: BridgeOptions) {
             nativePromise: async (
                 _plugin: string,
                 method: string,
-                input: { callbackId?: string; enabled?: boolean; rules?: DoseReminderRule[]; token?: string },
+                input: {
+                    callbackId?: string;
+                    enabled?: boolean;
+                    rules?: DoseReminderRule[];
+                    token?: string;
+                    planKey?: string;
+                    recordRevision?: number;
+                },
             ) => {
                 if (method === 'removeListener') listeners.delete(input.callbackId ?? '');
                 else if (method === 'takeOpen') return { target: queue.shift() ?? null };
@@ -212,6 +230,7 @@ function installBridge(options: BridgeOptions) {
                     if (options.settingsUnavailable) throw new Error('Synthetic Android settings launch failure');
                 } else if (method === 'syncSchedule') {
                     harness.syncs.push(input.rules ?? []);
+                    harness.scheduleRevisions.push(input.recordRevision);
                     if (options.incompleteSchedule && input.rules?.length) {
                         throw Object.assign(new Error('Synthetic partial schedule'), { code: 'REMINDERS_INCOMPLETE' });
                     }
@@ -219,6 +238,11 @@ function installBridge(options: BridgeOptions) {
                         recovering = false;
                         throw Object.assign(new Error('Synthetic Android recovery'), { code: 'REMINDERS_RECOVERING' });
                     }
+                } else if (method === 'cancelPlan') {
+                    harness.cancelPlans.push({ planKey: input.planKey, recordRevision: input.recordRevision });
+                    if (options.planCancellation === 'reject')
+                        throw new Error('Synthetic reminder cancellation failure');
+                    if (cancelGate) await cancelGate;
                 } else throw new Error(`Unexpected bridge call ${method}`);
             },
         },
@@ -614,3 +638,64 @@ async function askForTheSameSlotTwice(page: Page) {
         fromPrompt.click();
     });
 }
+
+test.describe('deleting a plan on Android', () => {
+    const persistedPlan = (page: Page) =>
+        page.evaluate(() => JSON.parse(localStorage.getItem('hrt-plan') ?? '[]') as { id: string }[]);
+    const scheduleSizes = (page: Page) =>
+        page.evaluate(() => window.__reminderHarness.syncs.map(rules => rules.length));
+
+    /** Opens the real Plan screen and confirms the Delete prompt for the only row. */
+    async function deleteTheOnlyPlan(page: Page) {
+        await page.getByRole('button', { name: 'Medication plan', exact: true }).click();
+        const row = page.locator('button[aria-expanded="false"]:not([aria-haspopup])').filter({ hasText: /2 mg/ });
+        await expect(row).toHaveCount(1);
+        await row.click();
+        await page.getByRole('button', { name: 'Delete', exact: true }).click();
+        const prompt = page.locator('[data-prompt="confirm"]');
+        await expect(prompt).toBeVisible();
+        await prompt.getByRole('button', { name: 'Delete', exact: true }).click();
+    }
+
+    test('waits for cancellation before deleting the plan and replacing its schedule', async ({ page }) => {
+        await launch(page, { reminders: true, planCancellation: 'hold' });
+        await expect.poll(() => scheduleSizes(page)).toEqual([2]);
+        const [recordRevision] = await page.evaluate(() => window.__reminderHarness.scheduleRevisions);
+        expect(Number.isSafeInteger(recordRevision)).toBe(true);
+        await deleteTheOnlyPlan(page);
+        await expect
+            .poll(() => page.evaluate(() => window.__reminderHarness.cancelPlans))
+            .toEqual([{ planKey: targets[0].planKey, recordRevision }]);
+        expect(await persistedPlan(page)).toHaveLength(1);
+        expect(await scheduleSizes(page)).toEqual([2]);
+
+        await page.evaluate(() => window.__reminderHarness.releaseCancelPlan());
+        await expect.poll(() => persistedPlan(page)).toEqual([]);
+        await expect.poll(() => scheduleSizes(page)).toEqual([2, 0]);
+        expect(await page.evaluate(() => window.__reminderHarness.scheduleRevisions)).toEqual([
+            recordRevision,
+            Number(recordRevision) + 1,
+        ]);
+    });
+
+    test('keeps the plan and reports a failed cancellation', async ({ page }) => {
+        await launch(page, { reminders: true, planCancellation: 'reject' });
+        await expect.poll(() => scheduleSizes(page)).toEqual([2]);
+        await deleteTheOnlyPlan(page);
+        await expect(page.getByRole('alert').filter({ hasText: 'Changes could not be saved' })).toBeVisible();
+        expect(await page.evaluate(() => window.__reminderHarness.cancelPlans)).toHaveLength(1);
+        expect(await persistedPlan(page)).toHaveLength(1);
+        expect(await scheduleSizes(page)).toEqual([2]);
+    });
+
+    test('waits for cancellation before deleting a plan without dose times', async ({ page }) => {
+        const untimed: PlanItem = { ...plan[0], id: 'synthetic-untimed-plan', schedule: undefined };
+        await launch(page, { reminders: true, planCancellation: 'hold', fixturePlan: [untimed] });
+        await expect.poll(() => scheduleSizes(page)).toEqual([0]);
+        await deleteTheOnlyPlan(page);
+        await expect.poll(() => page.evaluate(() => window.__reminderHarness.cancelPlans.length)).toBe(1);
+        expect(await persistedPlan(page)).toHaveLength(1);
+        await page.evaluate(() => window.__reminderHarness.releaseCancelPlan());
+        await expect.poll(() => persistedPlan(page)).toEqual([]);
+    });
+});

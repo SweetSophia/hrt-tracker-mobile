@@ -77,7 +77,7 @@ public final class HrtDoseRemindersPlugin extends Plugin {
             if (destroyed || pendingTokens.contains(token)) return;
             try {
                 if (!DoseReminders.recognizesOpen(context, token)) return;
-            } catch (RuntimeException unavailable) {
+            } catch (JSONException | RuntimeException unavailable) {
                 return;
             }
             pendingTokens.addLast(token);
@@ -115,11 +115,23 @@ public final class HrtDoseRemindersPlugin extends Plugin {
         });
     }
 
+    @PluginMethod public void cancelPlan(PluginCall call) {
+        onWorker(call, () -> {
+            try {
+                if (call.getData().get("planKey") instanceof String planKey
+                    && DoseReminders.cancelPlan(getContext(), planKey, recordRevision(call))) call.resolve();
+                else reject(call);
+            } catch (JSONException invalid) {
+                reject(call);
+            }
+        });
+    }
+
     @PluginMethod public void syncSchedule(PluginCall call) {
         onWorker(call, () -> {
             try {
                 switch (DoseReminders.replace(getContext(), call.getData().getJSONArray("rules"),
-                    call.getData().getJSONObject("text"))) {
+                    call.getData().getJSONObject("text"), recordRevision(call))) {
                     case READY -> call.resolve();
                     case RECOVERING -> call.reject("Android is retrying reminder scheduling.", "REMINDERS_RECOVERING");
                     case INCOMPLETE -> call.reject("Some reminders are unavailable.", "REMINDERS_INCOMPLETE");
@@ -129,6 +141,14 @@ public final class HrtDoseRemindersPlugin extends Plugin {
                 reject(call);
             }
         });
+    }
+
+    private static long recordRevision(PluginCall call) throws JSONException {
+        if (call.getData().get("recordRevision") instanceof Number supplied) {
+            long revision = supplied.longValue();
+            if (revision >= 0 && revision <= 9_007_199_254_740_991L && supplied.doubleValue() == revision) return revision;
+        }
+        throw new JSONException("Invalid reminder record revision");
     }
 
     @PluginMethod public void takeOpen(PluginCall call) {

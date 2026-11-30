@@ -26,6 +26,10 @@ import { useAppModel } from './useAppModel';
 import { useTranslation } from '../contexts/LanguageContext';
 import { useHRTMode } from '../contexts/HRTModeContext';
 import { useRecordController } from '../contexts/RecordsContext';
+import type { BeforeRecordCommit } from '../application/recordController';
+import { getAndroidDoseReminders } from '../platform/capacitor/doseReminders';
+import { recordNamespace } from '../records/scope';
+import { doseReminderPlanKey } from '../utils/doseReminders';
 import { SyncState, fingerprintState, normalizeSyncState } from '../utils/syncMerge';
 import {
     readReportRecords,
@@ -95,15 +99,15 @@ export const useAppData = (showDialog: ShowDialog, { withPrediction = false }: {
     applyPKOverrides(pkParams);
     const [currentTime, setCurrentTime] = useState(new Date());
     const refreshCurrentTime = useCallback(() => setCurrentTime(new Date()), []);
-    const dispatch = <T>(operation: RecordOperation<T>) => {
+    const dispatch = <T>(operation: RecordOperation<T>, beforeCommit?: BeforeRecordCommit) => {
         liveContext(); // A retained UI callback cannot redirect a write to a new account/mode.
-        return controller.dispatch(operation);
+        return controller.dispatch(operation, beforeCommit);
     };
-    const edit = async (input: RecordEdit): Promise<boolean> => {
+    const edit = async (input: RecordEdit, beforeCommit?: BeforeRecordCommit): Promise<boolean> => {
         const command = structuredClone(input);
         const now = Date.now();
         try {
-            return (await dispatch(context => planEdit(context, command, now))).active;
+            return (await dispatch(context => planEdit(context, command, now), beforeCommit)).active;
         } catch {
             return false;
         } // Controller publishes a visible, retryable storage error.
@@ -359,7 +363,19 @@ export const useAppData = (showDialog: ShowDialog, { withPrediction = false }: {
             return false;
         }
     };
-    const deletePlanItem = (id: string) => edit({ kind: 'plan', action: 'delete', ids: [id] });
+    const deletePlanItem = (id: string) => {
+        const reminders = getAndroidDoseReminders();
+        const cancelPlan: BeforeRecordCommit | undefined = reminders
+            ? async context => {
+                  if (!readRecordState(context).plan.some(item => item.id === id)) return;
+                  await reminders.cancelPlan({
+                      planKey: doseReminderPlanKey(context.scope.mode, id),
+                      recordRevision: context.snapshots[recordNamespace(context.scope)].revision,
+                  });
+              }
+            : undefined;
+        return edit({ kind: 'plan', action: 'delete', ids: [id] }, cancelPlan);
+    };
     const changePlanOccurrence = async (itemId: string, slot: string, action: PlanOccurrenceAction) => {
         const now = Date.now();
         try {
@@ -520,6 +536,7 @@ export const useAppData = (showDialog: ShowDialog, { withPrediction = false }: {
         currentLevel,
         currentCPA,
         plan,
+        recordRevision: state.snapshots[recordNamespace(identity)].revision,
         savePlanItem,
         deletePlanItem,
         changePlanOccurrence,

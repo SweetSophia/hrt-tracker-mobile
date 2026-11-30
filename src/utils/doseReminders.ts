@@ -10,7 +10,8 @@ const TIMEZONE_LOOKBACK_DAYS = 2;
 const civilDay = (day: string) => Date.parse(`${day}T00:00:00Z`) / DAY_MS;
 export const reminderDay = (nowMs: number) => civilDay(localPlanDay(nowMs));
 const minuteOfDay = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3));
-const planKey = (mode: HRTMode, id: string) => bytesToHex(sha256(utf8ToBytes(JSON.stringify(['reminder', mode, id]))));
+export const doseReminderPlanKey = (mode: HRTMode, id: string) =>
+    bytesToHex(sha256(utf8ToBytes(JSON.stringify(['reminder', mode, id]))));
 
 /** The native scheduler only needs a civil-date recurrence and exceptions derived from the records. */
 export function scheduleDoseReminders(
@@ -23,7 +24,7 @@ export function scheduleDoseReminders(
     const earliestDay = reminderDay(nowMs) - TIMEZONE_LOOKBACK_DAYS;
     return plan.flatMap(item => {
         if (!item.schedule?.some(revision => revision.clockTimes.length)) return [];
-        const key = planKey(mode, item.id);
+        const key = doseReminderPlanKey(mode, item.id);
         const handled = handledPlanSlots(item, events, nowMs, TIMEZONE_LOOKBACK_DAYS);
         return item.schedule.flatMap((revision, index, schedule) => {
             const next = schedule[index + 1];
@@ -66,7 +67,7 @@ export function resolveReminder(
 ) {
     const day = reminderDay(nowMs);
     if (target.day < day - 1 || target.day > day) return undefined;
-    const item = plan.find(entry => entry.schedule && planKey(mode, entry.id) === target.planKey);
+    const item = plan.find(entry => entry.schedule && doseReminderPlanKey(mode, entry.id) === target.planKey);
     if (!item) return undefined;
     const occurrence = planAgenda(item, events, nowMs)?.today.find(
         row =>

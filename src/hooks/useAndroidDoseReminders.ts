@@ -22,6 +22,7 @@ export function useAndroidDoseReminders(
     mode: HRTMode,
     plan: PlanItem[],
     events: DoseEvent[],
+    recordRevision: number,
     nowMs: number,
     text: DoseReminderText,
     onOpen: (target: DoseReminderOpen) => void,
@@ -122,9 +123,10 @@ export function useAndroidDoseReminders(
         }
         // Use the live wall clock when Android returns from Settings or resumes after a time change.
         const rules = scheduleDoseReminders(mode, plan, events, Date.now());
-        const input = { rules, text: { title, body, channel } };
-        const signature = JSON.stringify(input);
+        const schedule = { rules, text: { title, body, channel } };
+        const signature = JSON.stringify(schedule);
         if (submitted.current?.signature === signature) return;
+        const input = { ...schedule, recordRevision };
         const submission = { signature };
         submitted.current = submission;
         void port
@@ -144,7 +146,7 @@ export function useAndroidDoseReminders(
                 // A failed replacement must not leave the previous plan firing indefinitely.
                 void port.syncSchedule({ ...input, rules: [] }).catch(() => {});
             });
-    }, [port, status?.enabled, mode, plan, events, nowMs, title, body, channel, refresh, resume]);
+    }, [port, status?.enabled, mode, plan, events, recordRevision, nowMs, title, body, channel, refresh, resume]);
 
     useEffect(() => {
         if (status?.cleanupPending) refreshBridge.current?.();

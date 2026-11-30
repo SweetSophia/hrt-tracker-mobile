@@ -17,12 +17,15 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.TimeZone;
 import java.util.TreeSet;
 import java.util.UUID;
+import java.util.regex.Pattern;
 import org.askarys.hrttracker.spike.MainActivity;
 import org.askarys.hrttracker.spike.R;
 import org.json.JSONArray;
@@ -39,6 +42,10 @@ final class DoseReminders {
     static final ReminderWorker WORKER = new ReminderWorker();
     private static final String PREFS = "hrt_dose_reminders";
     private static final String CLEANUP_PENDING = "cleanupPending";
+    private static final String CANCELED_PLANS = "canceledPlans";
+    private static final String RECORD_REVISION = "recordRevision";
+    private static final Pattern PLAN_KEY = Pattern.compile("[0-9a-f]{64}");
+    private static final ReminderPlanChanges PLAN_CHANGES = new ReminderPlanChanges();
     private static final int RECOVERY_REQUEST = 2;
     private static final int NOTIFICATION_ID = 1;
     private static final long LATE_WINDOW_MS = 4 * 3_600_000L;
@@ -86,7 +93,8 @@ final class DoseReminders {
     private static boolean hasCleanupWork(SharedPreferences preferences) {
         // Older disabled snapshots can still have a delivery ledger without the cleanup marker.
         return preferences.getBoolean(CLEANUP_PENDING, false)
-            || preferences.contains("deliveries") || preferences.contains("config");
+            || preferences.contains("deliveries") || preferences.contains("config")
+            || preferences.contains(CANCELED_PLANS) || preferences.contains(RECORD_REVISION);
     }
 
     static boolean notificationsAllowed(Context context) {
@@ -123,9 +131,36 @@ final class DoseReminders {
         return true;
     }
 
-    static synchronized SyncResult replace(Context context, JSONArray rules, JSONObject text) throws JSONException {
+    static synchronized boolean cancelPlan(Context context, String planKey, long recordRevision) throws JSONException {
+        if (!PLAN_KEY.matcher(planKey).matches()) throw new JSONException("Invalid reminder plan");
+        SharedPreferences preferences = prefs(context);
+        if (PLAN_CHANGES.isStale(recordRevision, preferences.getLong(RECORD_REVISION, -1L))) return false;
+        if (!preferences.getBoolean("enabled", false)) {
+            // Remember the deletion if reminders are enabled before the record commit finishes.
+            PLAN_CHANGES.recordCancellation(planKey, recordRevision);
+            return true;
+        }
+
+        Map<String, Long> pending = cancellations(preferences);
+        pending.put(planKey, recordRevision);
+        String updated = omitPlan(preferences.getString("config", null), planKey);
+        armRecovery(context, 0);
+        if (!saveSchedule(preferences, updated, pending, recordRevision)) return false;
+        PLAN_CHANGES.recordCancellation(planKey, recordRevision);
+        try {
+            refresh(context, false);
+        } catch (RuntimeException unavailable) {
+            // The durable config excludes this plan. The recovery alarm can finish canceling old alerts.
+        }
+        return true;
+    }
+
+    static synchronized SyncResult replace(Context context, JSONArray rules, JSONObject text, long recordRevision)
+        throws JSONException {
         if (!enabled(context)) return SyncResult.READY;
         SharedPreferences preferences = prefs(context);
+        if (PLAN_CHANGES.isStale(recordRevision, preferences.getLong(RECORD_REVISION, -1L))) return SyncResult.READY;
+        Map<String, Long> pending = PLAN_CHANGES.pendingAt(recordRevision, cancellations(preferences));
         long now = System.currentTimeMillis();
         Config previous = config(preferences);
         Map<String, Long> sinceBySeries = new HashMap<>();
@@ -139,6 +174,7 @@ final class DoseReminders {
         boolean incomplete = count < rules.length();
         for (int index = 0; index < count; index++) {
             JSONObject incoming = rules.getJSONObject(index);
+            if (pending.containsKey(incoming.optString("planKey"))) continue;
             if (incoming.toString().length() > MAX_RULE_CHARS) {
                 incomplete = true;
                 continue;
@@ -154,11 +190,10 @@ final class DoseReminders {
             schedule.put(savedRule);
             remaining -= chars;
         }
-        String serialized = snapshot.toString();
         // A first schedule has no existing wakeup to recover a process death after this commit.
         armRecovery(context, 0);
-        if (!serialized.equals(preferences.getString("config", ""))
-            && !preferences.edit().putString("config", serialized).commit()) return SyncResult.NOT_SAVED;
+        if (!saveSchedule(preferences, snapshot.toString(), pending, recordRevision)) return SyncResult.NOT_SAVED;
+        PLAN_CHANGES.recordSnapshot(recordRevision);
         try {
             createChannel(context, copy);
             if (!refresh(context, false)) return SyncResult.RECOVERING;
@@ -166,6 +201,48 @@ final class DoseReminders {
         } catch (RuntimeException unavailable) {
             return SyncResult.RECOVERING;
         }
+    }
+
+    private static String omitPlan(String serialized, String planKey) throws JSONException {
+        if (serialized == null) return null;
+        JSONObject snapshot = new JSONObject(serialized);
+        JSONArray before = snapshot.getJSONArray("rules");
+        JSONArray kept = new JSONArray();
+        for (int index = 0; index < before.length(); index++) {
+            JSONObject rule = before.getJSONObject(index);
+            if (!planKey.equals(rule.getString("planKey"))) kept.put(rule);
+        }
+        return snapshot.put("rules", kept).toString();
+    }
+
+    private static Map<String, Long> cancellations(SharedPreferences preferences) throws JSONException {
+        JSONObject saved = new JSONObject(preferences.getString(CANCELED_PLANS, "{}"));
+        Map<String, Long> pending = new HashMap<>();
+        for (Iterator<String> keys = saved.keys(); keys.hasNext();) {
+            String key = keys.next();
+            pending.put(key, saved.getLong(key));
+        }
+        return pending;
+    }
+
+    private static boolean saveSchedule(SharedPreferences preferences, String config, Map<String, Long> pending,
+        long recordRevision) {
+        String previousConfig = preferences.getString("config", null);
+        String previousPending = preferences.getString(CANCELED_PLANS, null);
+        long previousRevision = preferences.getLong(RECORD_REVISION, -1L);
+        String savedPending = pending.isEmpty() ? null : new JSONObject(pending).toString();
+        if (Objects.equals(config, previousConfig) && Objects.equals(savedPending, previousPending)
+            && recordRevision == previousRevision) return true;
+        if (preferences.edit().putString("config", config).putString(CANCELED_PLANS, savedPending)
+            .putLong(RECORD_REVISION, recordRevision).commit()) return true;
+
+        // SharedPreferences changes its in-process values even when a disk write fails.
+        SharedPreferences.Editor restore = preferences.edit().putString("config", previousConfig)
+            .putString(CANCELED_PLANS, previousPending);
+        if (previousRevision < 0) restore.remove(RECORD_REVISION);
+        else restore.putLong(RECORD_REVISION, previousRevision);
+        restore.apply();
+        return false;
     }
 
     static synchronized void clockChanged(Context context, boolean timezoneChanged) {
@@ -211,7 +288,8 @@ final class DoseReminders {
             if (pending) {
                 for (Delivery outstanding : deliveries(preferences)) cancelNotification(context, outstanding);
                 if (!preferences.edit().remove("config").remove("cursor").remove("notificationAccess")
-                    .remove("wallSample").remove("elapsedSample").remove("deliveries").remove(CLEANUP_PENDING).commit()) {
+                    .remove("wallSample").remove("elapsedSample").remove("deliveries").remove(CLEANUP_PENDING)
+                    .remove(CANCELED_PLANS).remove(RECORD_REVISION).commit()) {
                     // A failed commit changes the process cache. Retain the cleanup obligation for a later write.
                     preferences.edit().putBoolean(CLEANUP_PENDING, true).apply();
                     return false;
@@ -303,9 +381,12 @@ final class DoseReminders {
         return saved && complete;
     }
 
-    static synchronized boolean recognizesOpen(Context context, String token) {
-        return !token.isEmpty() && enabled(context)
-            && deliveries(prefs(context)).stream().anyMatch(delivery -> token.equals(delivery.token()));
+    static synchronized boolean recognizesOpen(Context context, String token) throws JSONException {
+        if (token.isEmpty() || !enabled(context)) return false;
+        SharedPreferences preferences = prefs(context);
+        Set<String> canceled = cancellations(preferences).keySet();
+        return deliveries(preferences).stream().anyMatch(delivery -> token.equals(delivery.token())
+            && !canceled.contains(delivery.target().planKey()));
     }
 
     static synchronized JSONObject open(Context context, String token) throws JSONException {
@@ -315,6 +396,7 @@ final class DoseReminders {
         for (int index = 0; index < ledger.size(); index++) {
             Delivery sent = ledger.get(index);
             if (!token.equals(sent.token())) continue;
+            if (cancellations(preferences).containsKey(sent.target().planKey())) return null;
             if (rearmIfEarly(context, preferences, ledger, index)) return null;
             return sent.target().json().put("token", token);
         }
@@ -487,7 +569,7 @@ final class DoseReminders {
         int interval = integer(row.get("intervalDays"), 1, 7300);
         int minute = integer(row.get("minuteOfDay"), 0, 1439);
         JSONArray values = row.getJSONArray("excludedDays");
-        if (!planKey.matches("[0-9a-f]{64}")) throw new JSONException("Invalid reminder rule");
+        if (!PLAN_KEY.matcher(planKey).matches()) throw new JSONException("Invalid reminder rule");
         Set<Integer> excluded = new TreeSet<>();
         for (int index = 0; index < values.length(); index++) {
             excluded.add(integer(values.get(index), firstDay, Math.min(untilDay - 1, MAX_DAY)));
