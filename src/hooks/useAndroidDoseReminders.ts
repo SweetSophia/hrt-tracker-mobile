@@ -11,6 +11,7 @@ export interface AndroidDoseReminders {
     status: DoseReminderStatus | null;
     pending: boolean;
     error: boolean;
+    settingsError: boolean;
     setEnabled(enabled: boolean): void;
     openSettings(kind: 'exact' | 'notifications'): void;
     retry(): void;
@@ -26,7 +27,9 @@ export function useAndroidDoseReminders(
 ): AndroidDoseReminders | null {
     const [port] = useState(getAndroidDoseReminders);
     const [status, setStatus] = useState<DoseReminderStatus | null>(null);
-    const [error, setError] = useState(false);
+    const [bridgeError, setBridgeError] = useState(false);
+    const [scheduleError, setScheduleError] = useState(false);
+    const [settingsError, setSettingsError] = useState(false);
     const [pending, setPending] = useState(false);
     const latestOpen = useRef(onOpen);
     const refreshBridge = useRef<(() => void) | null>(null);
@@ -47,7 +50,7 @@ export function useAndroidDoseReminders(
         let requested = false;
         const listeners: PluginListenerHandle[] = [];
         const fail = () => {
-            if (!stopped) setError(true);
+            if (!stopped) setBridgeError(true);
         };
         const listen = async (subscription: Promise<PluginListenerHandle>) => {
             try {
@@ -117,42 +120,54 @@ export function useAndroidDoseReminders(
         if (submitted.current?.signature === signature) return;
         const submission = { signature };
         submitted.current = submission;
-        void port.syncSchedule(input).catch(error => {
-            if (submitted.current !== submission) return;
-            submitted.current = null;
-            setError(true);
-            // Android already saved these rules and has a wakeup to finish scheduling.
-            if (isRecord(error) && error.code === 'REMINDERS_RECOVERING') return;
-            // A failed replacement must not leave the previous plan firing indefinitely.
-            void port.syncSchedule({ ...input, rules: [] }).catch(() => {});
-        });
+        void port
+            .syncSchedule(input)
+            .then(() => {
+                if (submitted.current === submission) setScheduleError(false);
+            })
+            .catch(error => {
+                if (submitted.current !== submission) return;
+                submitted.current = null;
+                setScheduleError(true);
+                // Android already saved these rules and has a wakeup to finish scheduling.
+                if (isRecord(error) && error.code === 'REMINDERS_RECOVERING') return;
+                // A failed replacement must not leave the previous plan firing indefinitely.
+                void port.syncSchedule({ ...input, rules: [] }).catch(() => {});
+            });
     }, [port, status?.enabled, mode, plan, events, nowMs, title, body, channel, refresh, resume]);
 
     if (!port) return null;
     return {
         status,
         pending,
-        error,
+        error: bridgeError || (status?.enabled === true && scheduleError),
+        settingsError,
         setEnabled(enabled) {
             if (updating.current) return;
             updating.current = true;
             setPending(true);
-            setError(false);
+            setBridgeError(false);
+            setSettingsError(false);
             void port
                 .setEnabled({ enabled })
-                .then(setStatus)
-                .catch(() => setError(true))
+                .then(next => {
+                    setStatus(next);
+                    if (!next.enabled) setScheduleError(false);
+                })
+                .catch(() => setBridgeError(true))
                 .finally(() => {
                     updating.current = false;
                     setPending(false);
                 });
         },
         openSettings(kind) {
-            void port.openSettings({ kind }).catch(() => setError(true));
+            setSettingsError(false);
+            void port.openSettings({ kind }).catch(() => setSettingsError(true));
         },
         retry() {
             submitted.current = null;
-            setError(false);
+            setBridgeError(false);
+            setScheduleError(false);
             refreshBridge.current?.();
             setRefresh(value => value + 1);
         },

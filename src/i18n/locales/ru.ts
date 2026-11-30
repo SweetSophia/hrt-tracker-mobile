@@ -54,6 +54,8 @@ export const RU = {
     'doseReminder.approximate': 'Android может показать напоминание позже запланированного времени.',
     'doseReminder.allowExact': 'Разрешить точное время',
     'doseReminder.notificationsSettings': 'Открыть настройки уведомлений',
+    'doseReminder.settingsUnavailable':
+        'Не удалось открыть настройки Android. Попробуйте ещё раз или откройте настройки на устройстве.',
     'doseReminder.retry': 'Повторить настройку напоминаний',
     'doseReminder.notificationTitle': 'Напоминание',
     'doseReminder.notificationBody': 'Откройте приложение, чтобы посмотреть план.',

@@ -49,7 +49,7 @@ export default function DoseReminderReview({
             ref={review}
             tabIndex={-1}
             aria-label={t('doseReminder.title')}
-            className={`${PAGE_COLUMN} border-b-(length:--hairline) border-[var(--border)] py-4`}
+            className={`${PAGE_COLUMN} border-b-(length:--hairline) border-[var(--border)] py-4 focus-visible:outline-none!`}
         >
             <p className="text-(length:--text-body-size) leading-(--text-body-leading) text-body">
                 {match

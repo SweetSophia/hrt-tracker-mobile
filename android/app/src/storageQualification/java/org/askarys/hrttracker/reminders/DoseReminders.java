@@ -187,8 +187,8 @@ final class DoseReminders {
         for (Delivery sent : deliveries(preferences)) {
             Target target = sent.target();
             long at = ReminderSchedule.atTime(target.day(), target.minuteOfDay(), zone);
-            boolean valid = target.day() == day && contains(config, target) && at <= now;
-            if (!valid || (!sent.posted() && at < now - LATE_WINDOW_MS)) {
+            boolean current = target.day() == day && contains(config, target);
+            if (!current || !ReminderSchedule.retainDelivery(sent.posted(), at, now, LATE_WINDOW_MS)) {
                 cancelNotification(context, sent);
                 if (!sent.posted()) continue;
                 sent = new Delivery(target, "", true);
@@ -261,15 +261,36 @@ final class DoseReminders {
         for (int index = 0; index < ledger.size(); index++) {
             Delivery sent = ledger.get(index);
             if (!token.equals(sent.token())) continue;
+            Target target = sent.target();
+            long now = System.currentTimeMillis();
+            TimeZone zone = TimeZone.getDefault();
+            boolean rearm = target.day() == ReminderSchedule.dayAt(now, zone)
+                && ReminderSchedule.atTime(target.day(), target.minuteOfDay(), zone) > now
+                && contains(config(preferences), target);
             String previous = preferences.getString("deliveries", "[]");
-            ledger.set(index, new Delivery(sent.target(), "", true));
-            if (!saveLedger(preferences.edit(), ledger)) {
+            long previousCursor = preferences.getLong("cursor", now);
+            SharedPreferences.Editor edit = preferences.edit();
+            if (rearm) {
+                // The tap already dismissed the notification. Re-arm the slot for the corrected local time.
+                armRecovery(context);
+                ledger.remove(index);
+                edit.putLong("cursor", Math.min(previousCursor, now));
+            } else {
+                ledger.set(index, new Delivery(target, "", true));
+            }
+            if (!saveLedger(edit, ledger)) {
                 // A failed commit can still update the in-memory preferences.
-                preferences.edit().putString("deliveries", previous).apply();
+                SharedPreferences.Editor restore = preferences.edit().putString("deliveries", previous);
+                if (rearm) restore.putLong("cursor", previousCursor);
+                restore.apply();
                 throw new JSONException("Could not save reminder acknowledgement");
             }
             cancelNotification(context, sent);
-            return sent.target().json();
+            if (rearm) {
+                refresh(context, false);
+                return null;
+            }
+            return target.json();
         }
         return null;
     }

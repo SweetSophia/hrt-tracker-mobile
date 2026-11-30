@@ -52,6 +52,8 @@ export const JA = {
     'doseReminder.approximate': 'Androidでは予定時刻より遅れて通知されることがあります。',
     'doseReminder.allowExact': '正確な時刻での通知を許可',
     'doseReminder.notificationsSettings': '通知設定を開く',
+    'doseReminder.settingsUnavailable':
+        'Android の設定を開けませんでした。もう一度試すか、端末の設定を直接開いてください。',
     'doseReminder.retry': 'リマインダーを再試行',
     'doseReminder.notificationTitle': 'リマインダー',
     'doseReminder.notificationBody': 'アプリを開いて予定を確認してください。',

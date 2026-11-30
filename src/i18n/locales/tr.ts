@@ -56,6 +56,7 @@ export const TR = {
     'doseReminder.approximate': 'Android hatırlatıcıları planlanan saatten sonra gösterebilir.',
     'doseReminder.allowExact': 'Tam zamanında bildirimlere izin ver',
     'doseReminder.notificationsSettings': 'Bildirim ayarlarını aç',
+    'doseReminder.settingsUnavailable': 'Android ayarları açılamadı. Tekrar deneyin veya cihazınızda Ayarlar’ı açın.',
     'doseReminder.retry': 'Hatırlatıcıları yeniden dene',
     'doseReminder.notificationTitle': 'Hatırlatıcı',
     'doseReminder.notificationBody': 'Planınızı kontrol etmek için uygulamayı açın.',

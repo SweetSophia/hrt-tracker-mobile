@@ -49,6 +49,8 @@ export const DE = {
     'doseReminder.approximate': 'Android kann Erinnerungen später als geplant zustellen.',
     'doseReminder.allowExact': 'Genaue Zeiten erlauben',
     'doseReminder.notificationsSettings': 'Benachrichtigungseinstellungen öffnen',
+    'doseReminder.settingsUnavailable':
+        'Die Android-Einstellungen konnten nicht geöffnet werden. Versuche es erneut oder öffne die Einstellungen auf deinem Gerät.',
     'doseReminder.retry': 'Erinnerungen erneut versuchen',
     'doseReminder.notificationTitle': 'Erinnerung',
     'doseReminder.notificationBody': 'Öffne die App, um deinen Plan anzusehen.',

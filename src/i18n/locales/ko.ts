@@ -52,6 +52,8 @@ export const KO = {
     'doseReminder.approximate': 'Android에서 예정 시간보다 늦게 알림이 올 수 있어요.',
     'doseReminder.allowExact': '정확한 시간에 알림 허용',
     'doseReminder.notificationsSettings': '알림 설정 열기',
+    'doseReminder.settingsUnavailable':
+        'Android 설정을 열 수 없어요. 다시 시도하거나 기기에서 설정을 직접 열어 주세요.',
     'doseReminder.retry': '알림 다시 시도',
     'doseReminder.notificationTitle': '알림',
     'doseReminder.notificationBody': '앱을 열어 계획을 확인하세요.',

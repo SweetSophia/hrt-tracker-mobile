@@ -180,7 +180,7 @@ const AndroidUpdateSection = ({ updates, t }: { updates: AndroidUpdates; t: Sett
 };
 
 const DoseReminderSection = ({ reminders, t }: { reminders: AndroidDoseReminders; t: SettingsProps['t'] }) => {
-    const { status, pending, error } = reminders;
+    const { status, pending, error, settingsError } = reminders;
     const feedback = status?.enabled
         ? !status.notificationsAllowed
             ? t('doseReminder.blocked')
@@ -213,6 +213,11 @@ const DoseReminderSection = ({ reminders, t }: { reminders: AndroidDoseReminders
             {feedback && (
                 <p role="status" className={`mt-1 text-sm ${muted}`}>
                     {feedback}
+                </p>
+            )}
+            {feedback && settingsError && (
+                <p role="status" className={`mt-1 text-sm ${muted}`}>
+                    {t('doseReminder.settingsUnavailable')}
                 </p>
             )}
         </div>

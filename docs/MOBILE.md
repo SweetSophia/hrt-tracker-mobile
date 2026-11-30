@@ -33,6 +33,8 @@ open it with a version that supports patch replacement.
 
 ## Setting Android dose reminders
 
+Dose reminders are available in the Android release APK, the offline beta preview, and the storage qualification build.
+
 In **Medication plan**, turn on **Set dose times** for the doses you want to be reminded about. In **Settings → General**, turn on **Dose reminders** and allow notifications. The reminders work offline and follow the local times in the active tracker mode. A tap opens the slot in Overview for you to confirm.
 
 When precise alarm access is unavailable, Android can deliver reminders later than planned. Use **Allow precise timing** in Settings to open the Android permission screen. The app restores future reminders after a reboot once Android finishes starting up. **Remind me in my calendar** remains available from Medication plan. [Android alarm delivery](https://developer.android.com/develop/background-work/services/alarms)

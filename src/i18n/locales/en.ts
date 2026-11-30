@@ -52,6 +52,7 @@ export const EN_BASE = {
     'doseReminder.approximate': 'Android may deliver reminders after the planned time.',
     'doseReminder.allowExact': 'Allow precise timing',
     'doseReminder.notificationsSettings': 'Open notification settings',
+    'doseReminder.settingsUnavailable': 'Couldn’t open Android settings. Try again or open Settings on your device.',
     'doseReminder.retry': 'Retry reminders',
     'doseReminder.notificationTitle': 'Reminder',
     'doseReminder.notificationBody': 'Open the app to review your plan.',

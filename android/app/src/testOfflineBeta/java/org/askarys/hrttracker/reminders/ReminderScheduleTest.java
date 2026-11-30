@@ -59,6 +59,17 @@ public class ReminderScheduleTest {
     }
 
     @Test
+    public void keepsPostedRemindersWhenTheClockMovesBackBeforeTheSlot() {
+        long at = utc(2026, 11, 30, 8, 0);
+        long lateWindow = 4 * 3_600_000L;
+        assertTrue(ReminderSchedule.retainDelivery(true, at, at - 1_000, lateWindow));
+        assertFalse(ReminderSchedule.retainDelivery(false, at, at - 1_000, lateWindow));
+        assertTrue(ReminderSchedule.retainDelivery(false, at, at, lateWindow));
+        assertTrue(ReminderSchedule.retainDelivery(false, at, at + lateWindow, lateWindow));
+        assertFalse(ReminderSchedule.retainDelivery(false, at, at + lateWindow + 1, lateWindow));
+    }
+
+    @Test
     public void dayAtReturnsZeroForTheEpoch() {
         assertEquals(0, ReminderSchedule.dayAt(0L, UTC));
     }

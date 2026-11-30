@@ -46,6 +46,7 @@ export const ZH = {
     'doseReminder.approximate': 'Android 可能会延后发送提醒。',
     'doseReminder.allowExact': '允许精确提醒',
     'doseReminder.notificationsSettings': '打开通知设置',
+    'doseReminder.settingsUnavailable': '无法打开 Android 设置。请重试，或直接在手机上打开设置。',
     'doseReminder.retry': '重试提醒设置',
     'doseReminder.notificationTitle': '提醒',
     'doseReminder.notificationBody': '打开应用查看你的计划。',

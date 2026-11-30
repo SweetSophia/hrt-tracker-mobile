@@ -97,6 +97,7 @@ export const YUE = {
     'doseReminder.approximate': 'Android 可能會遲過預定時間發出提示。',
     'doseReminder.allowExact': '允許精確提示',
     'doseReminder.notificationsSettings': '開啟通知設定',
+    'doseReminder.settingsUnavailable': '開唔到 Android 設定。請再試一次，或者直接喺裝置度開啟設定。',
     'doseReminder.retry': '重試提示設定',
     'doseReminder.notificationTitle': '提示',
     'doseReminder.notificationBody': '開啟應用程式查看你嘅計劃。',

@@ -60,6 +60,10 @@ final class ReminderSchedule {
         return dayAt(expectedWall, zone) != dayAt(now, zone) || Math.abs(now - expectedWall) >= lateWindow;
     }
 
+    static boolean retainDelivery(boolean posted, long at, long now, long lateWindow) {
+        return posted || (at <= now && at >= now - lateWindow);
+    }
+
     /**
      * Returns the instant of the local wall-clock time {@code minuteOfDay} on civil day
      * {@code day} in {@code zone}, in milliseconds since the epoch.

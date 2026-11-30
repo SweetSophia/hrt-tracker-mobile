@@ -54,6 +54,8 @@ export const UK = {
     'doseReminder.approximate': 'Android може показати нагадування пізніше запланованого часу.',
     'doseReminder.allowExact': 'Дозволити точний час',
     'doseReminder.notificationsSettings': 'Відкрити налаштування сповіщень',
+    'doseReminder.settingsUnavailable':
+        'Не вдалося відкрити налаштування Android. Спробуйте ще раз або відкрийте налаштування на пристрої.',
     'doseReminder.retry': 'Повторити налаштування нагадувань',
     'doseReminder.notificationTitle': 'Нагадування',
     'doseReminder.notificationBody': 'Відкрийте застосунок, щоб переглянути свій план.',
