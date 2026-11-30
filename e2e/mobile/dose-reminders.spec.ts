@@ -426,6 +426,33 @@ test('a partially accepted schedule keeps the available reminders and offers ret
     expect(await syncs()).toEqual([2, 2]);
 });
 
+test('an empty fallback saved during native recovery clears the old partial status', async ({ page }) => {
+    await launch(page, {
+        reminders: true,
+        scheduleErrors: [
+            'REMINDERS_INCOMPLETE',
+            'REMINDERS_UNAVAILABLE',
+            'REMINDERS_RECOVERING',
+            'REMINDERS_UNAVAILABLE',
+        ],
+    });
+    await openReminders(page);
+    const partial = page.getByRole('status').filter({ hasText: 'Some reminders couldn’t be scheduled' });
+    const syncs = () => page.evaluate(() => window.__reminderHarness.syncs.map(rules => rules.length));
+    await expect(partial).toBeVisible();
+    await page.getByRole('button', { name: /^Language/ }).click();
+    await page.getByRole('button', { name: 'Deutsch', exact: true }).click();
+    await expect(page.locator('html')).toHaveAttribute('lang', 'de-DE');
+    await expect.poll(syncs).toEqual([2, 2, 0]);
+
+    const english = page.getByRole('button', { name: 'English', exact: true });
+    if (!(await english.isVisible())) await page.getByRole('button', { name: /^Sprache/ }).click();
+    await english.click();
+    await expect(page.locator('html')).toHaveAttribute('lang', 'en');
+    await expect.poll(syncs).toEqual([2, 2, 0, 2, 0]);
+    await expect(partial).toHaveCount(0);
+});
+
 test('a successful reminder sync on resume clears the prior scheduling error', async ({ page }) => {
     await launch(page, { recovering: true, reminders: true });
     await openReminders(page);

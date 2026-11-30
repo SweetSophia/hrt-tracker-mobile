@@ -179,7 +179,11 @@ export function useAndroidDoseReminders(
                 void port
                     .syncSchedule({ ...input, rules: [] })
                     .then(() => scheduleSession.remember(clearingOrder, null))
-                    .catch(() => {});
+                    .catch(error => {
+                        if (isRecord(error) && error.code === 'REMINDERS_RECOVERING') {
+                            scheduleSession.remember(clearingOrder, null);
+                        }
+                    });
             });
     }, [
         port,
