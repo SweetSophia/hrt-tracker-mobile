@@ -53,6 +53,7 @@ interface ReminderHarness {
     resume(): void;
     pending(): number;
     acknowledged: string[];
+    acknowledgementAttempts: string[];
     listening(): boolean;
     failNextDoseWrite(): void;
     status(): DoseReminderStatus;
@@ -68,6 +69,7 @@ interface ReminderHarness {
     /** Whether a setEnabled call is waiting on the hold. */
     held(): boolean;
     releaseCancelPlan(): void;
+    failChangedScheduleWrites(): void;
 }
 
 declare global {
@@ -78,6 +80,7 @@ declare global {
 
 interface BridgeOptions {
     recovering?: boolean;
+    failResyncAfterNativeRecovery?: boolean;
     incompleteSchedule?: boolean;
     settingsUnavailable?: boolean;
     /** The native side starts with reminders off: the app opts in. */
@@ -86,6 +89,9 @@ interface BridgeOptions {
     planCancellation?: 'hold' | 'reject';
     failPlanWrite?: boolean;
     failPlanResync?: boolean;
+    failCancellationReleaseOnce?: boolean;
+    holdChangedScheduleWrites?: boolean;
+    failAcknowledgementOnce?: boolean;
     /** The native side is interrupted once while it removes reminder data. */
     cleanupPendingOnce?: boolean;
 }
@@ -98,6 +104,8 @@ function installBridge(options: BridgeOptions) {
     let failWrite = false;
     let failPlanWrite = options.failPlanWrite;
     let failPlanResync = options.failPlanResync;
+    let failCancellationRelease = options.failCancellationReleaseOnce;
+    let failAcknowledgement = options.failAcknowledgementOnce;
     let enabled = options.reminders === true;
     let cleanupPending = false;
     let cleanupPendingOnce = options.cleanupPendingOnce === true;
@@ -105,6 +113,10 @@ function installBridge(options: BridgeOptions) {
     let releaseHold: (() => void) | null = null;
     let heldCall = false;
     let releaseCancel: (() => void) | undefined;
+    let releaseSchedule: (() => void) | undefined;
+    const changedScheduleGate = options.holdChangedScheduleWrites
+        ? new Promise<void>(resolve => (releaseSchedule = resolve))
+        : undefined;
     const cancelGate =
         options.planCancellation === 'hold' ? new Promise<void>(resolve => (releaseCancel = resolve)) : undefined;
     const setEnabledCalls: boolean[] = [];
@@ -128,6 +140,7 @@ function installBridge(options: BridgeOptions) {
         resume: () => dispatch('appStateChange', { isActive: true }),
         pending: () => queue.length,
         acknowledged: [],
+        acknowledgementAttempts: [],
         listening: () => Array.from(listeners.values()).some(listener => listener.event === 'reminderOpen'),
         failNextDoseWrite: () => {
             failWrite = true;
@@ -150,6 +163,7 @@ function installBridge(options: BridgeOptions) {
         },
         held: () => heldCall,
         releaseCancelPlan: () => releaseCancel?.(),
+        failChangedScheduleWrites: () => releaseSchedule?.(),
     };
     const setItem = Storage.prototype.setItem;
     Storage.prototype.setItem = function (key, value) {
@@ -215,8 +229,14 @@ function installBridge(options: BridgeOptions) {
             ) => {
                 if (method === 'removeListener') listeners.delete(input.callbackId ?? '');
                 else if (method === 'takeOpen') return { target: queue.shift() ?? null };
-                else if (method === 'acknowledgeOpen' && input.token) harness.acknowledged.push(input.token);
-                else if (method === 'getStatus') return status();
+                else if (method === 'acknowledgeOpen' && input.token) {
+                    harness.acknowledgementAttempts.push(input.token);
+                    if (failAcknowledgement) {
+                        failAcknowledgement = false;
+                        throw new Error('Synthetic reminder acknowledgement failure');
+                    }
+                    harness.acknowledged.push(input.token);
+                } else if (method === 'getStatus') return status();
                 else if (method === 'setEnabled') {
                     const next = input.enabled === true;
                     setEnabledCalls.push(next);
@@ -254,6 +274,12 @@ function installBridge(options: BridgeOptions) {
                         recovering = false;
                         throw Object.assign(new Error('Synthetic Android recovery'), { code: 'REMINDERS_RECOVERING' });
                     }
+                    if (options.failResyncAfterNativeRecovery && harness.syncs.length === 2)
+                        throw new Error('Synthetic schedule save failure after native recovery');
+                    if (changedScheduleGate && harness.cancelPlans.length && input.rules?.length) {
+                        await changedScheduleGate;
+                        throw new Error('Synthetic changed schedule save failure');
+                    }
                 } else if (method === 'cancelPlan') {
                     harness.cancelPlans.push({ planKey: input.planKey, recordRevision: input.recordRevision });
                     if (options.planCancellation === 'reject')
@@ -262,6 +288,10 @@ function installBridge(options: BridgeOptions) {
                     return { cancellationToken: 'synthetic-plan-cancellation' };
                 } else if (method === 'releasePlanCancellation') {
                     harness.releasedPlans.push({ planKey: input.planKey, cancellationToken: input.cancellationToken });
+                    if (failCancellationRelease) {
+                        failCancellationRelease = false;
+                        throw new Error('Synthetic cancellation release failure');
+                    }
                 } else throw new Error(`Unexpected bridge call ${method}`);
             },
         },
@@ -334,7 +364,7 @@ test('notification targets wait through the intro and each can be confirmed sepa
     expect(await records(page)).toHaveLength(1);
 });
 
-test('a failed dose write keeps the review open and retry logs exactly one dose', async ({ page }) => {
+test('a failed dose write survives navigation and retry logs exactly one dose', async ({ page }) => {
     await launch(page);
     await openReminders(page);
     await page.evaluate(target => {
@@ -344,9 +374,28 @@ test('a failed dose write keeps the review open and retry logs exactly one dose'
     await review(page).getByRole('button', { name: 'Took it', exact: true }).click();
     await expect(review(page).getByRole('alert')).toContainText('Changes could not be saved');
     expect(await records(page)).toEqual([]);
+    await page.getByRole('button', { name: 'History', exact: true }).click();
+    await expect(review(page)).toHaveCount(0);
+    await page.getByRole('button', { name: 'Overview', exact: true }).click();
+    await expect(review(page).getByRole('alert')).toContainText('Changes could not be saved');
+    await expect(review(page)).toBeFocused();
     await review(page).getByRole('button', { name: 'Retry', exact: true }).click();
     await expect(review(page)).toHaveCount(0);
     expect(await records(page)).toHaveLength(1);
+});
+
+test('Retry reminders sends an acknowledgement that previously failed', async ({ page }) => {
+    await launch(page, { reminders: true, failAcknowledgementOnce: true });
+    await page.evaluate(target => window.__reminderHarness.open([target]), targets[0]);
+    await expect(review(page)).toBeVisible();
+    const attempts = () => page.evaluate(() => window.__reminderHarness.acknowledgementAttempts);
+    await expect.poll(attempts).toEqual([targets[0].token]);
+    await openReminders(page);
+    const retry = page.getByRole('button', { name: 'Retry reminders', exact: true });
+    await retry.click();
+    await expect.poll(attempts).toEqual([targets[0].token, targets[0].token]);
+    expect(await page.evaluate(() => window.__reminderHarness.acknowledged)).toEqual([targets[0].token]);
+    await expect(retry).toHaveCount(0);
 });
 
 test('native recovery retains the submitted rules and offers retry', async ({ page }) => {
@@ -366,12 +415,15 @@ test('a partially accepted schedule keeps the available reminders and offers ret
     await openReminders(page);
     const syncs = () => page.evaluate(() => window.__reminderHarness.syncs.map(rules => rules.length));
     const retry = page.getByRole('button', { name: 'Retry reminders', exact: true });
+    const partial = page.getByRole('status').filter({ hasText: 'Some reminders couldn’t be scheduled' });
     await expect(retry).toBeVisible();
+    await expect(partial).toContainText('Review your reminder times');
     expect(await syncs()).toEqual([2]);
 
     await retry.click();
     await expect.poll(syncs).toEqual([2, 2]);
     await expect(retry).toBeVisible();
+    await expect(partial).toBeVisible();
     expect(await syncs()).toEqual([2, 2]);
 });
 
@@ -385,6 +437,20 @@ test('a successful reminder sync on resume clears the prior scheduling error', a
         .poll(() => page.evaluate(() => window.__reminderHarness.syncs.map(rules => rules.length)))
         .toEqual([2, 2]);
     await expect(retry).toHaveCount(0);
+});
+
+test('a failed resync on resume keeps rules already saved by Android recovery', async ({ page }) => {
+    await launch(page, { reminders: true, recovering: true, failResyncAfterNativeRecovery: true });
+    await openReminders(page);
+    const retry = page.getByRole('button', { name: 'Retry reminders', exact: true });
+    await expect(retry).toBeVisible();
+    const syncs = () => page.evaluate(() => window.__reminderHarness.syncs.map(rules => rules.length));
+    expect(await syncs()).toEqual([2]);
+    await page.evaluate(() => window.__reminderHarness.resume());
+    await expect.poll(syncs).toEqual([2, 2]);
+    await retry.click();
+    await expect(retry).toHaveCount(0);
+    expect(await syncs()).toEqual([2, 2, 2]);
 });
 
 test('an Android settings launch failure gives instructions for opening settings manually', async ({ page }) => {
@@ -578,28 +644,34 @@ test.describe('a daylight-saving gap that crosses midnight', () => {
         expect(await records(page)).toHaveLength(1);
     });
 
-    test('preserves an early confirmation saved on the previous civil date', async ({ page }) => {
-        const eventId = 'earlier-confirmation';
-        const fixturePlan = [{ ...shiftedPlan, outcomes: [{ slot: `${logicalDay}T23:30`, eventId }] }];
-        const fixtureEvents = [
-            {
-                id: eventId,
-                route: shiftedPlan.route,
-                ester: shiftedPlan.ester,
-                doseMG: shiftedPlan.doseMG,
-                timeH: beforeGap.getTime() / 3_600_000,
-                extras: {},
-            },
-        ];
-        await launch(page, { reminders: true, fixtureNow, fixturePlan, fixtureEvents });
-        await page.evaluate(target => window.__reminderHarness.open([target]), target);
-        await expect(review(page).getByRole('button', { name: 'OK', exact: true })).toBeVisible();
-        await expect(review(page).getByRole('button', { name: 'Took it', exact: true })).toHaveCount(0);
-        await expect
-            .poll(() => page.evaluate(() => window.__reminderHarness.syncs[0]?.[0]?.excludedDays))
-            .toContain(target.day);
-        expect(await records(page)).toHaveLength(1);
-    });
+    for (const source of ['confirmation', 'manual entry'] as const) {
+        test(`recognizes a ${source} saved on the previous civil date`, async ({ page }) => {
+            const eventId = 'earlier-dose';
+            const fixturePlan = [
+                source === 'confirmation'
+                    ? { ...shiftedPlan, outcomes: [{ slot: `${logicalDay}T23:30`, eventId }] }
+                    : shiftedPlan,
+            ];
+            const fixtureEvents = [
+                {
+                    id: eventId,
+                    route: shiftedPlan.route,
+                    ester: shiftedPlan.ester,
+                    doseMG: shiftedPlan.doseMG,
+                    timeH: beforeGap.getTime() / 3_600_000,
+                    extras: {},
+                },
+            ];
+            await launch(page, { reminders: true, fixtureNow, fixturePlan, fixtureEvents });
+            await page.evaluate(target => window.__reminderHarness.open([target]), target);
+            await expect(review(page).getByRole('button', { name: 'OK', exact: true })).toBeVisible();
+            await expect(review(page).getByRole('button', { name: 'Took it', exact: true })).toHaveCount(0);
+            await expect
+                .poll(() => page.evaluate(() => window.__reminderHarness.syncs[0]?.[0]?.excludedDays))
+                .toContain(target.day);
+            expect(await records(page)).toHaveLength(1);
+        });
+    }
 
     test('exports the remaining old appointment before an edit takes effect', async ({ page }) => {
         const fixturePlan = [
@@ -725,6 +797,28 @@ test.describe('deleting a plan on Android', () => {
         ]);
     });
 
+    test('refreshing records completes a cancellation release that previously failed', async ({ page }) => {
+        await launch(page, { reminders: true, failPlanWrite: true, failCancellationReleaseOnce: true });
+        await expect.poll(() => scheduleSizes(page)).toEqual([2]);
+        const [recordRevision] = await page.evaluate(() => window.__reminderHarness.scheduleRevisions);
+        await deleteTestPlan(page);
+        const alert = page.getByRole('alert').filter({ hasText: 'Changes could not be saved' });
+        await expect(alert).toBeVisible();
+        expect(await persistedPlan(page)).toHaveLength(1);
+        const releases = () => page.evaluate(() => window.__reminderHarness.releasedPlans);
+        const cancellation = { planKey: targets[0].planKey, cancellationToken: 'synthetic-plan-cancellation' };
+        expect(await releases()).toEqual([cancellation]);
+
+        await alert.getByRole('button', { name: 'Refresh records', exact: true }).click();
+        await expect.poll(releases).toEqual([cancellation, cancellation]);
+        await expect(alert).toHaveCount(0);
+        await expect.poll(() => scheduleSizes(page)).toEqual([2, 2]);
+        expect(await page.evaluate(() => window.__reminderHarness.scheduleRevisions)).toEqual([
+            recordRevision,
+            recordRevision,
+        ]);
+    });
+
     test('keeps the other schedule when resync after a failed deletion also fails', async ({ page }) => {
         const control: PlanItem = { ...plan[0], id: 'synthetic-control-plan', doseMG: 1 };
         await launch(page, {
@@ -742,6 +836,27 @@ test.describe('deleting a plan on Android', () => {
         await retry.click();
         await expect(retry).toBeHidden();
         expect(await scheduleSizes(page)).toEqual([4, 4, 4]);
+    });
+
+    test('failed overlapping submissions still clear stale rules when Android accepted only the old schedule', async ({
+        page,
+    }) => {
+        const control: PlanItem = { ...plan[0], id: 'synthetic-control-plan', doseMG: 1 };
+        await launch(page, {
+            reminders: true,
+            recovering: true,
+            holdChangedScheduleWrites: true,
+            fixturePlan: [...plan, control],
+        });
+        await expect.poll(() => scheduleSizes(page)).toEqual([4]);
+        await deleteTestPlan(page);
+        await expect.poll(() => scheduleSizes(page)).toEqual([4, 2]);
+        await openReminders(page);
+        const retry = page.getByRole('button', { name: 'Retry reminders', exact: true });
+        await retry.click();
+        await expect.poll(() => scheduleSizes(page)).toEqual([4, 2, 2]);
+        await page.evaluate(() => window.__reminderHarness.failChangedScheduleWrites());
+        await expect.poll(() => scheduleSizes(page)).toEqual([4, 2, 2, 0]);
     });
 
     test('waits for cancellation before deleting a plan without dose times', async ({ page }) => {

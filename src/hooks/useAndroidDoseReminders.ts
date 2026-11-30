@@ -11,6 +11,7 @@ export interface AndroidDoseReminders {
     status: DoseReminderStatus | null;
     pending: boolean;
     error: boolean;
+    partialSchedule: boolean;
     settingsError: boolean;
     acknowledgeOpen(token: string): void;
     setEnabled(enabled: boolean): void;
@@ -31,12 +32,20 @@ export function useAndroidDoseReminders(
     const [port] = useState(getAndroidDoseReminders);
     const [status, setStatus] = useState<DoseReminderStatus | null>(null);
     const [bridgeError, setBridgeError] = useState(false);
-    const [scheduleError, setScheduleError] = useState(false);
+    const [scheduleIssue, setScheduleIssue] = useState<'partial' | 'error' | null>(null);
+    const [failedAcknowledgements, setFailedAcknowledgements] = useState<string[]>([]);
     const [settingsError, setSettingsError] = useState(false);
     const [pending, setPending] = useState(false);
     const latestOpen = useRef(onOpen);
     const refreshBridge = useRef<(() => void) | null>(null);
-    const submitted = useRef<{ signature: string; attempt: number } | null>(null);
+    const submitted = useRef<{ signature: string; attempt: number; resume: number; recovering: boolean } | null>(null);
+    const scheduleOrder = useRef(0);
+    const accepted = useRef<{ order: number; signature: string | null }>({ order: 0, signature: null });
+    const resetSchedule = useCallback(() => {
+        submitted.current = null;
+        accepted.current = { order: ++scheduleOrder.current, signature: null };
+    }, []);
+    const acknowledging = useRef(new Set<string>());
     const updating = useRef(false);
     const [refresh, setRefresh] = useState(0);
     const [resume, setResume] = useState(0);
@@ -44,7 +53,18 @@ export function useAndroidDoseReminders(
     const { title, body, channel } = text;
     const acknowledgeOpen = useCallback(
         (token: string) => {
-            void port?.acknowledgeOpen({ token }).catch(() => setBridgeError(true));
+            if (!port || acknowledging.current.has(token)) return;
+            acknowledging.current.add(token);
+            void port
+                .acknowledgeOpen({ token })
+                .then(
+                    () =>
+                        setFailedAcknowledgements(tokens =>
+                            tokens.includes(token) ? tokens.filter(value => value !== token) : tokens,
+                        ),
+                    () => setFailedAcknowledgements(tokens => (tokens.includes(token) ? tokens : [...tokens, token])),
+                )
+                .finally(() => acknowledging.current.delete(token));
         },
         [port],
     );
@@ -113,14 +133,15 @@ export function useAndroidDoseReminders(
         refreshStatus();
         return () => {
             stopped = true;
+            resetSchedule();
             refreshBridge.current = null;
             for (const listener of listeners) void listener.remove();
         };
-    }, [port]);
+    }, [port, resetSchedule]);
 
     useEffect(() => {
         if (!port || !status?.enabled) {
-            submitted.current = null;
+            resetSchedule();
             return;
         }
         // Use the live wall clock when Android returns from Settings or resumes after a time change.
@@ -129,28 +150,58 @@ export function useAndroidDoseReminders(
         const signature = JSON.stringify(schedule);
         const previous = submitted.current;
         const unchanged = previous?.signature === signature;
-        if (unchanged && previous.attempt === attempt) return;
+        if (unchanged && previous.attempt === attempt && (!previous.recovering || previous.resume === resume)) return;
         const input = { ...schedule, recordRevision };
-        const submission = { signature, attempt };
+        const submission = { signature, attempt, resume, recovering: false };
+        const order = ++scheduleOrder.current;
+        const rememberAccepted = (acceptedOrder: number, acceptedSignature: string | null) => {
+            if (acceptedOrder > accepted.current.order) {
+                accepted.current = { order: acceptedOrder, signature: acceptedSignature };
+            }
+        };
         submitted.current = submission;
         void port
             .syncSchedule(input)
             .then(() => {
-                if (submitted.current === submission) setScheduleError(false);
+                rememberAccepted(order, signature);
+                if (submitted.current === submission) setScheduleIssue(null);
             })
             .catch(error => {
-                if (submitted.current !== submission) return;
-                setScheduleError(true);
                 const code = isRecord(error) ? error.code : undefined;
-                // A same-schedule retry (such as recovery after a failed deletion) must keep existing rules.
-                if (unchanged || code === 'REMINDERS_INCOMPLETE') return;
+                if (code === 'REMINDERS_RECOVERING' || code === 'REMINDERS_INCOMPLETE')
+                    rememberAccepted(order, signature);
+                if (submitted.current !== submission) return;
+                setScheduleIssue(code === 'REMINDERS_INCOMPLETE' ? 'partial' : 'error');
+                if (code === 'REMINDERS_RECOVERING') {
+                    // Android saved these rules and has a recovery wakeup. Keep the signature when resending on resume.
+                    submission.recovering = true;
+                    return;
+                }
+                // A retry of the schedule Android already accepted must keep its installed rules.
+                if (accepted.current.signature === signature) return;
                 submitted.current = null;
-                // Android already saved these rules and has a wakeup to finish scheduling.
-                if (code === 'REMINDERS_RECOVERING') return;
                 // A failed replacement must not leave the previous plan firing indefinitely.
-                void port.syncSchedule({ ...input, rules: [] }).catch(() => {});
+                const clearingOrder = ++scheduleOrder.current;
+                void port
+                    .syncSchedule({ ...input, rules: [] })
+                    .then(() => rememberAccepted(clearingOrder, null))
+                    .catch(() => {});
             });
-    }, [port, status?.enabled, mode, plan, events, recordRevision, attempt, nowMs, title, body, channel, resume]);
+    }, [
+        port,
+        status?.enabled,
+        mode,
+        plan,
+        events,
+        recordRevision,
+        attempt,
+        nowMs,
+        title,
+        body,
+        channel,
+        resume,
+        resetSchedule,
+    ]);
 
     useEffect(() => {
         if (status?.cleanupPending) refreshBridge.current?.();
@@ -167,7 +218,10 @@ export function useAndroidDoseReminders(
             .setEnabled({ enabled })
             .then(next => {
                 setStatus(next);
-                if (!next.enabled) setScheduleError(false);
+                if (!next.enabled) {
+                    setScheduleIssue(null);
+                    setFailedAcknowledgements([]);
+                }
             })
             .catch(() => setBridgeError(true))
             .finally(() => {
@@ -178,7 +232,9 @@ export function useAndroidDoseReminders(
     return {
         status,
         pending,
-        error: bridgeError || (status?.enabled === true && scheduleError),
+        error:
+            bridgeError || (status?.enabled === true && (scheduleIssue !== null || failedAcknowledgements.length > 0)),
+        partialSchedule: status?.enabled === true && scheduleIssue === 'partial',
         settingsError,
         acknowledgeOpen,
         setEnabled,
@@ -191,10 +247,12 @@ export function useAndroidDoseReminders(
                 setEnabled(false);
                 return;
             }
-            setBridgeError(false);
-            setScheduleError(false);
-            refreshBridge.current?.();
-            setRefresh(value => value + 1);
+            failedAcknowledgements.forEach(acknowledgeOpen);
+            if (bridgeError || scheduleIssue) {
+                setBridgeError(false);
+                refreshBridge.current?.();
+                setRefresh(value => value + 1);
+            }
         },
     };
 }

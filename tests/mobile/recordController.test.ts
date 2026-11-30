@@ -143,13 +143,15 @@ it('keeps saved records and allows later writes if pre-commit work fails', async
     const store = new TestStore();
     const controller = new RecordController(store);
     await controller.activate(scope);
+    await expect(controller.dispatch(increment)).resolves.toEqual({ result: 71, active: true });
 
     await expect(
         controller.dispatch(increment, () => Promise.reject(new Error('synthetic pre-commit failure'))),
     ).rejects.toThrow('synthetic pre-commit failure');
-    expect(store.commit).not.toHaveBeenCalled();
+    expect(store.commit).toHaveBeenCalledOnce();
+    expect(weight(controller)).toBe('71');
     expect(controller.getState()).toHaveProperty('error');
-    expect(await controller.dispatch(increment)).toEqual({ result: 71, active: true });
+    expect(await controller.dispatch(increment)).toEqual({ result: 72, active: true });
 });
 
 it.each([false, true])('rereads an interrupted guarded commit before recovery (saved: %s)', async committed => {
@@ -188,7 +190,29 @@ it('keeps a guarded commit recovery pending if its durable state cannot be read'
     expect(controller.getState()).toHaveProperty('error', lostReceipt);
     await expect(controller.dispatch(increment)).rejects.toThrow(/refresh/i);
     await controller.refresh();
+    expect(recover).toHaveBeenCalledOnce();
     expect(await controller.dispatch(increment)).toEqual({ result: 71, active: true });
+});
+
+it('retries a failed recovery only after rereading its original record scope', async () => {
+    const store = new TestStore();
+    const controller = new RecordController(store);
+    await controller.activate(scope);
+    store.commit.mockRejectedValueOnce(new Error('synthetic commit failure'));
+    const recover = vi.fn(async (context: RecordContext) => {
+        expect(context.scope).toEqual(scope);
+    });
+    recover.mockRejectedValueOnce(new Error('synthetic release failure'));
+
+    await expect(controller.dispatch(increment, async () => recover)).rejects.toThrow('synthetic commit failure');
+    expect(recover).toHaveBeenCalledOnce();
+    await controller.activate({ ...scope, mode: 'transmasc' });
+    expect(recover).toHaveBeenCalledOnce();
+    await controller.activate(scope);
+    expect(recover).toHaveBeenCalledTimes(2);
+    expect(controller.getState()).not.toHaveProperty('error');
+    await controller.refresh();
+    expect(recover).toHaveBeenCalledTimes(2);
 });
 
 it('rejects a failed commit without publishing it and keeps later edits usable', async () => {

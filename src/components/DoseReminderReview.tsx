@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef } from 'react';
 import { useTranslation } from '../contexts/LanguageContext';
 import { BACK_PRIORITY } from '../application/backNavigation';
 import { useNativeBackOwner } from '../hooks/useNativeBackOwner';
@@ -10,37 +10,21 @@ import { PAGE_COLUMN } from './PageHeader';
 export default function DoseReminderReview({
     match,
     plan,
+    saving,
+    failed,
     onConfirm,
     onClose,
 }: {
     match: { item: PlanItem; occurrence: PlanOccurrence } | undefined;
     plan: PlanItem[];
-    onConfirm: () => Promise<boolean>;
+    saving: boolean;
+    failed: boolean;
+    onConfirm: () => void;
     onClose: () => void;
 }) {
     const { t } = useTranslation();
     const review = useRef<HTMLElement>(null);
-    const inFlight = useRef(false);
-    const [saving, setSaving] = useState(false);
-    const [failed, setFailed] = useState(false);
-    const close = () => {
-        if (!inFlight.current) onClose();
-    };
-    const confirm = async () => {
-        if (inFlight.current) return;
-        inFlight.current = true;
-        setSaving(true);
-        setFailed(false);
-        try {
-            setFailed(!(await onConfirm()));
-        } catch {
-            setFailed(true);
-        } finally {
-            inFlight.current = false;
-            setSaving(false);
-        }
-    };
-    useNativeBackOwner(close, true, BACK_PRIORITY.reminder);
+    useNativeBackOwner(onClose, true, BACK_PRIORITY.reminder);
     useEffect(() => {
         review.current?.focus();
     }, []);
@@ -69,7 +53,7 @@ export default function DoseReminderReview({
                     <button
                         type="button"
                         className="btn-ghost btn-ghost-accent logging-touch-target h-auto min-h-9 py-1"
-                        onClick={() => void confirm()}
+                        onClick={onConfirm}
                         disabled={saving}
                     >
                         {t(failed ? 'storage.retry_save' : `plan.done.${match.item.route}`)}
@@ -78,7 +62,7 @@ export default function DoseReminderReview({
                 <button
                     type="button"
                     className="btn-ghost logging-touch-target h-auto min-h-9 py-1"
-                    onClick={close}
+                    onClick={onClose}
                     disabled={saving}
                 >
                     {t(match ? 'btn.cancel' : 'btn.ok')}

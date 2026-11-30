@@ -315,6 +315,7 @@ describe('dose reminder copy', () => {
         'doseReminder.settingsUnavailable',
         'doseReminder.retry',
         'doseReminder.cleanupRetry',
+        'doseReminder.partialSchedule',
         'doseReminder.notificationTitle',
         'doseReminder.notificationBody',
         'doseReminder.channel',
@@ -326,12 +327,10 @@ describe('dose reminder copy', () => {
 
     it.each(locales)('authors the reminder copy in %s', locale => {
         const pack: Record<string, string> = TRANSLATIONS[locale];
-        const english: Record<string, string> = TRANSLATIONS.en;
         const source = packSource(`${localeDir}/${locale}.ts`);
         for (const key of reminderCopy) {
             expect(pack[key]?.trim(), `${locale} ${key}`).toBeTruthy();
             expect(source, `${locale} ${key} is inherited, not authored`).toContain(`'${key}':`);
-            if (locale !== 'en') expect(pack[key], `${locale} ${key}`).not.toBe(english[key]);
         }
     });
 

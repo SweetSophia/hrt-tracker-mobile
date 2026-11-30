@@ -102,6 +102,7 @@ export const YUE = {
     'doseReminder.settingsUnavailable': '開唔到 Android 設定。請再試一次，或者直接喺裝置度開啟設定。',
     'doseReminder.retry': '重試提示設定',
     'doseReminder.cleanupRetry': '重試清除資料',
+    'doseReminder.partialSchedule': '提示時間表超出上限，有啲提示設定唔到。睇睇你設定嘅提示時間，再試一次。',
     'doseReminder.notificationTitle': '提示',
     'doseReminder.notificationBody': '開啟應用程式查看你嘅計劃。',
     'settings.section.reminders': '提示',

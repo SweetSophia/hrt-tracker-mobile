@@ -59,6 +59,8 @@ export const JA = {
         'Android の設定を開けませんでした。もう一度試すか、端末の設定を直接開いてください。',
     'doseReminder.retry': 'リマインダーを再試行',
     'doseReminder.cleanupRetry': 'クリーンアップを再試行',
+    'doseReminder.partialSchedule':
+        '予定が多すぎるため、一部のリマインダーを設定できませんでした。通知する時刻を見直してから、もう一度試してください。',
     'doseReminder.notificationTitle': 'リマインダー',
     'doseReminder.notificationBody': 'アプリを開いて予定を確認してください。',
     'settings.section.reminders': 'リマインダー',

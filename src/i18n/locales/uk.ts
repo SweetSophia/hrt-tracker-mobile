@@ -58,6 +58,8 @@ export const UK = {
         'Не вдалося відкрити налаштування Android. Спробуйте ще раз або відкрийте налаштування на пристрої.',
     'doseReminder.retry': 'Повторити налаштування нагадувань',
     'doseReminder.cleanupRetry': 'Повторити очищення',
+    'doseReminder.partialSchedule':
+        'Розклад завеликий, тому не вдалося налаштувати деякі нагадування. Перевірте час нагадувань і спробуйте ще раз.',
     'doseReminder.notificationTitle': 'Нагадування',
     'doseReminder.notificationBody': 'Відкрийте застосунок, щоб переглянути свій план.',
     'settings.section.reminders': 'Нагадування',

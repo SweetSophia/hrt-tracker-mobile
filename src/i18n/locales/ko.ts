@@ -59,6 +59,8 @@ export const KO = {
         'Android 설정을 열 수 없어요. 다시 시도하거나 기기에서 설정을 직접 열어 주세요.',
     'doseReminder.retry': '알림 다시 시도',
     'doseReminder.cleanupRetry': '정리 다시 시도',
+    'doseReminder.partialSchedule':
+        '알림 일정이 한도를 넘어 일부 알림을 설정하지 못했어요. 알림 시간을 확인한 뒤 다시 시도해 주세요.',
     'doseReminder.notificationTitle': '알림',
     'doseReminder.notificationBody': '앱을 열어 계획을 확인하세요.',
     'settings.section.reminders': '알림',

@@ -25,6 +25,7 @@ import java.util.Set;
 import java.util.TimeZone;
 import java.util.TreeSet;
 import java.util.UUID;
+import java.util.function.IntPredicate;
 import java.util.regex.Pattern;
 import org.askarys.hrttracker.spike.MainActivity;
 import org.askarys.hrttracker.spike.R;
@@ -44,7 +45,8 @@ final class DoseReminders {
     private static final String CLEANUP_PENDING = "cleanupPending";
     private static final String CANCELED_PLANS = "canceledPlans";
     private static final String RECORD_REVISION = "recordRevision";
-    private static final Pattern PLAN_KEY = Pattern.compile("[0-9a-f]{64}");
+    private static final int PLAN_KEY_LENGTH = 64;
+    private static final Pattern PLAN_KEY = Pattern.compile("[0-9a-f]{" + PLAN_KEY_LENGTH + "}");
     private static final ReminderPlanChanges PLAN_CHANGES = new ReminderPlanChanges();
     private static final int RECOVERY_REQUEST = 2;
     private static final int NOTIFICATION_ID = 1;
@@ -183,26 +185,18 @@ final class DoseReminders {
         JSONObject snapshot = new JSONObject()
             .put("rules", schedule).put("title", copy.title()).put("body", copy.body()).put("channel", copy.channel());
         int remaining = MAX_SNAPSHOT_CHARS - snapshot.toString().length();
-        int count = Math.min(rules.length(), MAX_RULES);
-        boolean incomplete = count < rules.length();
-        for (int index = 0; index < count; index++) {
-            JSONObject incoming = rules.getJSONObject(index);
-            if (pending.containsKey(incoming.optString("planKey"))) continue;
-            if (incoming.toString().length() > MAX_RULE_CHARS) {
-                incomplete = true;
-                continue;
-            }
-            ReminderSchedule.Rule rule = readRule(incoming);
-            long since = sinceBySeries.getOrDefault(new Series(rule, now).identity(), now);
-            JSONObject savedRule = ruleJson(rule).put("since", since);
-            int chars = savedRule.toString().length() + (schedule.length() == 0 ? 0 : 1);
-            if (chars > remaining) {
-                incomplete = true;
-                continue;
-            }
-            schedule.put(savedRule);
-            remaining -= chars;
-        }
+        boolean incomplete = appendRules(rules.length(), index -> isCanceledRule(rules, index, pending), remaining,
+            (index, available) -> {
+                JSONObject incoming = rules.getJSONObject(index);
+                if (incoming.toString().length() > MAX_RULE_CHARS) return 0;
+                ReminderSchedule.Rule rule = readRule(incoming);
+                long since = sinceBySeries.getOrDefault(new Series(rule, now).identity(), now);
+                JSONObject savedRule = ruleJson(rule).put("since", since);
+                int chars = savedRule.toString().length() + (schedule.length() == 0 ? 0 : 1);
+                if (chars > available) return 0;
+                schedule.put(savedRule);
+                return chars;
+            });
         // A first schedule has no existing wakeup to recover a process death after this commit.
         armRecovery(context, 0);
         if (!saveSchedule(preferences, snapshot.toString(), pending, recordRevision)) return SyncResult.NOT_SAVED;
@@ -214,6 +208,35 @@ final class DoseReminders {
         } catch (RuntimeException unavailable) {
             return SyncResult.RECOVERING;
         }
+    }
+
+    @FunctionalInterface
+    interface RuleAppender {
+        // Return the number of characters appended to the schedule, or zero if the rule exceeds a size cap.
+        int append(int index, int remaining) throws JSONException;
+    }
+
+    static boolean appendRules(int count, IntPredicate isCanceled, int remaining, RuleAppender appender)
+        throws JSONException {
+        int considered = 0;
+        boolean incomplete = false;
+        for (int index = 0; index < count; index++) {
+            if (isCanceled.test(index)) continue;
+            // Bound serialization and validation on the same worker that handles receiver wakeups.
+            if (considered == MAX_RULES) return true;
+            considered++;
+            int appended = appender.append(index, remaining);
+            if (appended == 0) incomplete = true;
+            remaining -= appended;
+        }
+        return incomplete;
+    }
+
+    private static boolean isCanceledRule(JSONArray rules, int index, Map<String, Long> pending) {
+        if (pending.isEmpty()) return false;
+        JSONObject row = rules.optJSONObject(index);
+        return row != null && row.opt("planKey") instanceof String key && key.length() == PLAN_KEY_LENGTH
+            && pending.containsKey(key);
     }
 
     private static String omitPlan(String serialized, String planKey) throws JSONException {

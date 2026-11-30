@@ -53,6 +53,8 @@ export const DE = {
         'Die Android-Einstellungen konnten nicht geöffnet werden. Versuche es erneut oder öffne die Einstellungen auf deinem Gerät.',
     'doseReminder.retry': 'Erinnerungen erneut versuchen',
     'doseReminder.cleanupRetry': 'Bereinigung erneut versuchen',
+    'doseReminder.partialSchedule':
+        'Der Erinnerungsplan ist zu umfangreich. Einige Erinnerungen konnten nicht eingerichtet werden. Prüfe deine Erinnerungszeiten und versuche es erneut.',
     'doseReminder.notificationTitle': 'Erinnerung',
     'doseReminder.notificationBody': 'Öffne die App, um deinen Plan anzusehen.',
     'settings.section.reminders': 'Erinnerungen',

@@ -62,6 +62,8 @@ export const TR = {
     'doseReminder.settingsUnavailable': 'Android ayarları açılamadı. Tekrar deneyin veya cihazınızda Ayarlar’ı açın.',
     'doseReminder.retry': 'Hatırlatıcıları yeniden dene',
     'doseReminder.cleanupRetry': 'Temizlemeyi yeniden dene',
+    'doseReminder.partialSchedule':
+        'Hatırlatıcı planı sınırı aştığı için bazı hatırlatıcılar ayarlanamadı. Hatırlatma saatlerini gözden geçirip tekrar deneyin.',
     'doseReminder.notificationTitle': 'Hatırlatıcı',
     'doseReminder.notificationBody': 'Planınızı kontrol etmek için uygulamayı açın.',
     'settings.section.reminders': 'Hatırlatıcılar',

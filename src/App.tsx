@@ -312,9 +312,27 @@ const AppContent = ({ session }: { session: UiSession }) => {
     // --- First run ---
     const [showOnboarding, setShowOnboarding] = useState(() => shouldShowOnboarding(runtime));
     const [reminderTargets, setReminderTargets] = useState<DoseReminderOpen[]>([]);
+    const [reminderSave, setReminderSave] = useState<{ token: string; status: 'saving' | 'failed' }>();
     const reminderTarget = reminderTargets[0];
-    const dismissReminder = () => {
-        setReminderTargets(queue => (queue[0] === reminderTarget ? queue.slice(1) : queue));
+    const reminderSaveStatus = reminderSave?.token === reminderTarget?.token ? reminderSave?.status : undefined;
+    const reminderAction = useRef<{ target: DoseReminderOpen; saving: boolean } | null>(null);
+    // The queue head owns the save across review unmounts. Invalidate its action
+    // when the head changes or AppContent leaves.
+    useLayoutEffect(() => {
+        reminderAction.current = reminderTarget ? { target: reminderTarget, saving: false } : null;
+        return () => {
+            reminderAction.current = null;
+        };
+    }, [reminderTarget]);
+    const dismissReminder = (target: DoseReminderOpen) => {
+        reminderAction.current = null;
+        setReminderTargets(queue => (queue[0] === target ? queue.slice(1) : queue));
+        setReminderSave(save => (save?.token === target.token ? undefined : save));
+    };
+    const closeReminder = () => {
+        const action = reminderAction.current;
+        if (!action || action.target !== reminderTarget || action.saving) return;
+        dismissReminder(action.target);
     };
     const [shortcutNotice, setShortcutNotice] = useState(0);
     useEffect(() => {
@@ -750,6 +768,27 @@ const AppContent = ({ session }: { session: UiSession }) => {
         pendingPlanItems.current.set(actionKey, write);
         return write;
     };
+    const confirmReminder = async () => {
+        const action = reminderAction.current;
+        if (!action || action.target !== reminderTarget || action.saving) return;
+        const { target } = action;
+        action.saving = true;
+        setReminderSave({ token: target.token, status: 'saving' });
+        let saved: boolean;
+        try {
+            const match = resolveReminder(target, mode, plan, events, Date.now());
+            saved = !match || (await handleLogPlanItem(match.item, match.occurrence));
+        } catch {
+            saved = false;
+        }
+        if (reminderAction.current !== action) return;
+        if (saved) {
+            dismissReminder(target);
+            return;
+        }
+        action.saving = false;
+        setReminderSave({ token: target.token, status: 'failed' });
+    };
     const handleUndoPlanLog = async (eventId: string) => {
         const log = planLogs.find(entry => entry.eventId === eventId);
         if (!log || !events.some(event => event.id === eventId)) return;
@@ -1063,16 +1102,13 @@ const AppContent = ({ session }: { session: UiSession }) => {
                 >
                     {canPresentReminder && reminderTarget && (
                         <DoseReminderReview
-                            key={JSON.stringify(reminderTarget)}
+                            key={reminderTarget.token}
                             match={resolveReminder(reminderTarget, mode, plan, events, currentTime.getTime())}
                             plan={plan}
-                            onClose={dismissReminder}
-                            onConfirm={async () => {
-                                const match = resolveReminder(reminderTarget, mode, plan, events, Date.now());
-                                if (match && !(await handleLogPlanItem(match.item, match.occurrence))) return false;
-                                dismissReminder();
-                                return true;
-                            }}
+                            saving={reminderSaveStatus === 'saving'}
+                            failed={reminderSaveStatus === 'failed'}
+                            onClose={closeReminder}
+                            onConfirm={() => void confirmReminder()}
                         />
                     )}
                     {currentView !== 'home' && reminderTarget && (

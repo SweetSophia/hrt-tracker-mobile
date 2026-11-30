@@ -185,7 +185,7 @@ const AndroidUpdateSection = ({ updates, t }: { updates: AndroidUpdates; t: Sett
 };
 
 const DoseReminderSection = ({ reminders, t }: { reminders: AndroidDoseReminders; t: SettingsProps['t'] }) => {
-    const { status, pending, error, settingsError } = reminders;
+    const { status, pending, error, partialSchedule, settingsError } = reminders;
     const feedback = status?.cleanupPending
         ? t('doseReminder.cleanupPending')
         : status?.enabled
@@ -231,6 +231,11 @@ const DoseReminderSection = ({ reminders, t }: { reminders: AndroidDoseReminders
             {feedback && (
                 <p role="status" className={`mt-1 text-sm ${muted}`}>
                     {feedback}
+                </p>
+            )}
+            {partialSchedule && (
+                <p role="status" className={`mt-1 text-sm ${muted}`}>
+                    {t('doseReminder.partialSchedule')}
                 </p>
             )}
             {feedback && settingsError && (

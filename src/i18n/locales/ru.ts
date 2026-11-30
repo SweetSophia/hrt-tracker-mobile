@@ -58,6 +58,8 @@ export const RU = {
         'Не удалось открыть настройки Android. Попробуйте ещё раз или откройте настройки на устройстве.',
     'doseReminder.retry': 'Повторить настройку напоминаний',
     'doseReminder.cleanupRetry': 'Повторить очистку',
+    'doseReminder.partialSchedule':
+        'Расписание слишком большое, поэтому часть напоминаний не удалось настроить. Проверьте время напоминаний и попробуйте ещё раз.',
     'doseReminder.notificationTitle': 'Напоминание',
     'doseReminder.notificationBody': 'Откройте приложение, чтобы посмотреть план.',
     'settings.section.reminders': 'Напоминания',

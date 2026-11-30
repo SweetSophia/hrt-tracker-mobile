@@ -15,6 +15,7 @@ export type RecordControllerState =
 
 type RecoverRecordCommit = (confirmed: RecordContext) => Promise<void>;
 export type BeforeRecordCommit = (context: RecordContext) => Promise<RecoverRecordCommit | void>;
+const scopeKey = (scope: RecordScope) => JSON.stringify([recordNamespace(scope), scope.mode]);
 
 interface Session {
     readonly generation: number;
@@ -95,6 +96,7 @@ export class RecordController {
     private generation = 0;
     private session?: Session;
     private activation?: { key: string; promise: Promise<void> };
+    private recoveries = new Map<RecoverRecordCommit, string>();
 
     constructor(private readonly store: RecordStore) {}
 
@@ -140,6 +142,14 @@ export class RecordController {
         return copySnapshots(scope, Object.fromEntries(entries));
     }
 
+    private async recoverCommits(key: string, confirmed: RecordContext): Promise<void> {
+        for (const [recover, recoveryScope] of this.recoveries) {
+            if (recoveryScope !== key) continue;
+            await recover(confirmed);
+            this.recoveries.delete(recover);
+        }
+    }
+
     activate(scope: RecordScope): Promise<void> {
         return this.load(scope, false);
     }
@@ -149,7 +159,7 @@ export class RecordController {
     }
     private load(input: RecordScope, force: boolean): Promise<void> {
         const scope = Object.freeze({ ...input });
-        const key = JSON.stringify([recordNamespace(scope), scope.mode]);
+        const key = scopeKey(scope);
         if (!force && this.activation?.key === key && this.state.status !== 'error') return this.activation.promise;
         const generation = ++this.generation;
         this.session = undefined;
@@ -158,8 +168,13 @@ export class RecordController {
                 await this.initialize();
                 const snapshots = await this.readSnapshots(scope);
                 if (generation !== this.generation) return;
+                // Retry admitted side effects against the reread before the record UI remounts.
+                const recoveryError = await this.recoverCommits(key, { scope, snapshots }).catch(
+                    (error: unknown) => error,
+                );
+                if (generation !== this.generation) return;
                 this.session = { generation, scope, snapshots, needsRefresh: false };
-                this.publish({ status: 'ready', scope, snapshots });
+                this.publish({ status: 'ready', scope, snapshots, ...(recoveryError ? { error: recoveryError } : {}) });
             } catch (error) {
                 if (generation === this.generation) this.publish({ status: 'error', scope, error });
                 throw error;
@@ -200,13 +215,15 @@ export class RecordController {
             } catch (error) {
                 if (error instanceof StaleRevisionError) session.needsRefresh = true;
                 if (recover) {
+                    const key = scopeKey(session.scope);
+                    this.recoveries.set(recover, key);
                     session.needsRefresh = true;
                     try {
                         session.snapshots = await this.readSnapshots(session.scope);
                         session.needsRefresh = false;
-                        await recover({ scope: session.scope, snapshots: session.snapshots });
+                        await this.recoverCommits(key, { scope: session.scope, snapshots: session.snapshots });
                     } catch {
-                        // Keep the original write error. Recovery requires a confirmed snapshot.
+                        // Keep the original write error and retry recovery on the next scoped reread.
                     }
                 }
                 if (session.generation === this.generation) {
