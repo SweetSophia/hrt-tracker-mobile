@@ -299,27 +299,8 @@ final class DoseReminders {
         for (int index = 0; index < ledger.size(); index++) {
             Delivery sent = ledger.get(index);
             if (!token.equals(sent.token())) continue;
-            Target target = sent.target();
-            long now = System.currentTimeMillis();
-            TimeZone zone = TimeZone.getDefault();
-            boolean rearm = target.day() == ReminderSchedule.dayAt(now, zone)
-                && ReminderSchedule.atTime(target.day(), target.minuteOfDay(), zone) > now
-                && contains(config(preferences), target);
-            if (!rearm) return target.json().put("token", token);
-
-            // A clock rollback moved this slot ahead of the tap. Re-arm it for the new time.
-            String previous = preferences.getString("deliveries", "[]");
-            long previousCursor = preferences.getLong("cursor", now);
-            armRecovery(context, 0);
-            // Keep the old tag available for cancellation if reconciliation is interrupted.
-            ledger.set(index, new Delivery(target, token, false));
-            SharedPreferences.Editor edit = preferences.edit().putLong("cursor", Math.min(previousCursor, now));
-            if (!saveLedger(edit, ledger)) {
-                preferences.edit().putString("deliveries", previous).putLong("cursor", previousCursor).apply();
-                throw new JSONException("Could not re-arm reminder");
-            }
-            refresh(context, false);
-            return null;
+            if (rearmIfEarly(context, preferences, ledger, index)) return null;
+            return sent.target().json().put("token", token);
         }
         return null;
     }
@@ -331,6 +312,8 @@ final class DoseReminders {
         for (int index = 0; index < ledger.size(); index++) {
             Delivery sent = ledger.get(index);
             if (!token.equals(sent.token())) continue;
+            // The clock may have changed while the WebView was waiting to show the review.
+            if (rearmIfEarly(context, preferences, ledger, index)) return;
             String previous = preferences.getString("deliveries", "[]");
             // The review is already visible. Clear the alert before retiring its token.
             cancelNotification(context, sent);
@@ -341,6 +324,30 @@ final class DoseReminders {
             }
             return;
         }
+    }
+
+    private static boolean rearmIfEarly(Context context, SharedPreferences preferences, List<Delivery> ledger,
+        int index) throws JSONException {
+        Delivery sent = ledger.get(index);
+        Target target = sent.target();
+        long now = System.currentTimeMillis();
+        TimeZone zone = TimeZone.getDefault();
+        if (target.day() != ReminderSchedule.dayAt(now, zone)
+            || ReminderSchedule.atTime(target.day(), target.minuteOfDay(), zone) <= now
+            || !contains(config(preferences), target)) return false;
+
+        String previous = preferences.getString("deliveries", "[]");
+        long previousCursor = preferences.getLong("cursor", now);
+        armRecovery(context, 0);
+        // Keep the old tag available for cancellation if reconciliation is interrupted.
+        ledger.set(index, new Delivery(target, sent.token(), false));
+        SharedPreferences.Editor edit = preferences.edit().putLong("cursor", Math.min(previousCursor, now));
+        if (!saveLedger(edit, ledger)) {
+            preferences.edit().putString("deliveries", previous).putLong("cursor", previousCursor).apply();
+            throw new JSONException("Could not re-arm reminder");
+        }
+        refresh(context, false);
+        return true;
     }
 
     private static boolean contains(Config config, Target target) {
