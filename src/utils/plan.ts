@@ -330,22 +330,49 @@ const dayStartH = (h: number) => {
  * Use planAgenda for the individual slots in a timed plan.
  */
 export function planStatus(item: PlanItem, events: DoseEvent[], nowH: number): PlanStatus {
-    const times = events
-        .filter(e => matchesItem(item, e) && e.timeH <= nowH)
-        .map(e => e.timeH)
-        .sort((a, b) => a - b);
+    return untimedPlanProgress(item, events, nowH).status;
+}
+
+/** Use the same allocation for day-based progress and the dose the row opens. */
+export function untimedPlanProgress(
+    item: PlanItem,
+    events: DoseEvent[],
+    nowH: number,
+    agenda?: ReturnType<typeof planAgenda>,
+): { status: PlanStatus; latestToday?: DoseEvent } {
+    const nowMs = nowH * 3600000;
+    const day = localPlanDay(nowMs);
+    const active = planScheduleOn(item.schedule, day);
+    const rhythm = active ?? item;
+    const rows =
+        active?.clockTimes.length === 0
+            ? (agenda === undefined ? planAgenda(item, events, nowMs) : agenda)?.today
+            : undefined;
+    const carriedDoseIds = new Set(rows?.flatMap(row => (row.day < day && row.event ? [row.event.id] : [])));
     const todayH = dayStartH(nowH);
-    const rhythm = item.schedule ? (planScheduleOn(item.schedule, localPlanDay(nowH * 3600000)) ?? item) : item;
-    if (rhythm.everyDays <= 1) {
-        const done = times.filter(t => t >= todayH).length;
-        return done >= rhythm.timesPerDay ? { kind: 'taken' } : { kind: 'due', done, total: rhythm.timesPerDay };
+    let done = 0;
+    let last: DoseEvent | undefined;
+    for (const event of events) {
+        if (!matchesItem(item, event) || !(event.timeH <= nowH)) continue;
+        if (event.timeH >= todayH) {
+            // Earlier doses still anchor the cadence. Today's carried dose belongs to its timed row.
+            if (carriedDoseIds.has(event.id)) continue;
+            done++;
+        }
+        if (!last || event.timeH > last.timeH) last = event;
     }
-    const last = times.length ? times[times.length - 1] : null;
-    if (last === null) return { kind: 'due', done: 0, total: 1 };
-    if (last >= todayH) return { kind: 'taken' };
-    const nextDayH = dayStartH(last + rhythm.everyDays * 24);
-    if (todayH >= nextDayH) return { kind: 'due', done: 0, total: 1 };
-    return { kind: 'rest', nextH: nextDayH, yesterday: last >= todayH - 24 };
+
+    const latestToday = done ? last : undefined;
+    if (rhythm.everyDays <= 1) {
+        const status: PlanStatus =
+            done >= rhythm.timesPerDay ? { kind: 'taken' } : { kind: 'due', done, total: rhythm.timesPerDay };
+        return { status, latestToday };
+    }
+    if (latestToday) return { status: { kind: 'taken' }, latestToday };
+    if (!last) return { status: { kind: 'due', done: 0, total: 1 } };
+    const nextDayH = dayStartH(last.timeH + rhythm.everyDays * 24);
+    if (todayH >= nextDayH) return { status: { kind: 'due', done: 0, total: 1 } };
+    return { status: { kind: 'rest', nextH: nextDayH, yesterday: last.timeH >= todayH - 24 } };
 }
 
 /** The dose one tap on the Overview logs: the item as planned, at this moment. */

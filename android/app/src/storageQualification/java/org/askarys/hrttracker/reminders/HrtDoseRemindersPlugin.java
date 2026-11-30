@@ -17,6 +17,7 @@ import com.getcapacitor.annotation.Permission;
 import com.getcapacitor.annotation.PermissionCallback;
 import java.util.ArrayDeque;
 import java.util.Collections;
+import java.util.UUID;
 import java.util.regex.Pattern;
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -30,7 +31,8 @@ public final class HrtDoseRemindersPlugin extends Plugin {
     private boolean supported;
     private volatile boolean destroyed;
     private final Object cancellationOwner = new Object();
-    // Only the reminder worker reads or changes this queue.
+    // The serial reminder worker owns the current document token and the pending notification queue.
+    private String documentToken;
     private final ArrayDeque<String> pendingTokens = new ArrayDeque<>();
 
     @Override public void load() {
@@ -118,8 +120,25 @@ public final class HrtDoseRemindersPlugin extends Plugin {
         });
     }
 
-    @PluginMethod public void cancelPlan(PluginCall call) {
+    @PluginMethod public void openScheduleSession(PluginCall call) {
         onWorker(call, () -> {
+            // A new document must reread the saved records before its first schedule submission.
+            // Retire only this plugin's ownership. The durable rules stay pruned until that submission.
+            DoseReminders.abandonPlanCancellations(cancellationOwner);
+            documentToken = UUID.randomUUID().toString();
+            call.resolve(new JSObject().put("documentToken", documentToken));
+        });
+    }
+
+    private void onScheduleSession(PluginCall call, Runnable work) {
+        onWorker(call, () -> {
+            if (documentToken != null && documentToken.equals(call.getString("documentToken"))) work.run();
+            else reject(call);
+        });
+    }
+
+    @PluginMethod public void cancelPlan(PluginCall call) {
+        onScheduleSession(call, () -> {
             try {
                 String token = call.getData().get("planKey") instanceof String planKey
                     ? DoseReminders.cancelPlan(getContext(), planKey, recordRevision(call), cancellationOwner) : null;
@@ -132,7 +151,7 @@ public final class HrtDoseRemindersPlugin extends Plugin {
     }
 
     @PluginMethod public void releasePlanCancellation(PluginCall call) {
-        onWorker(call, () -> {
+        onScheduleSession(call, () -> {
             try {
                 if (call.getData().get("planKey") instanceof String planKey
                     && call.getData().get("cancellationToken") instanceof String token
@@ -145,7 +164,7 @@ public final class HrtDoseRemindersPlugin extends Plugin {
     }
 
     @PluginMethod public void syncSchedule(PluginCall call) {
-        onWorker(call, () -> {
+        onScheduleSession(call, () -> {
             try {
                 switch (DoseReminders.replace(getContext(), call.getData().getJSONArray("rules"),
                     call.getData().getJSONObject("text"), recordRevision(call))) {

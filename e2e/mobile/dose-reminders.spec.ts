@@ -6,6 +6,7 @@ import type {
     DoseReminderRule,
     DoseReminderStatus,
 } from '../../src/platform/contracts/doseReminders';
+import { WEB_STORE_LOCK } from '../../src/platform/web/recordStore';
 import { scheduleDoseReminders } from '../../src/utils/doseReminders';
 import type { PlanItem } from '../../src/utils/plan';
 import { baseStorage, seedStorage, type DoseEventFixture } from '../helpers';
@@ -119,6 +120,7 @@ function installBridge(options: BridgeOptions) {
         : undefined;
     const cancelGate =
         options.planCancellation === 'hold' ? new Promise<void>(resolve => (releaseCancel = resolve)) : undefined;
+    let documentToken: string | undefined;
     const setEnabledCalls: boolean[] = [];
     const status = (): DoseReminderStatus => ({
         enabled,
@@ -196,6 +198,7 @@ function installBridge(options: BridgeOptions) {
                             'acknowledgeOpen',
                             'getStatus',
                             'setEnabled',
+                            'openScheduleSession',
                             'syncSchedule',
                             'openSettings',
                             'cancelPlan',
@@ -219,6 +222,7 @@ function installBridge(options: BridgeOptions) {
                 method: string,
                 input: {
                     callbackId?: string;
+                    documentToken?: string;
                     enabled?: boolean;
                     rules?: DoseReminderRule[];
                     token?: string;
@@ -227,6 +231,11 @@ function installBridge(options: BridgeOptions) {
                     cancellationToken?: string;
                 },
             ) => {
+                if (
+                    ['syncSchedule', 'cancelPlan', 'releasePlanCancellation'].includes(method) &&
+                    (!documentToken || input.documentToken !== documentToken)
+                )
+                    throw new Error('Inactive reminder document');
                 if (method === 'removeListener') listeners.delete(input.callbackId ?? '');
                 else if (method === 'takeOpen') return { target: queue.shift() ?? null };
                 else if (method === 'acknowledgeOpen' && input.token) {
@@ -260,6 +269,9 @@ function installBridge(options: BridgeOptions) {
                     return status();
                 } else if (method === 'openSettings') {
                     if (options.settingsUnavailable) throw new Error('Synthetic Android settings launch failure');
+                } else if (method === 'openScheduleSession') {
+                    documentToken = crypto.randomUUID();
+                    return { documentToken };
                 } else if (method === 'syncSchedule') {
                     harness.syncs.push(input.rules ?? []);
                     harness.scheduleRevisions.push(input.recordRevision);
@@ -397,6 +409,83 @@ test('a failed dose write survives navigation and record refresh, and retry logs
     await review(page).getByRole('button', { name: 'Cancel', exact: true }).click();
     await expect(review(page)).toHaveCount(0);
     expect(await records(page)).toHaveLength(1);
+});
+
+test('a retry that commits during record refresh advances to the next queued reminder', async ({ page }) => {
+    const earlierDose: DoseEventFixture = {
+        id: 'existing-synthetic-dose',
+        route: Route.oral,
+        ester: Ester.E2,
+        doseMG: 2,
+        timeH: Date.parse('2026-11-22T07:00:00Z') / 3_600_000,
+        extras: {},
+    };
+    const planOutcomes = () =>
+        page.evaluate(() => (JSON.parse(localStorage.getItem('hrt-plan')!) as PlanItem[])[0].outcomes ?? []);
+    const acknowledged = () => page.evaluate(() => [...new Set(window.__reminderHarness.acknowledged)]);
+    const reminder = review(page);
+    const confirm = reminder.getByRole('button', { name: 'Took it', exact: true });
+    const retry = reminder.getByRole('button', { name: 'Retry', exact: true });
+    const opening = page.getByText('Opening local records…');
+
+    await launch(page, { fixtureEvents: [earlierDose] });
+    const initial = await records(page);
+    expect(initial.map(event => event.id)).toEqual([earlierDose.id]);
+    await page.evaluate(pending => {
+        window.__reminderHarness.failNextDoseWrite();
+        window.__reminderHarness.open(pending);
+    }, targets);
+    await expect(reminder).toContainText('08:00');
+    await expect.poll(acknowledged).toEqual([targets[0].token]);
+    await expect.poll(() => page.evaluate(() => window.__reminderHarness.pending())).toBe(0);
+    await confirm.click();
+    await expect(reminder.getByRole('alert')).toContainText('Changes could not be saved');
+    expect(await records(page)).toEqual(initial);
+    expect(await planOutcomes()).toEqual([]);
+
+    // Keep the admitted retry waiting for the real store lock until refresh unmounts the record UI.
+    const release = await page.evaluateHandle(async lock => {
+        let unlock!: () => void;
+        const held = new Promise<void>(resolve => (unlock = resolve));
+        await new Promise<void>(resolve => {
+            void navigator.locks.request(lock, async () => {
+                resolve();
+                await held;
+            });
+        });
+        return unlock;
+    }, WEB_STORE_LOCK);
+    try {
+        await retry.click();
+        await expect(reminder.getByRole('button', { name: 'Cancel', exact: true })).toBeDisabled();
+        await page.getByRole('button', { name: 'Refresh records', exact: true }).click();
+        await expect(opening).toBeVisible();
+        expect(await records(page)).toEqual(initial);
+    } finally {
+        await release.evaluate(unlock => unlock());
+        await release.dispose();
+    }
+
+    await expect(opening).toHaveCount(0);
+    const afterRetry = await records(page);
+    expect(afterRetry).toHaveLength(2);
+    expect(afterRetry).toContainEqual(initial[0]);
+    const first = afterRetry.find(event => event.id !== earlierDose.id)!;
+    expect(await planOutcomes()).toEqual([expect.objectContaining({ slot: `${CIVIL_DAY}T08:00`, eventId: first.id })]);
+    await expect(reminder).toContainText('10:00');
+    await expect(confirm).toBeEnabled();
+    await expect.poll(acknowledged).toEqual(targets.map(target => target.token));
+
+    await confirm.click();
+    await expect(reminder).toHaveCount(0);
+    const final = await records(page);
+    expect(final).toHaveLength(3);
+    expect(final).toEqual(expect.arrayContaining(afterRetry));
+    const second = final.find(event => !afterRetry.some(previous => previous.id === event.id))!;
+    expect(await planOutcomes()).toEqual([
+        expect.objectContaining({ slot: `${CIVIL_DAY}T08:00`, eventId: first.id }),
+        expect.objectContaining({ slot: `${CIVIL_DAY}T10:00`, eventId: second.id }),
+    ]);
 });
 
 test('Retry reminders sends an acknowledgement that previously failed', async ({ page }) => {
@@ -661,6 +750,13 @@ test.describe('a daylight-saving gap that crosses midnight', () => {
             },
         ],
     };
+    const shiftedUntimedPlan: PlanItem = {
+        ...shiftedPlan,
+        schedule: [
+            ...shiftedPlan.schedule!,
+            { everyDays: 1, timesPerDay: 1, effectiveOn: nextDay, firstDay: nextDay, clockTimes: [] },
+        ],
+    };
     const [rule] = scheduleDoseReminders('transfem', [shiftedPlan], [], fixtureNow.getTime());
     const target = {
         planKey: rule.planKey,
@@ -715,18 +811,43 @@ test.describe('a daylight-saving gap that crosses midnight', () => {
         });
     }
 
+    for (const first of ['timed', 'untimed'] as const) {
+        test(`logs the carried and untimed doses independently when taking the ${first} dose first`, async ({
+            page,
+        }) => {
+            await launch(page, { fixtureNow, fixturePlan: [shiftedUntimedPlan] });
+            const timedRow = page.getByRole('listitem').filter({ hasText: '23:30' });
+            const take = page.getByRole('button', { name: 'Took it', exact: true });
+            const takeTimed = timedRow.getByRole('button', { name: 'Took it', exact: true });
+            await expect(take).toHaveCount(2);
+            await (first === 'timed' ? takeTimed : take.first()).click();
+            await expect.poll(() => records(page)).toHaveLength(1);
+            await expect(take).toHaveCount(1);
+            await expect(takeTimed).toHaveCount(first === 'timed' ? 0 : 1);
+
+            await page.clock.setFixedTime(new Date(fixtureNow.getTime() + 60_000));
+            await take.click();
+            await expect.poll(() => records(page)).toHaveLength(2);
+            await expect(take).toHaveCount(0);
+            await expect(timedRow).toContainText('Logged');
+            await expect(page.getByRole('button', { name: /Done for today.*Edit dose/ })).toBeVisible();
+            const timedDose = (await records(page))[first === 'timed' ? 0 : 1];
+            const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('hrt-plan') ?? '[]') as PlanItem[]);
+            expect(saved[0].outcomes).toEqual([{ slot: `${logicalDay}T23:30`, eventId: timedDose.id }]);
+
+            // Undo on today's row removes its own dose, even when the timed dose is newer.
+            const undo = page.getByRole('button', { name: 'Undo', exact: true });
+            await expect(undo).toHaveCount(2);
+            await undo.first().click();
+            await expect.poll(() => records(page)).toEqual([timedDose]);
+            await expect(take).toHaveCount(1);
+            await expect(takeTimed).toHaveCount(0);
+        });
+    }
+
     test('keeps the active untimed plan available beside the previous day’s skipped slot', async ({ page }) => {
         const skip = { slot: `${logicalDay}T23:30`, eventId: null };
-        const fixturePlan = [
-            {
-                ...shiftedPlan,
-                schedule: [
-                    ...shiftedPlan.schedule!,
-                    { everyDays: 1, timesPerDay: 1, effectiveOn: nextDay, firstDay: nextDay, clockTimes: [] },
-                ],
-                outcomes: [skip],
-            },
-        ];
+        const fixturePlan = [{ ...shiftedUntimedPlan, outcomes: [skip] }];
         await launch(page, { fixtureNow, fixturePlan });
         const undoSkip = page.getByRole('button', { name: 'Undo skip', exact: true });
         await expect(undoSkip).toBeVisible();

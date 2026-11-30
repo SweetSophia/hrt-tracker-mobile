@@ -33,7 +33,7 @@ import { AppTheme } from '../constants';
 import { useTranslation } from '../contexts/LanguageContext';
 import { getShareCopy } from '../i18n/share';
 import { Regimen, Supply, supplyStatus } from '../utils/regimen';
-import { PlanItem, planStatus, matchesItem } from '../utils/plan';
+import { PlanItem, untimedPlanProgress } from '../utils/plan';
 import { localPlanDay, planAgenda, planScheduleOn, type PlanOccurrence } from '../utils/planOccurrences';
 import { planItemLabel, supplyLabel, dueLabel, fill, fillNodes } from '../utils/regimenText';
 import { headerAction, headerActionAccent } from '../components/PageHeader';
@@ -160,17 +160,6 @@ const Home: React.FC<HomeProps> = ({
     const hasReading = events.length > 0;
     const hasAdvisory = !!doseAdvisory || !!hormoneAdvisory;
 
-    /** The latest dose of a plan item logged today (the device's calendar day), up to `atH`. */
-    const latestToday = (item: PlanItem, atH: number): DoseEvent | null => {
-        const d = new Date(atH * 3600000);
-        const dayStartH = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime() / 3600000;
-        let latest: DoseEvent | null = null;
-        for (const e of events) {
-            if (!matchesItem(item, e) || e.timeH < dayStartH || e.timeH > atH) continue;
-            if (!latest || e.timeH > latest.timeH) latest = e;
-        }
-        return latest;
-    };
     const showPlanBlock = hasReading || plan.length > 0 || lowSupplies.length > 0;
     const showHeader = hasAdvisory || showPlanBlock;
 
@@ -581,7 +570,12 @@ const Home: React.FC<HomeProps> = ({
                                     );
                                     // A clock gap can carry a timed row into a day with an active untimed plan.
                                     if (timedRow && active?.clockTimes.length !== 0) return timedRow;
-                                    const st = planStatus(item, events, exactH);
+                                    const { status: st, latestToday: loggedToday } = untimedPlanProgress(
+                                        item,
+                                        events,
+                                        exactH,
+                                        agenda,
+                                    );
                                     const cadence = active?.everyDays ?? item.everyDays;
                                     const sentence =
                                         st.kind === 'taken'
@@ -597,14 +591,6 @@ const Home: React.FC<HomeProps> = ({
                                                   : 'plan.due';
                                     const labelId = `${rowIdBase}-${item.id}`;
                                     const taken = st.kind === 'taken';
-                                    // Once some of today's doses are in, the row opens the latest of
-                                    // them in the dose form: a tap stamps "now", so a pill taken at
-                                    // breakfast and tapped at night needs its time put right, and
-                                    // after a reload the form is the way to take a tap back. Only
-                                    // what the row opens changes; where today stands is still
-                                    // worked out by calendar day, as above.
-                                    const loggedToday =
-                                        taken || (st.kind === 'due' && st.done > 0) ? latestToday(item, exactH) : null;
                                     // A rest day's button stays, since an injection day does
                                     // move, but it asks first: one stray tap there wrote a full
                                     // dose days early, and it shifts every estimate after it.

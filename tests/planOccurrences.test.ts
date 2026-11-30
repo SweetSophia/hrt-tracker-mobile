@@ -167,9 +167,54 @@ describe('timed medication plan', () => {
                 undefined,
                 at(nominalDay, '07:00'),
             )!;
+        const switchToUntimed = () => {
+            const original = plan();
+            return draftToItem(
+                { ...itemToDraft(original), freq: 'd1', clockTimes: undefined },
+                original.id,
+                original,
+                at(nominalDay, '22:30'),
+            )!;
+        };
 
         beforeEach(() => {
             process.env.TZ = 'America/Nuuk';
+        });
+
+        it('credits a timed confirmation after midnight only to its carried slot', () => {
+            const item = switchToUntimed();
+            const now = at(resolvedDay, '00:31');
+            const dose = planEvent(item, 'confirmed', now);
+            item.outcomes = [{ slot: shiftedSlot, eventId: dose.id }];
+
+            expect(planAgenda(item, [dose], now)?.today).toMatchObject([
+                { slot: shiftedSlot, status: 'logged', event: dose },
+            ]);
+            expect(planStatus(item, [dose], now / 3600000)).toEqual({ kind: 'due', done: 0, total: 1 });
+        });
+
+        it('credits an unlinked dose on the untimed day without reserving the carried slot', () => {
+            const item = switchToUntimed();
+            const beforeMidnight = at(nominalDay, '22:30');
+            const now = at(resolvedDay, '00:31');
+            const dose = planEvent(item, 'untimed', now);
+            const events = [dose];
+            const minuteOfDay = 23 * 60 + 30;
+            const day = reminderDay(beforeMidnight);
+            const rule = scheduleDoseReminders('transfem', [item], events, now).find(
+                candidate => candidate.minuteOfDay === minuteOfDay,
+            )!;
+
+            expect(planStatus(item, events, now / 3600000)).toEqual({ kind: 'taken' });
+            expect(planAgenda(item, events, now)?.today).toMatchObject([{ slot: shiftedSlot, status: 'pending' }]);
+            expect(
+                planAgenda(item, events, beforeMidnight)?.today.find(row => row.slot === shiftedSlot)?.scheduledEvent,
+            ).toBeUndefined();
+            expect(rule.excludedDays).toEqual([]);
+            expect(
+                resolveReminder({ planKey: rule.planKey, day, minuteOfDay }, 'transfem', [item], events, now)
+                    ?.occurrence.slot,
+            ).toBe(shiftedSlot);
         });
 
         it('reserves an after-midnight entry in the agenda on both dates and excludes its Android reminder', () => {

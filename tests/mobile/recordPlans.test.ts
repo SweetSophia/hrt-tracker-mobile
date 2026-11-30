@@ -168,6 +168,40 @@ it('blocks recording and skipping a shifted slot reserved by a future dose acros
     }
 });
 
+it('can record the slot carried into an untimed day after that day’s dose was logged', () => {
+    const timezone = process.env.TZ;
+    process.env.TZ = 'America/Nuuk';
+    try {
+        const slot = '2026-03-28T23:30';
+        const nominalDay = new Date('2026-03-28T22:30:00').getTime();
+        const untimedAt = new Date('2026-03-29T00:31:00').getTime();
+        const timedAt = untimedAt + 60_000;
+        const draft = { ...freshDraft(Route.oral, Ester.E2), freq: 'd1' };
+        const original = draftToItem({ ...draft, clockTimes: ['23:30'] }, 'pill', undefined, nominalDay)!;
+        const item = draftToItem(draft, original.id, original, nominalDay)!;
+        const untimed = planEvent(item, 'untimed', untimedAt);
+        const entries = { 'hrt-plan': JSON.stringify([item]), 'hrt-events': JSON.stringify([untimed]) };
+
+        const result = planOccurrenceEdit(
+            context(entries),
+            item.id,
+            slot,
+            { kind: 'take', eventId: 'timed', removalId: 'unused' },
+            timedAt,
+        );
+        expect(result.result).toEqual(['timed']);
+        const puts = result.changes.find(change => change.namespace === ns)!.puts;
+        expect(JSON.parse(puts['hrt-plan'])[0].outcomes).toEqual([{ slot, eventId: 'timed' }]);
+        expect(JSON.parse(puts['hrt-events'])).toEqual([
+            untimed,
+            { ...planEvent(item, 'timed', timedAt), updatedAt: timedAt },
+        ]);
+    } finally {
+        if (timezone === undefined) delete process.env.TZ;
+        else process.env.TZ = timezone;
+    }
+});
+
 it('separates backend/account namespaces but shares both modes of one account', () => {
     expect(recordNamespace({ ...scope, mode: 'transmasc' })).toBe(ns);
     expect(recordNamespace({ ...scope, backend: 'https://other.invalid' })).not.toBe(ns);

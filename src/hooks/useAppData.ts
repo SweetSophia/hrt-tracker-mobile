@@ -386,8 +386,9 @@ export const useAppData = (showDialog: ShowDialog, { withPrediction = false }: {
     const changePlanOccurrence = async (itemId: string, slot: string, action: PlanOccurrenceAction) => {
         const now = Date.now();
         try {
-            const result = await dispatch(context => planOccurrenceEdit(context, itemId, slot, action, now));
-            return result.active ? result.result : null;
+            const receipt = await dispatch(context => planOccurrenceEdit(context, itemId, slot, action, now));
+            // The reminder queue survives a same-scope refresh and can consume this confirmed write.
+            return receipt.result;
         } catch {
             return null;
         }

@@ -336,7 +336,10 @@ function createPlanDayMatcher(
         // Match the nominal day's full agenda before carrying any of its assigned slots across midnight.
         const nominalDay = slots.find(slot => slot.day < day)?.day;
         const earlier = nominalDay ? matchDay(nominalDay) : undefined;
-        return matchPlanRows(slots, dosesOn(day), links, nowH, allById, earlier);
+        // On an untimed day, its doses are available to the carried slots only through exact links.
+        // The carried slots also keep any doses already matched on the nominal day.
+        const doses = planScheduleOn(item.schedule, day)?.clockTimes.length === 0 ? [] : dosesOn(day);
+        return matchPlanRows(slots, doses, links, nowH, allById, earlier);
     };
 }
 
