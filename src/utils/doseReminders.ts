@@ -6,6 +6,7 @@ import type { PlanItem } from './plan';
 import { handledPlanSlots, localPlanDay, nextClockSlot, planAgenda, planClockSeries } from './planOccurrences';
 
 const DAY_MS = 86_400_000;
+const TIMEZONE_LOOKBACK_DAYS = 2;
 const civilDay = (day: string) => Date.parse(`${day}T00:00:00Z`) / DAY_MS;
 export const reminderDay = (nowMs: number) => civilDay(localPlanDay(nowMs));
 const minuteOfDay = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3));
@@ -19,11 +20,11 @@ export function scheduleDoseReminders(
     nowMs: number,
 ): DoseReminderRule[] {
     // Keep two previous civil days in case the device crosses the date line before the app opens again.
-    const earliestDay = reminderDay(nowMs) - 2;
+    const earliestDay = reminderDay(nowMs) - TIMEZONE_LOOKBACK_DAYS;
     return plan.flatMap(item => {
         if (!item.schedule?.some(revision => revision.clockTimes.length)) return [];
         const key = planKey(mode, item.id);
-        const handled = handledPlanSlots(item, events, nowMs);
+        const handled = handledPlanSlots(item, events, nowMs, TIMEZONE_LOOKBACK_DAYS);
         return item.schedule.flatMap((revision, index, schedule) => {
             const next = schedule[index + 1];
             const untilDay = next ? civilDay(next.effectiveOn) : null;

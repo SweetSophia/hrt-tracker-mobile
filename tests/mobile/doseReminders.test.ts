@@ -75,6 +75,25 @@ describe('Android reminder schedules', () => {
         ]);
     });
 
+    it('keeps recent skips and recorded slots when another timezone can return to their civil day', () => {
+        const original = plan();
+        const item = {
+            ...original,
+            schedule: [{ ...original.schedule![0], effectiveOn: '2026-02-27', firstDay: '2026-02-27' }],
+            outcomes: [
+                { slot: '2026-02-28T08:00', eventId: null },
+                { slot: '2026-03-02T08:00', eventId: null },
+            ],
+        };
+        const logged = planEvent(item, 'recorded-yesterday', at('2026-03-02', '19:32'));
+        const yesterday = reminderDay(now) - 1;
+
+        expect(scheduleDoseReminders('transfem', [item], [logged], now).map(rule => rule.excludedDays)).toEqual([
+            [yesterday],
+            [yesterday],
+        ]);
+    });
+
     it('expands a 3.5-day rotation into the same two weekly series as the plan', () => {
         const item = draftToItem(
             { ...freshDraft(Route.patchApply, Ester.E2), freq: 'e3.5', clockTimes: ['20:00'], firstDay: today },

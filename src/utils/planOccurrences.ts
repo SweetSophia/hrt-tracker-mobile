@@ -375,16 +375,16 @@ export function matchPlanDoses(
 }
 
 /** Forecasts and exported reminders both account for any dose already in the log. */
-export function handledPlanSlots(item: AgendaItem, events: DoseEvent[], nowMs: number): string[] {
-    const today = localPlanDay(nowMs);
-    const todayStart = wallTime(today, '00:00') / HOUR_MS;
+export function handledPlanSlots(item: AgendaItem, events: DoseEvent[], nowMs: number, lookbackDays = 0): string[] {
+    const firstDay = dayString(dayNumber(localPlanDay(nowMs)) - lookbackDays);
+    const firstDayStart = wallTime(firstDay, '00:00') / HOUR_MS;
     const skipped =
         item.outcomes
-            ?.filter(outcome => outcome.eventId === null && outcome.slot.slice(0, 10) >= today)
+            ?.filter(outcome => outcome.eventId === null && outcome.slot.slice(0, 10) >= firstDay)
             .map(outcome => outcome.slot) ?? [];
     const logged = matchPlanDoses(
         item,
-        events.filter(dose => dose.timeH >= todayStart),
+        events.filter(dose => dose.timeH >= firstDayStart),
         nowMs / HOUR_MS,
     );
     return [...skipped, ...logged.map(row => row.slot)];
