@@ -1,9 +1,9 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { PluginListenerHandle } from '@capacitor/core';
 import type { DoseEvent, HRTMode } from '../domain/types';
 import { isRecord } from '../platform/capacitor/bridge';
 import { getAndroidDoseReminders, onAndroidReminderResume } from '../platform/capacitor/doseReminders';
-import type { DoseReminderStatus, DoseReminderTarget, DoseReminderText } from '../platform/contracts/doseReminders';
+import type { DoseReminderOpen, DoseReminderStatus, DoseReminderText } from '../platform/contracts/doseReminders';
 import { scheduleDoseReminders } from '../utils/doseReminders';
 import type { PlanItem } from '../utils/plan';
 
@@ -12,6 +12,7 @@ export interface AndroidDoseReminders {
     pending: boolean;
     error: boolean;
     settingsError: boolean;
+    acknowledgeOpen(token: string): void;
     setEnabled(enabled: boolean): void;
     openSettings(kind: 'exact' | 'notifications'): void;
     retry(): void;
@@ -23,7 +24,7 @@ export function useAndroidDoseReminders(
     events: DoseEvent[],
     nowMs: number,
     text: DoseReminderText,
-    onOpen: (target: DoseReminderTarget) => void,
+    onOpen: (target: DoseReminderOpen) => void,
 ): AndroidDoseReminders | null {
     const [port] = useState(getAndroidDoseReminders);
     const [status, setStatus] = useState<DoseReminderStatus | null>(null);
@@ -38,6 +39,12 @@ export function useAndroidDoseReminders(
     const [refresh, setRefresh] = useState(0);
     const [resume, setResume] = useState(0);
     const { title, body, channel } = text;
+    const acknowledgeOpen = useCallback(
+        (token: string) => {
+            void port?.acknowledgeOpen({ token }).catch(() => setBridgeError(true));
+        },
+        [port],
+    );
 
     useLayoutEffect(() => {
         latestOpen.current = onOpen;
@@ -164,6 +171,7 @@ export function useAndroidDoseReminders(
         pending,
         error: bridgeError || (status?.enabled === true && scheduleError),
         settingsError,
+        acknowledgeOpen,
         setEnabled,
         openSettings(kind) {
             setSettingsError(false);

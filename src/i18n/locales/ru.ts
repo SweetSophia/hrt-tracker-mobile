@@ -57,6 +57,7 @@ export const RU = {
     'doseReminder.settingsUnavailable':
         'Не удалось открыть настройки Android. Попробуйте ещё раз или откройте настройки на устройстве.',
     'doseReminder.retry': 'Повторить настройку напоминаний',
+    'doseReminder.cleanupRetry': 'Повторить очистку',
     'doseReminder.notificationTitle': 'Напоминание',
     'doseReminder.notificationBody': 'Откройте приложение, чтобы посмотреть план.',
     'settings.section.reminders': 'Напоминания',

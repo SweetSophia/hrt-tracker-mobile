@@ -10,7 +10,7 @@ final class ReminderRecovery {
         return attempt >= 0 && attempt < DELAYS_MS.length ? DELAYS_MS[attempt] : 0L;
     }
 
-    static int forBlockedClaim(int attempt) {
+    static int forPendingDelivery(int attempt) {
         return Math.min(attempt, DELAYS_MS.length - 1);
     }
 }

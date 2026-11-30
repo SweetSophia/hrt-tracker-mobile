@@ -58,6 +58,7 @@ export const JA = {
     'doseReminder.settingsUnavailable':
         'Android の設定を開けませんでした。もう一度試すか、端末の設定を直接開いてください。',
     'doseReminder.retry': 'リマインダーを再試行',
+    'doseReminder.cleanupRetry': 'クリーンアップを再試行',
     'doseReminder.notificationTitle': 'リマインダー',
     'doseReminder.notificationBody': 'アプリを開いて予定を確認してください。',
     'settings.section.reminders': 'リマインダー',

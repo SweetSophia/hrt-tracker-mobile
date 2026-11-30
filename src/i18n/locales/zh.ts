@@ -48,6 +48,7 @@ export const ZH = {
     'doseReminder.notificationsSettings': '打开通知设置',
     'doseReminder.settingsUnavailable': '无法打开 Android 设置。请重试，或直接在手机上打开设置。',
     'doseReminder.retry': '重试提醒设置',
+    'doseReminder.cleanupRetry': '重试清理数据',
     'doseReminder.notificationTitle': '提醒',
     'doseReminder.notificationBody': '打开应用查看你的计划。',
     'settings.section.reminders': '提醒',

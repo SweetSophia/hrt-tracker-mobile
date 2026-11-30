@@ -58,6 +58,7 @@ export const ZH_TW = {
     'doseReminder.notificationsSettings': '開啟通知設定',
     'doseReminder.settingsUnavailable': '無法開啟 Android 設定。請再試一次，或直接在裝置上開啟設定。',
     'doseReminder.retry': '重試提醒設定',
+    'doseReminder.cleanupRetry': '重試清除資料',
     'doseReminder.notificationTitle': '提醒',
     'doseReminder.notificationBody': '開啟應用程式查看你的計畫。',
     'settings.section.reminders': '提醒',

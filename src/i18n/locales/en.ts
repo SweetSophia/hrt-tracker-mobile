@@ -54,6 +54,7 @@ export const EN_BASE = {
     'doseReminder.notificationsSettings': 'Open notification settings',
     'doseReminder.settingsUnavailable': 'Couldn’t open Android settings. Try again or open Settings on your device.',
     'doseReminder.retry': 'Retry reminders',
+    'doseReminder.cleanupRetry': 'Retry cleanup',
     'doseReminder.notificationTitle': 'Reminder',
     'doseReminder.notificationBody': 'Open the app to review your plan.',
     'settings.section.reminders': 'Reminders',

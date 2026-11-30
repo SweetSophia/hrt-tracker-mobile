@@ -1,9 +1,9 @@
 import { App } from '@capacitor/app';
 import { Capacitor, registerPlugin, type PluginListenerHandle } from '@capacitor/core';
 import type {
+    DoseReminderOpen,
     DoseReminderRule,
     DoseReminderStatus,
-    DoseReminderTarget,
     DoseReminderText,
 } from '../contracts/doseReminders';
 
@@ -11,7 +11,8 @@ interface NativeDoseReminders {
     getStatus(): Promise<DoseReminderStatus>;
     setEnabled(input: { enabled: boolean }): Promise<DoseReminderStatus>;
     syncSchedule(input: { rules: DoseReminderRule[]; text: DoseReminderText }): Promise<void>;
-    takeOpen(): Promise<{ target: DoseReminderTarget | null }>;
+    takeOpen(): Promise<{ target: DoseReminderOpen | null }>;
+    acknowledgeOpen(input: { token: string }): Promise<void>;
     openSettings(input: { kind: 'exact' | 'notifications' }): Promise<void>;
     addListener(event: 'reminderOpen', listener: () => void): Promise<PluginListenerHandle>;
 }

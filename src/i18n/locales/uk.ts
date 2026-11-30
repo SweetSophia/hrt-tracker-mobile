@@ -57,6 +57,7 @@ export const UK = {
     'doseReminder.settingsUnavailable':
         'Не вдалося відкрити налаштування Android. Спробуйте ще раз або відкрийте налаштування на пристрої.',
     'doseReminder.retry': 'Повторити налаштування нагадувань',
+    'doseReminder.cleanupRetry': 'Повторити очищення',
     'doseReminder.notificationTitle': 'Нагадування',
     'doseReminder.notificationBody': 'Відкрийте застосунок, щоб переглянути свій план.',
     'settings.section.reminders': 'Нагадування',

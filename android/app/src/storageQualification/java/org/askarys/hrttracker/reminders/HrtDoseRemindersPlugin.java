@@ -135,12 +135,23 @@ public final class HrtDoseRemindersPlugin extends Plugin {
             try {
                 JSONObject target = null;
                 while (!pendingTokens.isEmpty() && target == null) {
-                    target = DoseReminders.take(getContext(), pendingTokens.peekFirst());
+                    target = DoseReminders.open(getContext(), pendingTokens.peekFirst());
                     pendingTokens.removeFirst();
                 }
                 JSObject result = new JSObject();
                 result.put("target", target == null ? JSONObject.NULL : target);
                 call.resolve(result);
+            } catch (JSONException unavailable) {
+                reject(call);
+            }
+        });
+    }
+
+    @PluginMethod public void acknowledgeOpen(PluginCall call) {
+        onWorker(call, () -> {
+            try {
+                DoseReminders.acknowledgeOpen(getContext(), call.getString("token"));
+                call.resolve();
             } catch (JSONException unavailable) {
                 reject(call);
             }

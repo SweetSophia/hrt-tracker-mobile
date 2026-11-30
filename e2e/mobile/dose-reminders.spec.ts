@@ -1,9 +1,9 @@
 import { expect, test, type Page } from '@playwright/test';
 import { Ester, Route } from '../../src/domain/types';
 import type {
+    DoseReminderOpen,
     DoseReminderRule,
     DoseReminderStatus,
-    DoseReminderTarget,
 } from '../../src/platform/contracts/doseReminders';
 import { scheduleDoseReminders } from '../../src/utils/doseReminders';
 import type { PlanItem } from '../../src/utils/plan';
@@ -43,17 +43,25 @@ const targets = scheduleDoseReminders('transfem', plan, [], now.getTime()).map((
     planKey,
     minuteOfDay,
     day: civilDayNumber(CIVIL_DAY),
+    token: `00000000-0000-4000-8000-${String(minuteOfDay).padStart(12, '0')}`,
 }));
 
 interface ReminderHarness {
-    open(targets: DoseReminderTarget[]): void;
+    open(targets: DoseReminderOpen[]): void;
     resume(): void;
     pending(): number;
+    acknowledged: string[];
     listening(): boolean;
     failNextDoseWrite(): void;
     status(): DoseReminderStatus;
     setEnabledCalls(): boolean[];
     syncs: DoseReminderRule[][];
+    /** Keep the next setEnabled call open, so the app keeps waiting for it. */
+    holdSetEnabled(): void;
+    /** Let the held call finish. */
+    releaseSetEnabled(): void;
+    /** Whether a setEnabled call is waiting on the hold. */
+    held(): boolean;
 }
 
 declare global {
@@ -73,7 +81,7 @@ interface BridgeOptions {
 }
 
 function installBridge(options: BridgeOptions) {
-    const queue: DoseReminderTarget[] = [];
+    const queue: DoseReminderOpen[] = [];
     const listeners = new Map<string, { event: string; notify: (data: object) => void }>();
     let recovering = options.recovering;
     let id = 0;
@@ -81,6 +89,9 @@ function installBridge(options: BridgeOptions) {
     let enabled = options.reminders === true;
     let cleanupPending = false;
     let cleanupPendingOnce = options.cleanupPendingOnce === true;
+    let holdGate: Promise<void> | null = null;
+    let releaseHold: (() => void) | null = null;
+    let heldCall = false;
     const setEnabledCalls: boolean[] = [];
     const status = (): DoseReminderStatus => ({
         enabled,
@@ -100,6 +111,7 @@ function installBridge(options: BridgeOptions) {
         },
         resume: () => dispatch('appStateChange', { isActive: true }),
         pending: () => queue.length,
+        acknowledged: [],
         listening: () => Array.from(listeners.values()).some(listener => listener.event === 'reminderOpen'),
         failNextDoseWrite: () => {
             failWrite = true;
@@ -107,6 +119,17 @@ function installBridge(options: BridgeOptions) {
         status,
         setEnabledCalls: () => [...setEnabledCalls],
         syncs: [],
+        holdSetEnabled() {
+            holdGate = new Promise<void>(resolve => {
+                releaseHold = resolve;
+            });
+        },
+        releaseSetEnabled() {
+            releaseHold?.();
+            releaseHold = null;
+            holdGate = null;
+        },
+        held: () => heldCall,
     };
     const setItem = Storage.prototype.setItem;
     Storage.prototype.setItem = function (key, value) {
@@ -130,10 +153,14 @@ function installBridge(options: BridgeOptions) {
                     name: 'HrtDoseReminders',
                     methods: [
                         ...listenerMethods,
-                        ...['takeOpen', 'getStatus', 'setEnabled', 'syncSchedule', 'openSettings'].map(name => ({
-                            name,
-                            rtype: 'promise',
-                        })),
+                        ...[
+                            'takeOpen',
+                            'acknowledgeOpen',
+                            'getStatus',
+                            'setEnabled',
+                            'syncSchedule',
+                            'openSettings',
+                        ].map(name => ({ name, rtype: 'promise' })),
                     ],
                 },
             ],
@@ -150,10 +177,11 @@ function installBridge(options: BridgeOptions) {
             nativePromise: async (
                 _plugin: string,
                 method: string,
-                input: { callbackId?: string; enabled?: boolean; rules?: DoseReminderRule[] },
+                input: { callbackId?: string; enabled?: boolean; rules?: DoseReminderRule[]; token?: string },
             ) => {
                 if (method === 'removeListener') listeners.delete(input.callbackId ?? '');
                 else if (method === 'takeOpen') return { target: queue.shift() ?? null };
+                else if (method === 'acknowledgeOpen' && input.token) harness.acknowledged.push(input.token);
                 else if (method === 'getStatus') return status();
                 else if (method === 'setEnabled') {
                     const next = input.enabled === true;
@@ -165,6 +193,16 @@ function installBridge(options: BridgeOptions) {
                         cleanupPendingOnce = false;
                         cleanupPending = true;
                     } else cleanupPending = false;
+                    // A held call stays open, so the app keeps waiting for it.
+                    const gate = holdGate;
+                    if (gate) {
+                        heldCall = true;
+                        try {
+                            await gate;
+                        } finally {
+                            heldCall = false;
+                        }
+                    }
                     return status();
                 } else if (method === 'openSettings') {
                     if (options.settingsUnavailable) throw new Error('Synthetic Android settings launch failure');
@@ -203,13 +241,16 @@ const openReminders = async (page: Page) => {
 test('notification targets wait through the intro and each can be confirmed separately', async ({ page }) => {
     await launch(page, { intro: true });
     const skip = page.getByRole('button', { name: 'Skip', exact: true });
+    const acknowledged = () => page.evaluate(() => window.__reminderHarness.acknowledged);
     await expect(skip).toBeVisible();
-    await page.evaluate(pending => window.__reminderHarness.open(pending), targets);
+    await page.evaluate(pending => window.__reminderHarness.open([pending[0], ...pending]), targets);
     await expect.poll(() => page.evaluate(() => window.__reminderHarness.pending())).toBe(0);
+    expect(await acknowledged()).toEqual([]);
     expect(await records(page)).toEqual([]);
     await skip.focus();
     await page.keyboard.press('Enter');
     await expect(review(page)).toContainText('08:00');
+    await expect.poll(acknowledged).toEqual([targets[0].token]);
     await expect(review(page)).toBeFocused();
     await expect(review(page)).toHaveCSS('outline-style', 'none');
     await page.keyboard.press('Tab');
@@ -218,6 +259,7 @@ test('notification targets wait through the intro and each can be confirmed sepa
     await expect(firstAction).toHaveCSS('outline-style', 'solid');
     await review(page).getByRole('button', { name: 'Cancel', exact: true }).click();
     await expect(review(page)).toContainText('10:00');
+    await expect.poll(acknowledged).toEqual(targets.map(target => target.token));
     expect(await records(page)).toEqual([]);
     await review(page).getByRole('button', { name: 'Took it', exact: true }).click();
     await expect(review(page)).toHaveCount(0);
@@ -310,7 +352,7 @@ test('a successful Android settings launch says nothing about a failure', async 
     await expect(page.getByRole('button', { name: 'Retry reminders', exact: true })).toHaveCount(0);
 });
 
-test('an interrupted cleanup keeps the retry offer until the status clears', async ({ page }) => {
+test('an interrupted cleanup keeps the cleanup offer until the status clears', async ({ page }) => {
     await launch(page, { reminders: true, cleanupPendingOnce: true });
     await openReminders(page);
     const toggle = remindersToggle(page);
@@ -318,14 +360,35 @@ test('an interrupted cleanup keeps the retry offer until the status clears', asy
     await toggle.click();
     const notice = page.getByRole('status').filter({ hasText: 'Reminders are off' });
     await expect(notice).toBeVisible();
-    const retry = page.getByRole('button', { name: 'Retry reminders', exact: true });
+    // The reminders are off already, so the offer is to retry the cleanup.
+    const retry = page.getByRole('button', { name: 'Retry cleanup', exact: true });
     await expect(retry).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Retry reminders', exact: true })).toHaveCount(0);
     // The retry asks the native side to remove the reminder data again.
     await retry.click();
     await expect(notice).toHaveCount(0);
-    await expect(page.getByRole('button', { name: 'Retry reminders', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Retry cleanup', exact: true })).toHaveCount(0);
     expect(await page.evaluate(() => window.__reminderHarness.setEnabledCalls())).toEqual([false, false]);
     expect(await page.evaluate(() => window.__reminderHarness.status().cleanupPending)).toBe(false);
+});
+
+test('the cleanup offer is a disabled action while the cleanup is still running', async ({ page }) => {
+    await launch(page, { reminders: true, cleanupPendingOnce: true });
+    await openReminders(page);
+    await remindersToggle(page).click();
+    const notice = page.getByRole('status').filter({ hasText: 'Reminders are off' });
+    await expect(notice).toBeVisible();
+    const retry = page.getByRole('button', { name: 'Retry cleanup', exact: true });
+    await expect(retry).toBeEnabled();
+    // Hold the native call open, so the cleanup is still running.
+    await page.evaluate(() => window.__reminderHarness.holdSetEnabled());
+    await retry.click();
+    await expect.poll(() => page.evaluate(() => window.__reminderHarness.held())).toBe(true);
+    // The row is a genuinely disabled action, not a tap the hook swallows.
+    await expect(retry).toBeDisabled();
+    await page.evaluate(() => window.__reminderHarness.releaseSetEnabled());
+    await expect(notice).toHaveCount(0);
+    await expect(retry).toHaveCount(0);
 });
 
 test('the same slot asked for from Overview and the prompt is written once', async ({ page }) => {
@@ -350,6 +413,31 @@ test('a dose write that fails for both asks stays retryable', async ({ page }) =
     await review(page).getByRole('button', { name: 'Retry', exact: true }).click();
     await expect(review(page)).toHaveCount(0);
     expect(await records(page)).toHaveLength(1);
+});
+
+test('an unexpected Overview dose preparation failure is reported and can be retried', async ({ page }) => {
+    await launch(page);
+    const takeDose = page
+        .getByRole('listitem')
+        .filter({ hasText: '08:00' })
+        .getByRole('button', { name: 'Took it', exact: true });
+    await takeDose.evaluate((button: HTMLButtonElement) => {
+        const randomUUID = crypto.randomUUID;
+        crypto.randomUUID = () => {
+            throw new Error('Synthetic dose preparation failure');
+        };
+        try {
+            button.click();
+        } finally {
+            crypto.randomUUID = randomUUID;
+        }
+    });
+    const dialog = page.getByRole('status').filter({ hasText: 'Changes could not be saved' });
+    await expect(dialog).toContainText('Changes could not be saved');
+    expect(await records(page)).toEqual([]);
+    await dialog.getByRole('button', { name: 'OK', exact: true }).click();
+    await takeDose.click();
+    await expect.poll(async () => (await records(page)).length).toBe(1);
 });
 
 /**

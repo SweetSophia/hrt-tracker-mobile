@@ -15,6 +15,11 @@ export interface DoseReminderTarget {
     minuteOfDay: number;
 }
 
+/** Receipt used to acknowledge presentation of a notification in the app. */
+export interface DoseReminderOpen extends DoseReminderTarget {
+    token: string;
+}
+
 export interface DoseReminderStatus {
     enabled: boolean;
     cleanupPending: boolean;

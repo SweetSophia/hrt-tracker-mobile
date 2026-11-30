@@ -23,8 +23,6 @@ import java.util.Set;
 import java.util.TimeZone;
 import java.util.TreeSet;
 import java.util.UUID;
-import java.util.concurrent.Executor;
-import java.util.concurrent.Executors;
 import org.askarys.hrttracker.spike.MainActivity;
 import org.askarys.hrttracker.spike.R;
 import org.json.JSONArray;
@@ -38,7 +36,7 @@ final class DoseReminders {
     static final String RECOVERY_ATTEMPT = "org.askarys.hrttracker.reminder.RECOVERY_ATTEMPT";
     static final String OPEN = "org.askarys.hrttracker.reminder.OPEN";
     static final String CHANNEL = "dose-reminders";
-    static final Executor WORKER = Executors.newSingleThreadExecutor(task -> new Thread(task, "Dose reminders"));
+    static final ReminderWorker WORKER = new ReminderWorker();
     private static final String PREFS = "hrt_dose_reminders";
     private static final String CLEANUP_PENDING = "cleanupPending";
     private static final int RECOVERY_REQUEST = 2;
@@ -256,20 +254,18 @@ final class DoseReminders {
         }
         SharedPreferences.Editor reviewed = preferences.edit().putLong("cursor", fire ? now : cursor)
             .putLong("wallSample", now).putLong("elapsedSample", SystemClock.elapsedRealtime());
+        boolean pendingDelivery = ledger.values().stream().anyMatch(delivery -> !delivery.posted());
+        if (pendingDelivery) {
+            // Keep a wake armed through a delivery failure, up to the slot's delivery deadline.
+            int pendingAttempt = ReminderRecovery.forPendingDelivery(recoveryAttempt);
+            if (pendingAttempt != recoveryAttempt) armRecovery(context, pendingAttempt);
+        }
         if (!saveLedger(reviewed, ledger.values())) return false;
 
         boolean postedAll = !allowed || postPending(context, preferences, ledger, config.copy());
-        // A claim made before access was blocked can still post within its original window.
-        boolean pendingWhileBlocked = !allowed && ledger.values().stream().anyMatch(delivery -> !delivery.posted());
         if (next == Long.MAX_VALUE) cancelAlarms(context);
         else arm(context, Math.max(next, now + 1));
-        if (pendingWhileBlocked) {
-            // Continue at the longest delay until the claim ages out, in case Android misses an unblock event.
-            int blockedAttempt = ReminderRecovery.forBlockedClaim(recoveryAttempt);
-            if (blockedAttempt != recoveryAttempt) armRecovery(context, blockedAttempt);
-        } else if (postedAll) {
-            cancelRecovery(context);
-        }
+        if (postedAll && (allowed || !pendingDelivery)) cancelRecovery(context);
         return postedAll;
     }
 
@@ -296,7 +292,7 @@ final class DoseReminders {
             && deliveries(prefs(context)).stream().anyMatch(delivery -> token.equals(delivery.token()));
     }
 
-    static synchronized JSONObject take(Context context, String token) throws JSONException {
+    static synchronized JSONObject open(Context context, String token) throws JSONException {
         if (!enabled(context) || !notificationsAllowed(context) || token == null) return null;
         SharedPreferences preferences = prefs(context);
         List<Delivery> ledger = deliveries(preferences);
@@ -309,32 +305,42 @@ final class DoseReminders {
             boolean rearm = target.day() == ReminderSchedule.dayAt(now, zone)
                 && ReminderSchedule.atTime(target.day(), target.minuteOfDay(), zone) > now
                 && contains(config(preferences), target);
+            if (!rearm) return target.json().put("token", token);
+
+            // A clock rollback moved this slot ahead of the tap. Re-arm it for the new time.
             String previous = preferences.getString("deliveries", "[]");
             long previousCursor = preferences.getLong("cursor", now);
-            SharedPreferences.Editor edit = preferences.edit();
-            if (rearm) {
-                // The tap already dismissed the notification. Re-arm the slot for the corrected local time.
-                armRecovery(context, 0);
-                ledger.remove(index);
-                edit.putLong("cursor", Math.min(previousCursor, now));
-            } else {
-                ledger.set(index, new Delivery(target, "", true));
-            }
+            armRecovery(context, 0);
+            // Keep the old tag available for cancellation if reconciliation is interrupted.
+            ledger.set(index, new Delivery(target, token, false));
+            SharedPreferences.Editor edit = preferences.edit().putLong("cursor", Math.min(previousCursor, now));
             if (!saveLedger(edit, ledger)) {
-                // A failed commit can still update the in-memory preferences.
-                SharedPreferences.Editor restore = preferences.edit().putString("deliveries", previous);
-                if (rearm) restore.putLong("cursor", previousCursor);
-                restore.apply();
-                throw new JSONException("Could not save reminder acknowledgement");
+                preferences.edit().putString("deliveries", previous).putLong("cursor", previousCursor).apply();
+                throw new JSONException("Could not re-arm reminder");
             }
-            cancelNotification(context, sent);
-            if (rearm) {
-                refresh(context, false);
-                return null;
-            }
-            return target.json();
+            refresh(context, false);
+            return null;
         }
         return null;
+    }
+
+    static synchronized void acknowledgeOpen(Context context, String token) throws JSONException {
+        if (token == null || token.isEmpty() || !enabled(context)) return;
+        SharedPreferences preferences = prefs(context);
+        List<Delivery> ledger = deliveries(preferences);
+        for (int index = 0; index < ledger.size(); index++) {
+            Delivery sent = ledger.get(index);
+            if (!token.equals(sent.token())) continue;
+            String previous = preferences.getString("deliveries", "[]");
+            // The review is already visible. Clear the alert before retiring its token.
+            cancelNotification(context, sent);
+            ledger.set(index, new Delivery(sent.target(), "", true));
+            if (!saveLedger(preferences.edit(), ledger)) {
+                preferences.edit().putString("deliveries", previous).apply();
+                throw new JSONException("Could not save reminder acknowledgement");
+            }
+            return;
+        }
     }
 
     private static boolean contains(Config config, Target target) {
@@ -409,14 +415,14 @@ final class DoseReminders {
         }
         Intent launch = new Intent(context, MainActivity.class).setAction(OPEN)
             .setData(Uri.parse("hrttracker://reminder/" + delivery.token()));
-        PendingIntent open = PendingIntent.getActivity(context, 0, launch, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_ONE_SHOT);
+        // Keep the notification tappable until the web view presents and acknowledges its review.
+        PendingIntent open = PendingIntent.getActivity(context, 0, launch, PendingIntent.FLAG_IMMUTABLE);
         try {
             manager.notify(delivery.tag(), NOTIFICATION_ID,
                 new NotificationCompat.Builder(context, CHANNEL)
                     .setSmallIcon(R.drawable.ic_stat_reminder)
                     .setContentTitle(copy.title())
                     .setContentText(copy.body())
-                    .setAutoCancel(true)
                     .setOnlyAlertOnce(true)
                     .setCategory(NotificationCompat.CATEGORY_REMINDER)
                     .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)

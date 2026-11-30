@@ -27,7 +27,7 @@ public final class DoseReminderReceiver extends BroadcastReceiver {
         };
         if (work == null) return;
         PendingResult pending = goAsync();
-        DoseReminders.WORKER.execute(() -> {
+        DoseReminders.WORKER.executeWake(() -> {
             try {
                 work.run();
             } catch (RuntimeException unavailable) {

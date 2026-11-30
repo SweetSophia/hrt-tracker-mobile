@@ -80,12 +80,17 @@ const section = settingsSection;
 /** The heading over a section of rows: sentence case, quiet, and close to its rows. Its own margin wins over the stack's gap below it. */
 const SectionHeading: React.FC<{ title: string }> = ({ title }) => <h2 className="group-heading mb-1">{title}</h2>;
 
-const NavRow: React.FC<{ label: string; value?: React.ReactNode; onClick: () => void }> = ({
+const NavRow: React.FC<{ label: string; value?: React.ReactNode; onClick: () => void; disabled?: boolean }> = ({
     label,
     value,
     onClick,
+    disabled,
 }) => (
-    <button onClick={onClick} className={`${rowBase} ${rowBleed}`}>
+    <button
+        onClick={onClick}
+        disabled={disabled}
+        className={`${rowBase} ${rowBleed} disabled:opacity-45 disabled:cursor-not-allowed disabled:hover:bg-transparent`}
+    >
         <span className={rowLabel}>{label}</span>
         <span className={rowValue}>
             {value}
@@ -210,8 +215,17 @@ const DoseReminderSection = ({ reminders, t }: { reminders: AndroidDoseReminders
                 {status?.enabled && status.notificationsAllowed && !status.exactAlarmsAllowed && (
                     <NavRow label={t('doseReminder.allowExact')} onClick={() => reminders.openSettings('exact')} />
                 )}
+                {/* The reminders may already be off, in which case the offer
+                    is to retry the cleanup of the reminder data rather than
+                    the reminders. While the native side is working the row
+                    is disabled: a press then would be swallowed by the hook,
+                    not acted on. */}
                 {(error || status?.cleanupPending) && (
-                    <NavRow label={t('doseReminder.retry')} onClick={reminders.retry} />
+                    <NavRow
+                        label={status?.cleanupPending ? t('doseReminder.cleanupRetry') : t('doseReminder.retry')}
+                        onClick={reminders.retry}
+                        disabled={pending}
+                    />
                 )}
             </div>
             {feedback && (

@@ -6,7 +6,7 @@ import org.junit.Test;
 
 public class ReminderRecoveryTest {
     @Test
-    public void backsOffAndStopsAfterThreeUnattendedRetries() {
+    public void endsTheOrdinaryRetrySequenceAfterThreeWakeups() {
         assertEquals(60_000L, ReminderRecovery.delayMs(0));
         assertEquals(300_000L, ReminderRecovery.delayMs(1));
         assertEquals(1_800_000L, ReminderRecovery.delayMs(2));
@@ -16,9 +16,11 @@ public class ReminderRecoveryTest {
     }
 
     @Test
-    public void keepsTheLongestDelayForAStillCurrentBlockedClaim() {
-        assertEquals(60_000L, ReminderRecovery.delayMs(ReminderRecovery.forBlockedClaim(0)));
-        assertEquals(300_000L, ReminderRecovery.delayMs(ReminderRecovery.forBlockedClaim(1)));
-        assertEquals(1_800_000L, ReminderRecovery.delayMs(ReminderRecovery.forBlockedClaim(3)));
+    public void continuesAtTheLongestDelayForAStillCurrentUnpostedDelivery() {
+        assertEquals(0, ReminderRecovery.forPendingDelivery(0));
+        assertEquals(1, ReminderRecovery.forPendingDelivery(1));
+        assertEquals(2, ReminderRecovery.forPendingDelivery(2));
+        assertEquals(1_800_000L, ReminderRecovery.delayMs(ReminderRecovery.forPendingDelivery(3)));
+        assertEquals(1_800_000L, ReminderRecovery.delayMs(ReminderRecovery.forPendingDelivery(4)));
     }
 }

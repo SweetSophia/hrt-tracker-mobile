@@ -58,6 +58,7 @@ export const KO = {
     'doseReminder.settingsUnavailable':
         'Android 설정을 열 수 없어요. 다시 시도하거나 기기에서 설정을 직접 열어 주세요.',
     'doseReminder.retry': '알림 다시 시도',
+    'doseReminder.cleanupRetry': '정리 다시 시도',
     'doseReminder.notificationTitle': '알림',
     'doseReminder.notificationBody': '앱을 열어 계획을 확인하세요.',
     'settings.section.reminders': '알림',
