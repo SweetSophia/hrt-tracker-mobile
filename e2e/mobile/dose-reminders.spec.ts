@@ -838,6 +838,29 @@ test.describe('deleting a plan on Android', () => {
         expect(await scheduleSizes(page)).toEqual([4, 4, 4]);
     });
 
+    test('keeps the other schedule when a resync fails after refreshing records', async ({ page }) => {
+        const control: PlanItem = { ...plan[0], id: 'synthetic-control-plan', doseMG: 1 };
+        await launch(page, {
+            reminders: true,
+            failPlanWrite: true,
+            failCancellationReleaseOnce: true,
+            failPlanResync: true,
+            fixturePlan: [...plan, control],
+        });
+        await expect.poll(() => scheduleSizes(page)).toEqual([4]);
+        await deleteTestPlan(page);
+        const alert = page.getByRole('alert').filter({ hasText: 'Changes could not be saved' });
+        await alert.getByRole('button', { name: 'Refresh records', exact: true }).click();
+        await expect.poll(() => page.evaluate(() => window.__reminderHarness.releasedPlans.length)).toBe(2);
+        await openReminders(page);
+        const retry = page.getByRole('button', { name: 'Retry reminders', exact: true });
+        await expect(retry).toBeVisible();
+        expect(await scheduleSizes(page)).toEqual([4, 4]);
+        await retry.click();
+        await expect(retry).toBeHidden();
+        expect(await scheduleSizes(page)).toEqual([4, 4, 4]);
+    });
+
     test('failed overlapping submissions still clear stale rules when Android accepted only the old schedule', async ({
         page,
     }) => {

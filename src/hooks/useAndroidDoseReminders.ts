@@ -6,6 +6,7 @@ import { getAndroidDoseReminders, onAndroidReminderResume } from '../platform/ca
 import type { DoseReminderOpen, DoseReminderStatus, DoseReminderText } from '../platform/contracts/doseReminders';
 import { scheduleDoseReminders } from '../utils/doseReminders';
 import type { PlanItem } from '../utils/plan';
+import type { ReminderScheduleSession } from './uiSession';
 
 export interface AndroidDoseReminders {
     status: DoseReminderStatus | null;
@@ -20,6 +21,7 @@ export interface AndroidDoseReminders {
 }
 
 export function useAndroidDoseReminders(
+    scheduleSession: ReminderScheduleSession,
     mode: HRTMode,
     plan: PlanItem[],
     events: DoseEvent[],
@@ -39,12 +41,6 @@ export function useAndroidDoseReminders(
     const latestOpen = useRef(onOpen);
     const refreshBridge = useRef<(() => void) | null>(null);
     const submitted = useRef<{ signature: string; attempt: number; resume: number; recovering: boolean } | null>(null);
-    const scheduleOrder = useRef(0);
-    const accepted = useRef<{ order: number; signature: string | null }>({ order: 0, signature: null });
-    const resetSchedule = useCallback(() => {
-        submitted.current = null;
-        accepted.current = { order: ++scheduleOrder.current, signature: null };
-    }, []);
     const acknowledging = useRef(new Set<string>());
     const updating = useRef(false);
     const [refresh, setRefresh] = useState(0);
@@ -133,15 +129,16 @@ export function useAndroidDoseReminders(
         refreshStatus();
         return () => {
             stopped = true;
-            resetSchedule();
+            submitted.current = null;
             refreshBridge.current = null;
             for (const listener of listeners) void listener.remove();
         };
-    }, [port, resetSchedule]);
+    }, [port]);
 
     useEffect(() => {
         if (!port || !status?.enabled) {
-            resetSchedule();
+            submitted.current = null;
+            if (status?.enabled === false) scheduleSession.reset();
             return;
         }
         // Use the live wall clock when Android returns from Settings or resumes after a time change.
@@ -153,23 +150,19 @@ export function useAndroidDoseReminders(
         if (unchanged && previous.attempt === attempt && (!previous.recovering || previous.resume === resume)) return;
         const input = { ...schedule, recordRevision };
         const submission = { signature, attempt, resume, recovering: false };
-        const order = ++scheduleOrder.current;
-        const rememberAccepted = (acceptedOrder: number, acceptedSignature: string | null) => {
-            if (acceptedOrder > accepted.current.order) {
-                accepted.current = { order: acceptedOrder, signature: acceptedSignature };
-            }
-        };
+        const order = scheduleSession.nextOrder();
         submitted.current = submission;
         void port
             .syncSchedule(input)
             .then(() => {
-                rememberAccepted(order, signature);
+                scheduleSession.remember(order, signature);
                 if (submitted.current === submission) setScheduleIssue(null);
             })
             .catch(error => {
                 const code = isRecord(error) ? error.code : undefined;
-                if (code === 'REMINDERS_RECOVERING' || code === 'REMINDERS_INCOMPLETE')
-                    rememberAccepted(order, signature);
+                if (code === 'REMINDERS_RECOVERING' || code === 'REMINDERS_INCOMPLETE') {
+                    scheduleSession.remember(order, signature);
+                }
                 if (submitted.current !== submission) return;
                 setScheduleIssue(code === 'REMINDERS_INCOMPLETE' ? 'partial' : 'error');
                 if (code === 'REMINDERS_RECOVERING') {
@@ -178,13 +171,13 @@ export function useAndroidDoseReminders(
                     return;
                 }
                 // A retry of the schedule Android already accepted must keep its installed rules.
-                if (accepted.current.signature === signature) return;
+                if (scheduleSession.hasAccepted(signature)) return;
                 submitted.current = null;
                 // A failed replacement must not leave the previous plan firing indefinitely.
-                const clearingOrder = ++scheduleOrder.current;
+                const clearingOrder = scheduleSession.nextOrder();
                 void port
                     .syncSchedule({ ...input, rules: [] })
-                    .then(() => rememberAccepted(clearingOrder, null))
+                    .then(() => scheduleSession.remember(clearingOrder, null))
                     .catch(() => {});
             });
     }, [
@@ -200,7 +193,7 @@ export function useAndroidDoseReminders(
         body,
         channel,
         resume,
-        resetSchedule,
+        scheduleSession,
     ]);
 
     useEffect(() => {

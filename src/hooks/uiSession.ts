@@ -1,6 +1,26 @@
 import type { NavigationSession, ViewKey } from './useAppNavigation';
 
 export type EncryptedExport = { readonly status: 'saving' } | { readonly status: 'saved'; readonly password: string };
+export class ReminderScheduleSession {
+    private order = 0;
+    private accepted: { order: number; signature: string | null } = { order: 0, signature: null };
+
+    nextOrder(): number {
+        return ++this.order;
+    }
+
+    remember(order: number, signature: string | null): void {
+        if (order > this.accepted.order) this.accepted = { order, signature };
+    }
+
+    hasAccepted(signature: string): boolean {
+        return this.accepted.signature === signature;
+    }
+
+    reset(): void {
+        this.remember(this.nextOrder(), null);
+    }
+}
 
 /** The current export lives in memory until this screen or the offline app closes. */
 export class EncryptedExportSession {
@@ -23,6 +43,7 @@ export class EncryptedExportSession {
 /** In-memory UI state retained across screen and record-boundary remounts. */
 export class UiSession {
     readonly offlineExport = new EncryptedExportSession();
+    readonly reminderSchedule = new ReminderScheduleSession();
     private navigation: NavigationSession | null = null;
     private onboardingStep = 0;
     private afterSignIn: ViewKey | null = null;

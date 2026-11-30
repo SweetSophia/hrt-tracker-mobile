@@ -361,6 +361,7 @@ const AppContent = ({ session }: { session: UiSession }) => {
         openDoseEntry();
     });
     const doseReminders = useAndroidDoseReminders(
+        session.reminderSchedule,
         mode,
         plan,
         events,
