@@ -152,6 +152,45 @@ it('keeps saved records and allows later writes if pre-commit work fails', async
     expect(await controller.dispatch(increment)).toEqual({ result: 71, active: true });
 });
 
+it.each([false, true])('rereads an interrupted guarded commit before recovery (saved: %s)', async committed => {
+    const store = new TestStore();
+    const controller = new RecordController(store);
+    await controller.activate(scope);
+    const commit = store.commit.getMockImplementation()!;
+    const lostReceipt = new Error('synthetic commit failure');
+    store.commit.mockImplementationOnce(async changes => {
+        if (committed) await commit(changes);
+        throw lostReceipt;
+    });
+    const recover = vi.fn(async (context: RecordContext) => {
+        expect(context.snapshots[recordNamespace(scope)].revision).toBe(committed ? 1 : 0);
+        expect(context.snapshots[recordNamespace(scope)].entries['hrt-weight']).toBe(committed ? '71' : undefined);
+    });
+
+    await expect(controller.dispatch(increment, async () => recover)).rejects.toBe(lostReceipt);
+    expect(recover).toHaveBeenCalledOnce();
+    expect(weight(controller)).toBe(committed ? '71' : undefined);
+    expect(controller.getState()).toHaveProperty('error', lostReceipt);
+    expect(await controller.dispatch(increment)).toEqual({ result: committed ? 72 : 71, active: true });
+});
+
+it('keeps a guarded commit recovery pending if its durable state cannot be read', async () => {
+    const store = new TestStore();
+    const controller = new RecordController(store);
+    await controller.activate(scope);
+    const lostReceipt = new Error('synthetic commit failure');
+    store.commit.mockRejectedValueOnce(lostReceipt);
+    store.read.mockRejectedValueOnce(new Error('synthetic read failure'));
+    const recover = vi.fn(async () => {});
+
+    await expect(controller.dispatch(increment, async () => recover)).rejects.toBe(lostReceipt);
+    expect(recover).not.toHaveBeenCalled();
+    expect(controller.getState()).toHaveProperty('error', lostReceipt);
+    await expect(controller.dispatch(increment)).rejects.toThrow(/refresh/i);
+    await controller.refresh();
+    expect(await controller.dispatch(increment)).toEqual({ result: 71, active: true });
+});
+
 it('rejects a failed commit without publishing it and keeps later edits usable', async () => {
     const store = new TestStore();
     const controller = new RecordController(store);

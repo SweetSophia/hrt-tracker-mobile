@@ -60,6 +60,7 @@ interface ReminderHarness {
     syncs: DoseReminderRule[][];
     scheduleRevisions: (number | undefined)[];
     cancelPlans: { planKey?: string; recordRevision?: number }[];
+    releasedPlans: { planKey?: string; cancellationToken?: string }[];
     /** Keep the next setEnabled call open, so the app keeps waiting for it. */
     holdSetEnabled(): void;
     /** Let the held call finish. */
@@ -83,6 +84,7 @@ interface BridgeOptions {
     reminders?: boolean;
     exactAlarmsAllowed?: boolean;
     planCancellation?: 'hold' | 'reject';
+    failPlanWrite?: boolean;
     /** The native side is interrupted once while it removes reminder data. */
     cleanupPendingOnce?: boolean;
 }
@@ -93,6 +95,7 @@ function installBridge(options: BridgeOptions) {
     let recovering = options.recovering;
     let id = 0;
     let failWrite = false;
+    let failPlanWrite = options.failPlanWrite;
     let enabled = options.reminders === true;
     let cleanupPending = false;
     let cleanupPendingOnce = options.cleanupPendingOnce === true;
@@ -132,6 +135,7 @@ function installBridge(options: BridgeOptions) {
         syncs: [],
         scheduleRevisions: [],
         cancelPlans: [],
+        releasedPlans: [],
         holdSetEnabled() {
             holdGate = new Promise<void>(resolve => {
                 releaseHold = resolve;
@@ -150,6 +154,10 @@ function installBridge(options: BridgeOptions) {
         if (key === 'hrt-events' && failWrite) {
             failWrite = false;
             throw new DOMException('Synthetic dose write failure', 'AbortError');
+        }
+        if (key === 'hrt-plan' && value === '[]' && failPlanWrite) {
+            failPlanWrite = false;
+            throw new DOMException('Synthetic plan write failure', 'AbortError');
         }
         setItem.call(this, key, value);
     };
@@ -175,6 +183,7 @@ function installBridge(options: BridgeOptions) {
                             'syncSchedule',
                             'openSettings',
                             'cancelPlan',
+                            'releasePlanCancellation',
                         ].map(name => ({ name, rtype: 'promise' })),
                     ],
                 },
@@ -199,6 +208,7 @@ function installBridge(options: BridgeOptions) {
                     token?: string;
                     planKey?: string;
                     recordRevision?: number;
+                    cancellationToken?: string;
                 },
             ) => {
                 if (method === 'removeListener') listeners.delete(input.callbackId ?? '');
@@ -243,6 +253,9 @@ function installBridge(options: BridgeOptions) {
                     if (options.planCancellation === 'reject')
                         throw new Error('Synthetic reminder cancellation failure');
                     if (cancelGate) await cancelGate;
+                    return { cancellationToken: 'synthetic-plan-cancellation' };
+                } else if (method === 'releasePlanCancellation') {
+                    harness.releasedPlans.push({ planKey: input.planKey, cancellationToken: input.cancellationToken });
                 } else throw new Error(`Unexpected bridge call ${method}`);
             },
         },
@@ -686,6 +699,23 @@ test.describe('deleting a plan on Android', () => {
         expect(await page.evaluate(() => window.__reminderHarness.cancelPlans)).toHaveLength(1);
         expect(await persistedPlan(page)).toHaveLength(1);
         expect(await scheduleSizes(page)).toEqual([2]);
+    });
+
+    test('resyncs the still-saved plan at the same revision after a failed deletion', async ({ page }) => {
+        await launch(page, { reminders: true, failPlanWrite: true });
+        await expect.poll(() => scheduleSizes(page)).toEqual([2]);
+        const [recordRevision] = await page.evaluate(() => window.__reminderHarness.scheduleRevisions);
+        await deleteTheOnlyPlan(page);
+        await expect(page.getByRole('alert').filter({ hasText: 'Changes could not be saved' })).toBeVisible();
+        expect(await persistedPlan(page)).toEqual([expect.objectContaining({ id: plan[0].id })]);
+        await expect
+            .poll(() => page.evaluate(() => window.__reminderHarness.releasedPlans))
+            .toEqual([{ planKey: targets[0].planKey, cancellationToken: 'synthetic-plan-cancellation' }]);
+        await expect.poll(() => scheduleSizes(page)).toEqual([2, 2]);
+        expect(await page.evaluate(() => window.__reminderHarness.scheduleRevisions)).toEqual([
+            recordRevision,
+            recordRevision,
+        ]);
     });
 
     test('waits for cancellation before deleting a plan without dose times', async ({ page }) => {

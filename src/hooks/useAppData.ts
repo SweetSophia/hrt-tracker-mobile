@@ -98,6 +98,7 @@ export const useAppData = (showDialog: ShowDialog, { withPrediction = false }: {
     // The mobile shared model installs its own captured parameters inside its worker.
     applyPKOverrides(pkParams);
     const [currentTime, setCurrentTime] = useState(new Date());
+    const [reminderResync, setReminderResync] = useState(0);
     const refreshCurrentTime = useCallback(() => setCurrentTime(new Date()), []);
     const dispatch = <T>(operation: RecordOperation<T>, beforeCommit?: BeforeRecordCommit) => {
         liveContext(); // A retained UI callback cannot redirect a write to a new account/mode.
@@ -363,18 +364,27 @@ export const useAppData = (showDialog: ShowDialog, { withPrediction = false }: {
             return false;
         }
     };
-    const deletePlanItem = (id: string) => {
+    const deletePlanItem = async (id: string) => {
         const reminders = getAndroidDoseReminders();
+        let released = false;
         const cancelPlan: BeforeRecordCommit | undefined = reminders
             ? async context => {
                   if (!readRecordState(context).plan.some(item => item.id === id)) return;
-                  await reminders.cancelPlan({
-                      planKey: doseReminderPlanKey(context.scope.mode, id),
+                  const planKey = doseReminderPlanKey(context.scope.mode, id);
+                  const { cancellationToken } = await reminders.cancelPlan({
+                      planKey,
                       recordRevision: context.snapshots[recordNamespace(context.scope)].revision,
                   });
+                  return async confirmed => {
+                      if (!readRecordState(confirmed).plan.some(item => item.id === id)) return;
+                      await reminders.releasePlanCancellation({ planKey, cancellationToken });
+                      released = true;
+                  };
               }
             : undefined;
-        return edit({ kind: 'plan', action: 'delete', ids: [id] }, cancelPlan);
+        const deleted = await edit({ kind: 'plan', action: 'delete', ids: [id] }, cancelPlan);
+        if (released) setReminderResync(version => version + 1);
+        return deleted;
     };
     const changePlanOccurrence = async (itemId: string, slot: string, action: PlanOccurrenceAction) => {
         const now = Date.now();
@@ -537,6 +547,7 @@ export const useAppData = (showDialog: ShowDialog, { withPrediction = false }: {
         currentCPA,
         plan,
         recordRevision: state.snapshots[recordNamespace(identity)].revision,
+        reminderResync,
         savePlanItem,
         deletePlanItem,
         changePlanOccurrence,

@@ -13,7 +13,8 @@ export type RecordControllerState =
           readonly error?: unknown;
       };
 
-export type BeforeRecordCommit = (context: RecordContext) => Promise<void>;
+type RecoverRecordCommit = (confirmed: RecordContext) => Promise<void>;
+export type BeforeRecordCommit = (context: RecordContext) => Promise<RecoverRecordCommit | void>;
 
 interface Session {
     readonly generation: number;
@@ -132,6 +133,13 @@ export class RecordController {
         return this.initialization;
     }
 
+    private async readSnapshots(scope: RecordScope): Promise<StoreSnapshots> {
+        const entries = await Promise.all(
+            namespacesFor(scope).map(async namespace => [namespace, await this.store.read(namespace)] as const),
+        );
+        return copySnapshots(scope, Object.fromEntries(entries));
+    }
+
     activate(scope: RecordScope): Promise<void> {
         return this.load(scope, false);
     }
@@ -148,10 +156,7 @@ export class RecordController {
         const promise = this.enqueue(async () => {
             try {
                 await this.initialize();
-                const entries = await Promise.all(
-                    namespacesFor(scope).map(async namespace => [namespace, await this.store.read(namespace)] as const),
-                );
-                const snapshots = copySnapshots(scope, Object.fromEntries(entries));
+                const snapshots = await this.readSnapshots(scope);
                 if (generation !== this.generation) return;
                 this.session = { generation, scope, snapshots, needsRefresh: false };
                 this.publish({ status: 'ready', scope, snapshots });
@@ -173,13 +178,14 @@ export class RecordController {
         if (this.state.status !== 'ready' || !session)
             return Promise.reject(new Error('Record controller is not ready'));
         return this.enqueue(async () => {
+            let recover: RecoverRecordCommit | void = undefined;
             try {
                 if (session.needsRefresh) throw new Error('Refresh records before trying again.');
                 const context = { scope: session.scope, snapshots: session.snapshots };
                 const plan = operation(context);
                 const changes = checkedChanges(session, plan.changes);
                 if (beforeCommit && changes.some(change => Object.keys(change.puts).length || change.removes.length))
-                    await beforeCommit(context);
+                    recover = await beforeCommit(context);
                 const acknowledgement = await this.store.commit(changes);
                 // A malformed acknowledgement leaves durability uncertain. Keep
                 // the previous confirmed UI and require an explicit reread.
@@ -193,6 +199,16 @@ export class RecordController {
                 return { result: plan.result, active: session.generation === this.generation };
             } catch (error) {
                 if (error instanceof StaleRevisionError) session.needsRefresh = true;
+                if (recover) {
+                    session.needsRefresh = true;
+                    try {
+                        session.snapshots = await this.readSnapshots(session.scope);
+                        session.needsRefresh = false;
+                        await recover({ scope: session.scope, snapshots: session.snapshots });
+                    } catch {
+                        // Keep the original write error. Recovery requires a confirmed snapshot.
+                    }
+                }
                 if (session.generation === this.generation) {
                     this.publish({ status: 'ready', scope: session.scope, snapshots: session.snapshots, error });
                 }

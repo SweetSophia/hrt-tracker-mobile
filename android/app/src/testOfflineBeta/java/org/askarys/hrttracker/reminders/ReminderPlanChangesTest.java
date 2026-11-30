@@ -33,4 +33,32 @@ public class ReminderPlanChangesTest {
         assertTrue(changes.isStale(7L, -1L));
         assertFalse(changes.isStale(8L, -1L));
     }
+
+    @Test public void aFailedAttemptCanReleaseOnlyItsOwnCancellation() {
+        ReminderPlanChanges changes = new ReminderPlanChanges();
+        String first = changes.recordCancellation("selected", 7L);
+        String other = changes.recordCancellation("other", 7L);
+        String current = changes.recordCancellation("selected", 7L);
+
+        assertTrue(changes.ownsCancellation("selected", first));
+        assertFalse(changes.ownsCancellation("selected", other));
+        assertTrue(changes.ownsCancellation("selected", current));
+        assertFalse(changes.lastCancellation("selected"));
+        changes.releaseCancellation("selected", current);
+
+        assertTrue(changes.lastCancellation("selected"));
+        assertFalse(changes.ownsCancellation("selected", current));
+        assertEquals(Map.of("selected", 7L, "other", 7L), changes.pendingAt(7L, Map.of()));
+        changes.releaseCancellation("selected", first);
+        assertEquals(Map.of("other", 7L), changes.pendingAt(7L, Map.of()));
+    }
+
+    @Test public void aNewerAcceptedSnapshotRetiresCancellationOwnership() {
+        ReminderPlanChanges changes = new ReminderPlanChanges();
+        String token = changes.recordCancellation("selected", 7L);
+
+        changes.recordSnapshot(8L);
+
+        assertFalse(changes.ownsCancellation("selected", token));
+    }
 }

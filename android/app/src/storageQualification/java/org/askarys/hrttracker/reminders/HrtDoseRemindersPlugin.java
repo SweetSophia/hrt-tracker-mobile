@@ -118,8 +118,22 @@ public final class HrtDoseRemindersPlugin extends Plugin {
     @PluginMethod public void cancelPlan(PluginCall call) {
         onWorker(call, () -> {
             try {
+                String token = call.getData().get("planKey") instanceof String planKey
+                    ? DoseReminders.cancelPlan(getContext(), planKey, recordRevision(call)) : null;
+                if (token != null) call.resolve(new JSObject().put("cancellationToken", token));
+                else reject(call);
+            } catch (JSONException invalid) {
+                reject(call);
+            }
+        });
+    }
+
+    @PluginMethod public void releasePlanCancellation(PluginCall call) {
+        onWorker(call, () -> {
+            try {
                 if (call.getData().get("planKey") instanceof String planKey
-                    && DoseReminders.cancelPlan(getContext(), planKey, recordRevision(call))) call.resolve();
+                    && call.getData().get("cancellationToken") instanceof String token
+                    && DoseReminders.releasePlanCancellation(getContext(), planKey, token)) call.resolve();
                 else reject(call);
             } catch (JSONException invalid) {
                 reject(call);

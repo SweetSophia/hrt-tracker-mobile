@@ -11,7 +11,8 @@ interface NativeDoseReminders {
     getStatus(): Promise<DoseReminderStatus>;
     setEnabled(input: { enabled: boolean }): Promise<DoseReminderStatus>;
     syncSchedule(input: { rules: DoseReminderRule[]; text: DoseReminderText; recordRevision: number }): Promise<void>;
-    cancelPlan(input: { planKey: string; recordRevision: number }): Promise<void>;
+    cancelPlan(input: { planKey: string; recordRevision: number }): Promise<{ cancellationToken: string }>;
+    releasePlanCancellation(input: { planKey: string; cancellationToken: string }): Promise<void>;
     takeOpen(): Promise<{ target: DoseReminderOpen | null }>;
     acknowledgeOpen(input: { token: string }): Promise<void>;
     openSettings(input: { kind: 'exact' | 'notifications' }): Promise<void>;

@@ -23,6 +23,7 @@ export function useAndroidDoseReminders(
     plan: PlanItem[],
     events: DoseEvent[],
     recordRevision: number,
+    resync: number,
     nowMs: number,
     text: DoseReminderText,
     onOpen: (target: DoseReminderOpen) => void,
@@ -35,7 +36,7 @@ export function useAndroidDoseReminders(
     const [pending, setPending] = useState(false);
     const latestOpen = useRef(onOpen);
     const refreshBridge = useRef<(() => void) | null>(null);
-    const submitted = useRef<{ signature: string } | null>(null);
+    const submitted = useRef<{ signature: string; resync: number } | null>(null);
     const updating = useRef(false);
     const [refresh, setRefresh] = useState(0);
     const [resume, setResume] = useState(0);
@@ -125,9 +126,9 @@ export function useAndroidDoseReminders(
         const rules = scheduleDoseReminders(mode, plan, events, Date.now());
         const schedule = { rules, text: { title, body, channel } };
         const signature = JSON.stringify(schedule);
-        if (submitted.current?.signature === signature) return;
+        if (submitted.current?.signature === signature && submitted.current.resync === resync) return;
         const input = { ...schedule, recordRevision };
-        const submission = { signature };
+        const submission = { signature, resync };
         submitted.current = submission;
         void port
             .syncSchedule(input)
@@ -146,7 +147,21 @@ export function useAndroidDoseReminders(
                 // A failed replacement must not leave the previous plan firing indefinitely.
                 void port.syncSchedule({ ...input, rules: [] }).catch(() => {});
             });
-    }, [port, status?.enabled, mode, plan, events, recordRevision, nowMs, title, body, channel, refresh, resume]);
+    }, [
+        port,
+        status?.enabled,
+        mode,
+        plan,
+        events,
+        recordRevision,
+        resync,
+        nowMs,
+        title,
+        body,
+        channel,
+        refresh,
+        resume,
+    ]);
 
     useEffect(() => {
         if (status?.cleanupPending) refreshBridge.current?.();

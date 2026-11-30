@@ -164,6 +164,7 @@ const AppContent = ({ session }: { session: UiSession }) => {
         currentCPA,
         plan,
         recordRevision,
+        reminderResync,
         savePlanItem,
         deletePlanItem,
         changePlanOccurrence,
@@ -346,6 +347,7 @@ const AppContent = ({ session }: { session: UiSession }) => {
         plan,
         events,
         recordRevision,
+        reminderResync,
         currentTime.getTime(),
         {
             title: t('doseReminder.notificationTitle'),

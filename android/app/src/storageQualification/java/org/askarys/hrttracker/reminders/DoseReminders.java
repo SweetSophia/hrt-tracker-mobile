@@ -131,27 +131,40 @@ final class DoseReminders {
         return true;
     }
 
-    static synchronized boolean cancelPlan(Context context, String planKey, long recordRevision) throws JSONException {
+    static synchronized String cancelPlan(Context context, String planKey, long recordRevision) throws JSONException {
         if (!PLAN_KEY.matcher(planKey).matches()) throw new JSONException("Invalid reminder plan");
         SharedPreferences preferences = prefs(context);
-        if (PLAN_CHANGES.isStale(recordRevision, preferences.getLong(RECORD_REVISION, -1L))) return false;
+        if (PLAN_CHANGES.isStale(recordRevision, preferences.getLong(RECORD_REVISION, -1L))) return null;
         if (!preferences.getBoolean("enabled", false)) {
             // Remember the deletion if reminders are enabled before the record commit finishes.
-            PLAN_CHANGES.recordCancellation(planKey, recordRevision);
-            return true;
+            return PLAN_CHANGES.recordCancellation(planKey, recordRevision);
         }
 
         Map<String, Long> pending = cancellations(preferences);
         pending.put(planKey, recordRevision);
         String updated = omitPlan(preferences.getString("config", null), planKey);
         armRecovery(context, 0);
-        if (!saveSchedule(preferences, updated, pending, recordRevision)) return false;
-        PLAN_CHANGES.recordCancellation(planKey, recordRevision);
+        if (!saveSchedule(preferences, updated, pending, recordRevision)) return null;
+        String token = PLAN_CHANGES.recordCancellation(planKey, recordRevision);
         try {
             refresh(context, false);
         } catch (RuntimeException unavailable) {
             // The durable config excludes this plan. The recovery alarm can finish canceling old alerts.
         }
+        return token;
+    }
+
+    static synchronized boolean releasePlanCancellation(Context context, String planKey, String token)
+        throws JSONException {
+        if (!PLAN_CHANGES.ownsCancellation(planKey, token)) return true;
+        if (PLAN_CHANGES.lastCancellation(planKey)) {
+            SharedPreferences preferences = prefs(context);
+            Map<String, Long> pending = cancellations(preferences);
+            if (pending.remove(planKey) != null && !saveSchedule(preferences, preferences.getString("config", null),
+                pending, preferences.getLong(RECORD_REVISION, -1L))) return false;
+        }
+        // Rules are resent only from the active confirmed records. The saved schedule stays pruned until then.
+        PLAN_CHANGES.releaseCancellation(planKey, token);
         return true;
     }
 
