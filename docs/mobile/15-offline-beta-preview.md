@@ -59,6 +59,8 @@ Keep the keystore and its password in project-controlled storage outside Git and
 
 For in-app update checks, publish the stable Android release under the tag `android-v<version>` and upload `hrt-tracker-<version>.apk` to that release on [GitHub](https://github.com/SweetSophia/hrt-tracker-mobile/releases). Match `<version>` to `versionName` in the APK and increase `versionCode` from the previous release.
 
+The README download links filter the published Android 1.x tag family. After the first stable release in a new Android major is public, update both README links and the corresponding check in `tests/mobile/releaseMetadata.test.ts` to that family.
+
 The checker compares Android versions within the first 100 releases returned by GitHub. It reads one response with a 10 MiB limit after decompression. Keep the latest stable Android release in that window as other platforms are added. The app uses a fixed release repository URL. Plan for existing installs before renaming or transferring the repository.
 
 If the release notes include screenshots, verify that each image loads from the release tag before publishing.

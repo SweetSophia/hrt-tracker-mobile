@@ -17,7 +17,7 @@
 
 ## 下载 Android 版
 
-你可以在[最新公开发布页](https://github.com/SweetSophia/hrt-tracker-mobile/releases/latest)下载已签名的 Android 安装包，也可以查看英文和简体中文发布说明。
+在 [Android 1.x 发行版](https://github.com/SweetSophia/hrt-tracker-mobile/releases?q=tag%3Aandroid-v1+draft%3Afalse+prerelease%3Afalse)中打开最新版本，从 **Assets** 下载已签名的 `.apk`。每个版本都有英文和简体中文更新说明。
 
 HRT Tracker 支持 Android 7.0 及以上版本。桌面快捷方式需要 Android 7.1 或更新版本，手机桌面也要支持应用快捷方式。如果已经装过正式版或 **HRT Tracker** 签名测试版，打开安装包，点“更新”就行。Android 包名为 `org.askarys.hrttracker`。iPhone 版计划在后续阶段推出。
 

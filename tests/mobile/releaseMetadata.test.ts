@@ -28,6 +28,8 @@ function readVersion(file: string) {
 
 const version = readVersion('mobile/version.json');
 const release = 'https://github.com/SweetSophia/hrt-tracker-mobile/releases';
+// Keep downloads on the published Android family while a new version is still a draft.
+const androidReleases = `${release}?q=tag%3Aandroid-v1+draft%3Afalse+prerelease%3Afalse`;
 const apk = `${release}/download/android-v${version.versionName}/hrt-tracker-${version.versionName}.apk`;
 const notes = `docs/releases/android-${version.versionName}.md`;
 const verification = `docs/releases/android-${version.versionName}-verification.md`;
@@ -48,13 +50,13 @@ describe('Android release metadata', () => {
     it.each([
         ['README.md', 'Download for Android'],
         ['README.zh-CN.md', '下载 Android 版'],
-    ])('%s links to the latest public Android release', (file, heading) => {
+    ])('%s links to the published stable Android release family', (file, heading) => {
         const download = section(read(file), heading);
-        expect(releaseLinks(download), `${file} (${heading}) should link only to the latest release`).toEqual([
-            `${release}/latest`,
+        expect(links(download), `${file} (${heading}) should link only to stable Android releases`).toEqual([
+            androidReleases,
         ]);
-        expect(download, `${file} (${heading}) contains a version-pinned release URL`).not.toMatch(
-            /\/releases\/(?:download|tag)\//i,
+        expect(download, `${file} (${heading}) contains a version-pinned release URL or APK filename`).not.toMatch(
+            /\breleases\/(?:download|tag)\b|\bhrt-tracker-\d+(?:\.\d+){2}\.apk\b/i,
         );
     });
 

@@ -17,7 +17,7 @@ English · [简体中文](./README.zh-CN.md)
 
 ## Download for Android
 
-Visit the [latest public release](https://github.com/SweetSophia/hrt-tracker-mobile/releases/latest) to download the signed Android APK and read the release notes in English and Simplified Chinese.
+Open the latest entry under [Android 1.x releases](https://github.com/SweetSophia/hrt-tracker-mobile/releases?q=tag%3Aandroid-v1+draft%3Afalse+prerelease%3Afalse) and download the signed `.apk` from **Assets**. Each release has English and Simplified Chinese notes.
 
 HRT Tracker runs on Android 7.0 or newer. The shortcut requires Android 7.1 or newer and a compatible launcher. To update an earlier signed release or the private **HRT Tracker** beta, open the APK and choose **Update**. The Android package ID is `org.askarys.hrttracker`. An iPhone version is planned.
 
