@@ -330,6 +330,7 @@ export const DE = {
     'plan.due': 'Heute noch nicht erledigt',
     'plan.due_partial': 'Heute {done} von {total} erledigt',
     'plan.due_interval': 'Heute fällig',
+    'plan.edit_dose': 'Bearbeiten',
     'plan.taken': 'Für heute erledigt',
     'plan.rest_yesterday': 'Gestern erledigt, heute keine',
     'plan.rest': 'Heute keine, nächste am {day}',

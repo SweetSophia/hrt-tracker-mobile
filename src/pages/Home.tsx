@@ -25,6 +25,7 @@ import CommunityVotePrompt from '../components/CommunityVotePrompt';
 import { getCapabilities } from '../platform/runtime';
 import Doodle from '../components/Doodle';
 import TimedPlanRow from '../components/TimedPlanRow';
+import PlanDoseEditor, { PlanDoseActions } from '../components/PlanDoseEditor';
 import Tick from '../components/Tick';
 import { useHRTMode } from '../contexts/HRTModeContext';
 import { usePixelCats } from '../contexts/PixelCatContext';
@@ -33,10 +34,10 @@ import { AppTheme } from '../constants';
 import { useTranslation } from '../contexts/LanguageContext';
 import { getShareCopy } from '../i18n/share';
 import { Regimen, Supply, supplyStatus } from '../utils/regimen';
-import { PlanItem, untimedPlanProgress } from '../utils/plan';
+import { PlanItem, planPatchRate, untimedPlanProgress } from '../utils/plan';
 import { localPlanDay, planAgenda, planScheduleOn, type PlanOccurrence } from '../utils/planOccurrences';
 import { planItemLabel, supplyLabel, dueLabel, fill, fillNodes } from '../utils/regimenText';
-import { headerAction, headerActionAccent } from '../components/PageHeader';
+import { headerAction, headerActionAccent, loggingHeaderAction } from '../components/PageHeader';
 
 const EMPTY_MODEL_SNAPSHOT = Object.freeze({});
 
@@ -73,6 +74,7 @@ interface HomeProps {
     /** The medication plan; each item gets a line saying where today stands, and a button that logs its dose. */
     plan: PlanItem[];
     onLogPlanItem: (item: PlanItem, occurrence?: PlanOccurrence) => void;
+    onSavePlanDose: (item: PlanItem, occurrence: PlanOccurrence | undefined, amount: number) => Promise<boolean>;
     onSkipPlanOccurrence: (item: PlanItem, occurrence: PlanOccurrence, restore: boolean) => void;
     /** Doses logged from Overview that can still be undone here. */
     undoableDoseIds: string[];
@@ -114,6 +116,7 @@ const Home: React.FC<HomeProps> = ({
     supplyLeadDays,
     plan,
     onLogPlanItem,
+    onSavePlanDose,
     onSkipPlanOccurrence,
     undoableDoseIds,
     onUndoPlanLog,
@@ -131,6 +134,14 @@ const Home: React.FC<HomeProps> = ({
     const shareCopy = getShareCopy(lang);
     // Ties each plan row's buttons to the drug they log (aria-describedby).
     const rowIdBase = React.useId();
+    const [doseToEdit, setDoseToEdit] = React.useState<{
+        item: PlanItem;
+        occurrence?: PlanOccurrence;
+        trigger: HTMLButtonElement;
+    }>();
+    const editPlanDose = (item: PlanItem, trigger: HTMLButtonElement, occurrence?: PlanOccurrence) => {
+        setDoseToEdit(current => (current?.trigger === trigger ? undefined : { item, occurrence, trigger }));
+    };
 
     // Warn on how much medication was actually logged (a hard fact).
     const doseAdvisory = React.useMemo(() => getDoseAdvisory(events), [events]);
@@ -537,14 +548,9 @@ const Home: React.FC<HomeProps> = ({
 
                         {/* Where today stands for each item of the plan, and any medicine
                     about to run out. Untimed plans still count by calendar day.
-                    Each untimed item is a list row:
-                    the drug, where today stands under it, its button beside
-                    both. Written as one sentence ("Today's Estradiol Valerate:
-                    1 of 2 done") every row wrapped to two ragged lines on a
-                    phone and ran into the next. Rows are 52px, so the buttons'
-                    44px touch areas (.tap-target) never reach a neighbour's.
-                    The way into the plan closes the list it governs; it used to
-                    wait at the foot of the page, under the chart and the heatmap. */}
+                    Each row keeps the status under the drug and the actions beside it.
+                    The action group can wrap when text is enlarged.
+                    The way into the plan closes the list it governs. */}
                         {showPlanBlock && (
                             <div className={hasReading || hasAdvisory ? 'mt-2' : ''}>
                                 {plan.map(item => {
@@ -566,6 +572,14 @@ const Home: React.FC<HomeProps> = ({
                                             onSkip={onSkipPlanOccurrence}
                                             onUndo={onUndoPlanLog}
                                             onEdit={onEditEvent}
+                                            editingSlot={
+                                                doseToEdit?.item.id === item.id
+                                                    ? (doseToEdit.occurrence?.slot ?? null)
+                                                    : undefined
+                                            }
+                                            onEditPlanDose={(trigger, occurrence) =>
+                                                editPlanDose(item, trigger, occurrence)
+                                            }
                                         />
                                     );
                                     // A clock gap can carry a timed row into a day with an active untimed plan.
@@ -594,9 +608,10 @@ const Home: React.FC<HomeProps> = ({
                                     // A rest day's button stays, since an injection day does
                                     // move, but it asks first: one stray tap there wrote a full
                                     // dose days early, and it shifts every estimate after it.
-                                    const logDose = () => {
+                                    const editing = doseToEdit?.item.id === item.id && !doseToEdit.occurrence;
+                                    const requestDoseAction = (action: () => void, confirmLabel: string) => {
                                         if (st.kind !== 'rest') {
-                                            onLogPlanItem(item);
+                                            action();
                                             return;
                                         }
                                         showDialog(
@@ -605,8 +620,8 @@ const Home: React.FC<HomeProps> = ({
                                                 verb: t(`plan.verb.${item.route}`),
                                                 day: dueLabel(st.nextH, lang, false, nowH),
                                             }),
-                                            () => onLogPlanItem(item),
-                                            { title: label, confirmLabel: t('home.empty_cta') },
+                                            action,
+                                            { title: label, confirmLabel },
                                         );
                                     };
                                     // The route's drawing heads the row, as it does on the Plan
@@ -656,41 +671,52 @@ const Home: React.FC<HomeProps> = ({
                                         </>
                                     );
                                     const untimedRow = (
-                                        <div className="flex items-center justify-between gap-3 py-1.5">
+                                        <div className="flex flex-wrap items-center justify-between gap-x-3 py-1.5">
                                             {loggedToday ? (
                                                 <button
                                                     type="button"
                                                     onClick={() => onEditEvent(loggedToday)}
-                                                    className="tap-target group flex min-w-0 items-center gap-3 text-start"
+                                                    className="tap-target group flex min-w-0 flex-1 items-center gap-3 text-start"
                                                 >
                                                     {text}
                                                     <span className="sr-only">{t('modal.dose.edit_title')}</span>
                                                 </button>
                                             ) : (
-                                                <div className="flex min-w-0 items-center gap-3">{text}</div>
+                                                <div className="flex min-w-0 flex-1 items-center gap-3">{text}</div>
                                             )}
                                             {/* Undo belongs to the displayed dose. Each action is described by its drug. */}
-                                            <div className="-mr-2 flex shrink-0 items-center">
+                                            <div className="-mr-2 ms-auto flex max-w-full flex-wrap items-center justify-end">
                                                 {loggedToday && undoableDoseIds.includes(loggedToday.id) && (
                                                     <button
                                                         type="button"
                                                         onClick={() => onUndoPlanLog(loggedToday.id)}
                                                         aria-describedby={labelId}
-                                                        className={`${headerAction} ${muted} tap-target`}
+                                                        className={`${loggingHeaderAction} ${muted} hover:bg-[var(--surface-hover)]`}
                                                     >
                                                         {t('plan.undo')}
                                                     </button>
                                                 )}
                                                 <span className="grid items-center justify-items-end">
                                                     {!taken && (
-                                                        <button
-                                                            type="button"
-                                                            onClick={logDose}
-                                                            aria-describedby={labelId}
-                                                            className={`${st.kind === 'due' ? headerActionAccent : `${headerAction} ${muted}`} tap-target col-start-1 row-start-1`}
-                                                        >
-                                                            {t(`plan.done.${item.route}`)}
-                                                        </button>
+                                                        <span className="col-start-1 row-start-1 flex flex-wrap items-center justify-end">
+                                                            <PlanDoseActions
+                                                                item={item}
+                                                                description={labelId}
+                                                                editing={editing}
+                                                                quiet={st.kind !== 'due'}
+                                                                onEdit={trigger => {
+                                                                    const open = () => editPlanDose(item, trigger);
+                                                                    if (editing) open();
+                                                                    else requestDoseAction(open, t('plan.edit_dose'));
+                                                                }}
+                                                                onDone={() =>
+                                                                    requestDoseAction(
+                                                                        () => onLogPlanItem(item),
+                                                                        t('home.empty_cta'),
+                                                                    )
+                                                                }
+                                                            />
+                                                        </span>
                                                     )}
                                                     <span className="pointer-events-none col-start-1 row-start-1 px-2.5">
                                                         <Tick on={taken} size={18} />
@@ -832,6 +858,26 @@ const Home: React.FC<HomeProps> = ({
                             <ChevronRight size={15} />
                         </button>
                     </div>
+                )}
+                {doseToEdit && (
+                    <PlanDoseEditor
+                        key={doseToEdit.occurrence?.id ?? doseToEdit.item.id}
+                        item={doseToEdit.item}
+                        trigger={doseToEdit.trigger}
+                        onSave={amount => {
+                            const item = plan.find(candidate => candidate.id === doseToEdit.item.id);
+                            if (
+                                !doseToEdit.trigger.isConnected ||
+                                !item ||
+                                item.route !== doseToEdit.item.route ||
+                                item.ester !== doseToEdit.item.ester ||
+                                (planPatchRate(item) === undefined) !== (planPatchRate(doseToEdit.item) === undefined)
+                            )
+                                return Promise.resolve(false);
+                            return onSavePlanDose(item, doseToEdit.occurrence, amount);
+                        }}
+                        onClose={() => setDoseToEdit(current => (current === doseToEdit ? undefined : current))}
+                    />
                 )}
                 {getCapabilities().remoteBackend && (
                     <CommunityVotePrompt onVote={onNavigateToCommunityVote} onSignIn={onCommunityVoteSignIn} />

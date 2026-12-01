@@ -142,13 +142,15 @@ function hostAfter(row: HTMLElement): HTMLElement {
  *  in the bars around the page, or it was in the banner itself, where what it
  *  raises follows it. A press inside a line already in the page counts like
  *  any other, so what it raises goes right under that line. */
-function findHost(): HTMLElement | null {
+function findHost(anchor?: HTMLElement): HTMLElement | null {
     if (lastPress.el && (!lastPress.el.isConnected || Date.now() - lastPress.at >= 15000)) lastPress.el = null;
-    const pressed = usable(lastPress.el)
-        ? lastPress.el
-        : usable(document.activeElement)
-          ? document.activeElement
-          : null;
+    const pressed = usable(anchor ?? null)
+        ? anchor
+        : usable(lastPress.el)
+          ? lastPress.el
+          : usable(document.activeElement)
+            ? document.activeElement
+            : null;
     const area = pressed?.closest(PAGE_AREA);
     if (!pressed || !area || pressed.closest('.prompt-banner')) return null;
     const row = rowFor(pressed, area);
@@ -163,13 +165,14 @@ function findHost(): HTMLElement | null {
  * pressed; null with nowhere to put it, for the banner. A new `key` (another
  * user's panel, another backup) moves it under the row pressed for that one.
  * If its row goes away (the paste box an import folds up), it moves up to the
- * banner. The host goes when `open` turns false.
+ * banner. Pass the initiating element as `anchor` when the caller has it.
+ * The host goes when `open` turns false.
  */
-export function useInlineHost(open: boolean, key?: unknown): HTMLElement | null | undefined {
+export function useInlineHost(open: boolean, key?: unknown, anchor?: HTMLElement): HTMLElement | null | undefined {
     const [host, setHost] = useState<HTMLElement | null | undefined>(undefined);
     useLayoutEffect(() => {
         if (!open) return;
-        const made = findHost();
+        const made = findHost(anchor);
         setHost(made);
         if (!made) return () => setHost(undefined);
         const watch = new MutationObserver(() => {
@@ -183,7 +186,7 @@ export function useInlineHost(open: boolean, key?: unknown): HTMLElement | null 
             made.remove();
             setHost(undefined);
         };
-    }, [open, key]);
+    }, [open, key, anchor]);
     return open ? host : undefined;
 }
 

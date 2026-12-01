@@ -374,15 +374,28 @@ export function untimedPlanProgress(
     return { status: { kind: 'rest', nextH: nextDayH, yesterday: last.timeH < todayH && last.timeH >= todayH - 24 } };
 }
 
-/** The dose one tap on the Overview logs: the item as planned, at this moment. */
-export const planEvent = (item: PlanItem, id: string, nowMs: number): DoseEvent => ({
-    id,
-    route: item.route,
-    ester: item.ester,
-    doseMG: item.doseMG,
-    extras: { ...item.extras },
-    timeH: nowMs / 3600000,
-});
+/** A patch can be recorded by rate or, for older plans, by total dose. */
+export function planPatchRate(item: PlanItem): number | undefined {
+    const rate = item.extras[ExtraKey.releaseRateUGPerDay];
+    return item.route === Route.patchApply && typeof rate === 'number' && Number.isFinite(rate) && rate > 0
+        ? rate
+        : undefined;
+}
+
+/** Record the planned medication at the tap time, with an optional one-dose amount. */
+export const planEvent = (item: PlanItem, id: string, nowMs: number, amount?: number): DoseEvent => {
+    const extras = { ...item.extras };
+    const byRate = amount !== undefined && planPatchRate(item) !== undefined;
+    if (byRate) extras[ExtraKey.releaseRateUGPerDay] = amount;
+    return {
+        id,
+        route: item.route,
+        ester: item.ester,
+        doseMG: byRate ? item.doseMG : (amount ?? item.doseMG),
+        extras,
+        timeH: nowMs / 3600000,
+    };
+};
 
 /**
  * The plan in the shape the forward-looking features work with (the what-if,

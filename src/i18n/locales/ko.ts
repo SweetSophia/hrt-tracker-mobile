@@ -1095,6 +1095,7 @@ export const KO = {
     'plan.due': '오늘 아직 안 함',
     'plan.due_partial': '오늘 {total}번 중 {done}번 완료',
     'plan.due_interval': '오늘 예정',
+    'plan.edit_dose': '편집',
     'plan.taken': '오늘 완료',
     'plan.rest_yesterday': '어제 완료, 오늘은 없음',
     'plan.rest': '오늘은 없음, 다음은 {day}',

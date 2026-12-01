@@ -121,7 +121,8 @@ export function planPatchReplacement(
     return { changes, result: records.map(record => record.id) };
 }
 
-export type PlanOccurrenceAction = { kind: 'take'; eventId: string; removalId: string } | { kind: 'skip' | 'restore' };
+export type PlanOccurrenceAction =
+    { kind: 'take'; eventId: string; removalId: string; amount?: number } | { kind: 'skip' | 'restore' };
 
 /** Decide against the queued snapshot and commit the plan and dose changes together. */
 export function planOccurrenceEdit(
@@ -145,7 +146,7 @@ export function planOccurrenceEdit(
     let addedIds: string[] = [];
     if (action.kind === 'take') {
         if (active.events.some(event => event.id === action.eventId)) return planRecordOperation(context, () => null);
-        const event = planEvent(item, action.eventId, now);
+        const event = planEvent(item, action.eventId, now, action.amount);
         const dose = item.replacePreviousPatch
             ? planPatchReplacement(context, [event], [action.removalId], now)
             : { ...planEdit(context, { kind: 'events', action: 'add', records: [event] }, now), result: [event.id] };

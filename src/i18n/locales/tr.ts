@@ -1144,6 +1144,7 @@ export const TR = {
     'plan.due': 'Bugün henüz yapılmadı',
     'plan.due_partial': 'Bugün {done}/{total} tamam',
     'plan.due_interval': 'Bugün yapılacak',
+    'plan.edit_dose': 'Düzenle',
     'plan.taken': 'Bugün tamam',
     'plan.rest_yesterday': 'Dün yapıldı, bugün yok',
     'plan.rest': 'Bugün yok, sonraki {day}',

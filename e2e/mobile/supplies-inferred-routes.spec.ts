@@ -26,6 +26,7 @@ const languages = [
             patchRemove: 'Estradiol valerate (Patch remove)',
         },
         done: 'Done',
+        edit: 'Edit',
     },
     {
         lang: 'de',
@@ -49,6 +50,7 @@ const languages = [
             patchRemove: 'Estradiolvalerat (Pflaster entfernen)',
         },
         done: 'Erledigt',
+        edit: 'Bearbeiten',
     },
 ];
 
@@ -100,10 +102,13 @@ for (const copy of languages) {
         await page.goto('/');
 
         for (const item of mixedPlan) {
-            const logAction = page.locator(`button[aria-describedby$="-${item.id}"]`);
+            const actions = page.locator(`button[aria-describedby$="-${item.id}"]`);
+            const logAction = actions.and(page.getByRole('button', { name: copy.done, exact: true }));
+            const editAction = actions.and(page.getByRole('button', { name: copy.edit, exact: true }));
             await expect(logAction).toBeVisible();
-            await expect(logAction).toHaveText(copy.done);
             await expect(logAction).toHaveAccessibleDescription(copy.plan[item.route]);
+            if (item.route === 'patchRemove') await expect(editAction).toHaveCount(0);
+            else await expect(editAction).toHaveAccessibleDescription(copy.plan[item.route]);
             await expect(page.getByText(copy.plan[item.route], { exact: true })).toBeVisible();
         }
     });

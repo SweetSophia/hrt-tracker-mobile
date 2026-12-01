@@ -328,6 +328,7 @@ export const RU = {
     'plan.due': 'Сегодня ещё не сделано',
     'plan.due_partial': 'Сегодня сделано {done} из {total}',
     'plan.due_interval': 'Сегодня по плану',
+    'plan.edit_dose': 'Изменить',
     'plan.taken': 'На сегодня всё',
     'plan.rest_yesterday': 'Сделано вчера, сегодня ничего',
     'plan.rest': 'Сегодня ничего, следующий раз {day}',

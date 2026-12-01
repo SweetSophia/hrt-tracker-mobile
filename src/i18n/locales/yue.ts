@@ -841,6 +841,7 @@ export const YUE = {
     'plan.due': '今日仲未{verb}',
     'plan.due_partial': '今日{verb}咗 {done} 次，仲差 {left} 次',
     'plan.due_interval': '今日要{verb}喇',
+    'plan.edit_dose': '編輯',
     'plan.taken': '今日{verb}咗喇',
     'plan.rest_yesterday': '琴日{verb}咗，今日唔使{verb}',
     'plan.rest': '今日唔使{verb}，下次係{day}',
