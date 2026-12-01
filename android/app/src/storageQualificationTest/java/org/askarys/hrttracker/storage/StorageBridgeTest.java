@@ -16,14 +16,14 @@ import org.junit.Test;
 
 /** Real installed WebView -> TypeScript adapter/controller -> Capacitor -> native stores. */
 public final class StorageBridgeTest {
-    static String evaluate(ActivityScenario<MainActivity> activity, String expression) throws Exception {
+    public static String evaluate(ActivityScenario<MainActivity> activity, String expression) throws Exception {
         CountDownLatch done = new CountDownLatch(1);
         AtomicReference<String> result = new AtomicReference<>();
         activity.onActivity(a -> a.getBridge().getWebView().evaluateJavascript(expression, value -> { result.set(value); done.countDown(); }));
         assertTrue("WebView callback timed out", done.await(15, TimeUnit.SECONDS));
         return result.get();
     }
-    static void waitFor(ActivityScenario<MainActivity> activity, String expression) throws Exception {
+    public static void waitFor(ActivityScenario<MainActivity> activity, String expression) throws Exception {
         long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(60);
         while (!"true".equals(evaluate(activity, expression))) {
             assertTrue("WebView condition timed out", System.nanoTime() < deadline);

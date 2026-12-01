@@ -1,5 +1,5 @@
 import { StaleRevisionError, type RecordStore, type StoreChange, type StoreSnapshots } from '../platform/contracts';
-import type { RecordOperation } from '../records/snapshot';
+import type { RecordContext, RecordOperation } from '../records/snapshot';
 import { namespacesFor, recordNamespace, validateChange, validateSnapshot, type RecordScope } from '../records/scope';
 
 export type RecordControllerState =
@@ -10,8 +10,14 @@ export type RecordControllerState =
           readonly status: 'ready';
           readonly scope: RecordScope;
           readonly snapshots: StoreSnapshots;
+          readonly recoveryVersion: number;
           readonly error?: unknown;
       };
+
+/** Return true when recovery changed external state that consumers must reconcile. */
+type RecoverRecordCommit = (confirmed: RecordContext) => Promise<boolean | void>;
+export type BeforeRecordCommit = (context: RecordContext) => Promise<RecoverRecordCommit | void>;
+const scopeKey = (scope: RecordScope) => JSON.stringify([recordNamespace(scope), scope.mode]);
 
 interface Session {
     readonly generation: number;
@@ -92,6 +98,8 @@ export class RecordController {
     private generation = 0;
     private session?: Session;
     private activation?: { key: string; promise: Promise<void> };
+    private recoveries = new Map<string, { callbacks: Set<RecoverRecordCommit>; error: unknown }>();
+    private recoveryVersion = 0;
 
     constructor(private readonly store: RecordStore) {}
 
@@ -130,6 +138,23 @@ export class RecordController {
         return this.initialization;
     }
 
+    private async readSnapshots(scope: RecordScope): Promise<StoreSnapshots> {
+        const entries = await Promise.all(
+            namespacesFor(scope).map(async namespace => [namespace, await this.store.read(namespace)] as const),
+        );
+        return copySnapshots(scope, Object.fromEntries(entries));
+    }
+
+    private async recoverCommits(key: string, confirmed: RecordContext): Promise<void> {
+        const pending = this.recoveries.get(key);
+        if (!pending) return;
+        for (const recover of pending.callbacks) {
+            if (await recover(confirmed)) this.recoveryVersion++;
+            pending.callbacks.delete(recover);
+        }
+        this.recoveries.delete(key);
+    }
+
     activate(scope: RecordScope): Promise<void> {
         return this.load(scope, false);
     }
@@ -139,20 +164,28 @@ export class RecordController {
     }
     private load(input: RecordScope, force: boolean): Promise<void> {
         const scope = Object.freeze({ ...input });
-        const key = JSON.stringify([recordNamespace(scope), scope.mode]);
+        const key = scopeKey(scope);
         if (!force && this.activation?.key === key && this.state.status !== 'error') return this.activation.promise;
         const generation = ++this.generation;
         this.session = undefined;
         const promise = this.enqueue(async () => {
             try {
                 await this.initialize();
-                const entries = await Promise.all(
-                    namespacesFor(scope).map(async namespace => [namespace, await this.store.read(namespace)] as const),
+                const snapshots = await this.readSnapshots(scope);
+                if (generation !== this.generation) return;
+                // Retry admitted side effects against the reread before the record UI remounts.
+                const recoveryError = await this.recoverCommits(key, { scope, snapshots }).catch(
+                    (error: unknown) => error,
                 );
-                const snapshots = copySnapshots(scope, Object.fromEntries(entries));
                 if (generation !== this.generation) return;
                 this.session = { generation, scope, snapshots, needsRefresh: false };
-                this.publish({ status: 'ready', scope, snapshots });
+                this.publish({
+                    status: 'ready',
+                    scope,
+                    snapshots,
+                    recoveryVersion: this.recoveryVersion,
+                    ...(recoveryError ? { error: recoveryError } : {}),
+                });
             } catch (error) {
                 if (generation === this.generation) this.publish({ status: 'error', scope, error });
                 throw error;
@@ -163,15 +196,22 @@ export class RecordController {
         return promise;
     }
 
-    dispatch<T>(operation: RecordOperation<T>): Promise<{ result: T; active: boolean }> {
+    dispatch<T>(
+        operation: RecordOperation<T>,
+        beforeCommit?: BeforeRecordCommit,
+    ): Promise<{ result: T; active: boolean }> {
         const session = this.session;
         if (this.state.status !== 'ready' || !session)
             return Promise.reject(new Error('Record controller is not ready'));
         return this.enqueue(async () => {
+            let recover: RecoverRecordCommit | void = undefined;
             try {
                 if (session.needsRefresh) throw new Error('Refresh records before trying again.');
-                const plan = operation({ scope: session.scope, snapshots: session.snapshots });
+                const context = { scope: session.scope, snapshots: session.snapshots };
+                const plan = operation(context);
                 const changes = checkedChanges(session, plan.changes);
+                if (beforeCommit && changes.some(change => Object.keys(change.puts).length || change.removes.length))
+                    recover = await beforeCommit(context);
                 const acknowledgement = await this.store.commit(changes);
                 // A malformed acknowledgement leaves durability uncertain. Keep
                 // the previous confirmed UI and require an explicit reread.
@@ -180,13 +220,43 @@ export class RecordController {
                 checkAcknowledgement(session.snapshots, changes, snapshots);
                 session.snapshots = snapshots;
                 session.needsRefresh = false;
-                if (session.generation === this.generation)
-                    this.publish({ status: 'ready', scope: session.scope, snapshots });
+                // A guarded write may change the native schedule even when its projected rules match.
+                if (recover) this.recoveryVersion++;
+                if (session.generation === this.generation) {
+                    const pending = this.recoveries.get(scopeKey(session.scope));
+                    this.publish({
+                        status: 'ready',
+                        scope: session.scope,
+                        snapshots,
+                        recoveryVersion: this.recoveryVersion,
+                        ...(pending && { error: pending.error }),
+                    });
+                }
                 return { result: plan.result, active: session.generation === this.generation };
             } catch (error) {
                 if (error instanceof StaleRevisionError) session.needsRefresh = true;
+                if (recover) {
+                    const key = scopeKey(session.scope);
+                    const pending = this.recoveries.get(key) ?? { callbacks: new Set<RecoverRecordCommit>(), error };
+                    pending.callbacks.add(recover);
+                    this.recoveries.set(key, pending);
+                    session.needsRefresh = true;
+                    try {
+                        session.snapshots = await this.readSnapshots(session.scope);
+                        session.needsRefresh = false;
+                        await this.recoverCommits(key, { scope: session.scope, snapshots: session.snapshots });
+                    } catch {
+                        // Keep the original write error and retry recovery on the next scoped reread.
+                    }
+                }
                 if (session.generation === this.generation) {
-                    this.publish({ status: 'ready', scope: session.scope, snapshots: session.snapshots, error });
+                    this.publish({
+                        status: 'ready',
+                        scope: session.scope,
+                        snapshots: session.snapshots,
+                        recoveryVersion: this.recoveryVersion,
+                        error,
+                    });
                 }
                 throw error;
             }

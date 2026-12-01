@@ -14,10 +14,12 @@ import Tabs, { useSwitchAnimation } from '../components/Tabs';
 import { fill } from '../utils/regimenText';
 import { voteStatusAt } from '../../communityVote';
 import type { AndroidUpdates } from '../hooks/useAndroidUpdates';
+import type { AndroidDoseReminders } from '../hooks/useAndroidDoseReminders';
 import { navDepth, pushNavEntry, readNavEntry, replaceNavEntry, stepBack, TAB_RESELECT } from '../hooks/navHistory';
 
 interface SettingsProps {
     androidUpdates?: AndroidUpdates;
+    doseReminders?: AndroidDoseReminders | null;
     t: (key: string) => string;
     lang: Lang;
     theme: AppTheme;
@@ -78,12 +80,17 @@ const section = settingsSection;
 /** The heading over a section of rows: sentence case, quiet, and close to its rows. Its own margin wins over the stack's gap below it. */
 const SectionHeading: React.FC<{ title: string }> = ({ title }) => <h2 className="group-heading mb-1">{title}</h2>;
 
-const NavRow: React.FC<{ label: string; value?: React.ReactNode; onClick: () => void }> = ({
+const NavRow: React.FC<{ label: string; value?: React.ReactNode; onClick: () => void; disabled?: boolean }> = ({
     label,
     value,
     onClick,
+    disabled,
 }) => (
-    <button onClick={onClick} className={`${rowBase} ${rowBleed}`}>
+    <button
+        onClick={onClick}
+        disabled={disabled}
+        className={`${rowBase} ${rowBleed} disabled:opacity-45 disabled:cursor-not-allowed disabled:hover:bg-transparent`}
+    >
         <span className={rowLabel}>{label}</span>
         <span className={rowValue}>
             {value}
@@ -177,6 +184,69 @@ const AndroidUpdateSection = ({ updates, t }: { updates: AndroidUpdates; t: Sett
     );
 };
 
+const DoseReminderSection = ({ reminders, t }: { reminders: AndroidDoseReminders; t: SettingsProps['t'] }) => {
+    const { status, pending, error, partialSchedule, settingsError } = reminders;
+    const feedback = status?.cleanupPending
+        ? t('doseReminder.cleanupPending')
+        : status?.enabled
+          ? !status.notificationsAllowed
+              ? t('doseReminder.blocked')
+              : !status.exactAlarmsAllowed
+                ? t('doseReminder.approximate')
+                : null
+          : null;
+    return (
+        <div>
+            <SectionHeading title={t('settings.section.reminders')} />
+            <div className={section}>
+                <SwitchRow
+                    label={t('doseReminder.title')}
+                    desc={t('doseReminder.description')}
+                    checked={status?.enabled ?? false}
+                    disabled={!status || pending}
+                    onChange={reminders.setEnabled}
+                />
+                {status?.enabled && !status.notificationsAllowed && (
+                    <NavRow
+                        label={t('doseReminder.notificationsSettings')}
+                        onClick={() => reminders.openSettings('notifications')}
+                    />
+                )}
+                {status?.enabled && status.notificationsAllowed && !status.exactAlarmsAllowed && (
+                    <NavRow label={t('doseReminder.allowExact')} onClick={() => reminders.openSettings('exact')} />
+                )}
+                {/* The reminders may already be off, in which case the offer
+                    is to retry the cleanup of the reminder data rather than
+                    the reminders. While the native side is working the row
+                    is disabled: a press then would be swallowed by the hook,
+                    not acted on. */}
+                {(error || status?.cleanupPending) && (
+                    <NavRow
+                        label={status?.cleanupPending ? t('doseReminder.cleanupRetry') : t('doseReminder.retry')}
+                        onClick={reminders.retry}
+                        disabled={pending}
+                    />
+                )}
+            </div>
+            {feedback && (
+                <p role="status" className={`mt-1 text-sm ${muted}`}>
+                    {feedback}
+                </p>
+            )}
+            {partialSchedule && (
+                <p role="status" className={`mt-1 text-sm ${muted}`}>
+                    {t('doseReminder.partialSchedule')}
+                </p>
+            )}
+            {feedback && settingsError && (
+                <p role="status" className={`mt-1 text-sm ${muted}`}>
+                    {t('doseReminder.settingsUnavailable')}
+                </p>
+            )}
+        </div>
+    );
+};
+
 // Hard stops rather than a smooth blend, in equal fifths — the flag's stripes
 // are even, and anything else reads as a lopsided swatch.
 const CAT_STYLE_SWATCHES: { id: CatStyle; background: string }[] = [
@@ -215,6 +285,7 @@ const leaveMobileCat = (setMobileView: (v: MobileView) => void) => {
 
 const Settings: React.FC<SettingsProps> = ({
     androidUpdates,
+    doseReminders,
     t,
     lang,
     theme,
@@ -402,6 +473,8 @@ const Settings: React.FC<SettingsProps> = ({
                     onClick={() => navTo(onNavigateToSupplies, 'general')}
                 />
             </div>
+
+            {doseReminders && <DoseReminderSection reminders={doseReminders} t={t} />}
 
             {/* How the app looks and speaks. */}
             <SectionHeading title={t('settings.section.display')} />

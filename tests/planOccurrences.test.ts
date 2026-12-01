@@ -1,5 +1,6 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { Ester, Route } from '../logic';
+import { reminderDay, resolveReminder, scheduleDoseReminders } from '../src/utils/doseReminders';
 import {
     draftToItem,
     freshDraft,
@@ -7,9 +8,16 @@ import {
     planEvent,
     planStatus,
     regimensFromPlan,
+    untimedPlanProgress,
     type PlanItem,
 } from '../src/utils/plan';
-import { handledPlanSlots, localPlanDay, planAgenda, planOccurrencesOn } from '../src/utils/planOccurrences';
+import {
+    handledPlanSlots,
+    localPlanDay,
+    matchPlanDoses,
+    planAgenda,
+    planOccurrencesOn,
+} from '../src/utils/planOccurrences';
 import { planToCalendar } from '../src/utils/planCalendar';
 import { adherenceOf, dosesAhead } from '../src/utils/regimen';
 
@@ -146,6 +154,264 @@ describe('timed medication plan', () => {
             ms: Date.parse('2026-03-29T01:30:00Z'),
         });
         expect(localPlanDay(at('2026-03-29', '23:45'))).toBe('2026-03-29');
+    });
+
+    describe('a daylight-saving gap across midnight in Nuuk', () => {
+        const nominalDay = '2026-03-28';
+        const resolvedDay = '2026-03-29';
+        const shiftedSlot = '2026-03-28T23:30';
+        const morningSlot = '2026-03-29T08:00';
+        const plan = () =>
+            draftToItem(
+                { ...oral, freq: 'd2', clockTimes: ['08:00', '23:30'] },
+                'midnight-gap',
+                undefined,
+                at(nominalDay, '07:00'),
+            )!;
+        const switchToUntimed = () => {
+            const original = plan();
+            return draftToItem(
+                { ...itemToDraft(original), freq: 'd1', clockTimes: undefined },
+                original.id,
+                original,
+                at(nominalDay, '22:30'),
+            )!;
+        };
+
+        beforeEach(() => {
+            process.env.TZ = 'America/Nuuk';
+        });
+
+        it('credits a timed confirmation after midnight only to its carried slot', () => {
+            const item = switchToUntimed();
+            const now = at(resolvedDay, '00:31');
+            const dose = planEvent(item, 'confirmed', now);
+            item.outcomes = [{ slot: shiftedSlot, eventId: dose.id }];
+
+            expect(planAgenda(item, [dose], now)?.today).toMatchObject([
+                { slot: shiftedSlot, status: 'logged', event: dose },
+            ]);
+            expect(planStatus(item, [dose], now / 3600000)).toEqual({ kind: 'due', done: 0, total: 1 });
+        });
+
+        it('keeps a carried weekly dose in the interval while it belongs to its timed row', () => {
+            const original = draftToItem(
+                { ...oral, freq: 'e7', clockTimes: ['23:30'] },
+                'weekly',
+                undefined,
+                at(nominalDay, '22:30'),
+            )!;
+            const item = draftToItem(
+                { ...itemToDraft(original), clockTimes: undefined },
+                original.id,
+                original,
+                at(nominalDay, '22:30'),
+            )!;
+            const logged = clock(resolvedDay, '00:32');
+            const earlierUntimed = planEvent(item, 'untimed', at(resolvedDay, '00:31'));
+            const carried = planEvent(item, 'timed', logged * 3600000);
+            item.outcomes = [{ slot: shiftedSlot, eventId: carried.id }];
+            const nextH = clock('2026-04-05', '00:00');
+
+            expect(untimedPlanProgress(item, [carried], logged)).toEqual({
+                status: { kind: 'rest', nextH, yesterday: false },
+            });
+            expect(planStatus(item, [carried], clock('2026-03-30', '00:01'))).toMatchObject({
+                kind: 'rest',
+                nextH,
+            });
+            expect(untimedPlanProgress(item, [carried, earlierUntimed], logged)).toEqual({
+                status: { kind: 'taken' },
+                latestToday: earlierUntimed,
+            });
+        });
+
+        it('credits an unlinked dose on the untimed day without reserving the carried slot', () => {
+            const item = switchToUntimed();
+            const beforeMidnight = at(nominalDay, '22:30');
+            const now = at(resolvedDay, '00:31');
+            const dose = planEvent(item, 'untimed', now);
+            const events = [dose];
+            const minuteOfDay = 23 * 60 + 30;
+            const day = reminderDay(beforeMidnight);
+            const rule = scheduleDoseReminders('transfem', [item], events, now).find(
+                candidate => candidate.minuteOfDay === minuteOfDay,
+            )!;
+
+            expect(planStatus(item, events, now / 3600000)).toEqual({ kind: 'taken' });
+            expect(planAgenda(item, events, now)?.today).toMatchObject([{ slot: shiftedSlot, status: 'pending' }]);
+            const rowBeforeMidnight = planAgenda(item, events, beforeMidnight)?.today.find(
+                row => row.slot === shiftedSlot,
+            );
+            expect(rowBeforeMidnight).toMatchObject({ status: 'pending' });
+            expect(rowBeforeMidnight?.scheduledEvent).toBeUndefined();
+            expect(rule.excludedDays).toEqual([]);
+            expect(
+                resolveReminder({ planKey: rule.planKey, day, minuteOfDay }, 'transfem', [item], events, now)
+                    ?.occurrence.slot,
+            ).toBe(shiftedSlot);
+        });
+
+        it('reserves an after-midnight entry in the agenda on both dates and excludes its Android reminder', () => {
+            const item = plan();
+            const now = at(nominalDay, '22:30');
+            const due = at(resolvedDay, '00:30');
+            const events = [planEvent(item, 'future-manual', at(resolvedDay, '00:35'))];
+            const minuteOfDay = 23 * 60 + 30;
+            const rule = scheduleDoseReminders('transfem', [item], events, now).find(
+                candidate => candidate.minuteOfDay === minuteOfDay,
+            )!;
+            const day = reminderDay(now);
+            expect(rule.excludedDays).toEqual([day]);
+            expect(matchPlanDoses(item, events, now / 3600000)).toEqual([
+                { slot: shiftedSlot, ms: due, event: events[0] },
+            ]);
+            expect(
+                resolveReminder({ planKey: rule.planKey, day, minuteOfDay }, 'transfem', [item], events, due),
+            ).toBeUndefined();
+            for (const openedAt of [due, now]) {
+                const rows = planAgenda(item, events, openedAt)?.today ?? [];
+                expect(rows.filter(row => row.scheduledEvent)).toMatchObject([
+                    { slot: shiftedSlot, ms: due, status: 'pending', scheduledEvent: events[0] },
+                ]);
+            }
+        });
+
+        it('keeps the shifted slot open when a future entry belongs to a closer slot on its own date', () => {
+            const original = plan();
+            const now = at(nominalDay, '22:30');
+            const item = draftToItem(
+                { ...itemToDraft(original), clockTimes: ['00:45', '08:00'] },
+                original.id,
+                original,
+                now,
+            )!;
+            const dose = planEvent(item, 'future-manual', at(resolvedDay, '00:43'));
+            const shifted = planAgenda(item, [dose], now)?.today.find(row => row.slot === shiftedSlot);
+            expect(shifted?.status).toBe('pending');
+            expect(shifted?.scheduledEvent).toBeUndefined();
+            expect(matchPlanDoses(item, [dose], now / 3600000)).toEqual([
+                { slot: `${resolvedDay}T00:45`, ms: at(resolvedDay, '00:45'), event: dose },
+            ]);
+        });
+
+        it('shows the inferred dose as logged after midnight when native reminders already exclude its slot', () => {
+            const item = plan();
+            const dose = planEvent(item, 'early-manual', at(nominalDay, '22:00'));
+            const now = at(resolvedDay, '01:00');
+            const minuteOfDay = 23 * 60 + 30;
+            const day = reminderDay(at(nominalDay, '22:00'));
+            const rule = scheduleDoseReminders('transfem', [item], [dose], now).find(
+                r => r.minuteOfDay === minuteOfDay,
+            )!;
+            expect(rule.excludedDays).toEqual([day]);
+            expect(planAgenda(item, [dose], now)?.today).toMatchObject([
+                { slot: shiftedSlot, ms: at(resolvedDay, '00:30'), status: 'logged', event: dose },
+                { slot: morningSlot, status: 'pending' },
+                { slot: '2026-03-29T23:30', status: 'pending' },
+            ]);
+            const target = { planKey: rule.planKey, day, minuteOfDay };
+            expect(resolveReminder(target, 'transfem', [item], [dose], now)).toBeUndefined();
+        });
+
+        it('keeps a previous morning dose on its own slot and allows a resolved-day dose to fill the shifted slot', () => {
+            const item = plan();
+            const morning = planEvent(item, 'previous-morning', at(nominalDay, '08:05'));
+            const afterMidnight = planEvent(item, 'after-midnight', at(resolvedDay, '00:35'));
+            const now = at(resolvedDay, '01:00');
+            expect(planAgenda(item, [morning], now)?.today[0]).toMatchObject({ slot: shiftedSlot, status: 'pending' });
+            expect(planAgenda(item, [morning, afterMidnight], now)?.today[0]).toMatchObject({
+                slot: shiftedSlot,
+                status: 'logged',
+                event: afterMidnight,
+            });
+        });
+
+        it('keeps one dose per slot across both days in either record order', () => {
+            const item = plan();
+            const early = planEvent(item, 'early-manual', at(nominalDay, '22:00'));
+            const afterMidnight = planEvent(item, 'after-midnight', at(resolvedDay, '00:35'));
+            const now = at(resolvedDay, '01:00');
+            for (const events of [
+                [early, afterMidnight],
+                [afterMidnight, early],
+            ]) {
+                const matches = matchPlanDoses(item, events, now / 3600000);
+                expect(matches).toHaveLength(2);
+                expect(matches).toEqual(
+                    expect.arrayContaining([
+                        expect.objectContaining({ slot: shiftedSlot, event: early }),
+                        expect.objectContaining({ slot: morningSlot, event: afterMidnight }),
+                    ]),
+                );
+                expect(planAgenda(item, events, now)?.today.slice(0, 2)).toMatchObject([
+                    { slot: shiftedSlot, status: 'logged', event: early },
+                    { slot: morningSlot, status: 'logged', event: afterMidnight },
+                ]);
+            }
+        });
+
+        it.each([
+            [nominalDay, '22:15'],
+            [resolvedDay, '00:35'],
+        ])('keeps the exact linked record from %s on the shifted slot', (day, time) => {
+            const original = plan();
+            const exact = planEvent(original, 'exact', at(day, time));
+            const manual = planEvent(original, 'manual', at(nominalDay, '22:00'));
+            const item = { ...original, outcomes: [{ slot: shiftedSlot, eventId: exact.id }] };
+            const now = at(resolvedDay, '01:00');
+            expect(planAgenda(item, [manual, exact], now)?.today[0]).toMatchObject({
+                slot: shiftedSlot,
+                status: 'logged',
+                event: exact,
+            });
+            expect(
+                matchPlanDoses(item, [manual, exact], now / 3600000).filter(row => row.slot === shiftedSlot),
+            ).toEqual([{ slot: shiftedSlot, ms: at(resolvedDay, '00:30'), event: exact }]);
+        });
+
+        it('exports the old appointment at its nominal time before the new recurring schedule', () => {
+            const original = plan();
+            const now = at(nominalDay, '22:30');
+            const edit = { ...itemToDraft(original), clockTimes: ['08:15', '19:30'] };
+            const item = draftToItem(edit, original.id, original, now)!;
+            const dose = planEvent(item, 'early-manual', at(nominalDay, '22:00'));
+            const words = { title: () => 'Medicine', note: 'Plan' };
+            const open = planToCalendar([item], [], words, now);
+            expect(open).toContain('DTSTART:20260328T233000');
+            expect(open).toContain('DTSTART:20260329T081500');
+            expect(open).toContain('DTSTART:20260329T193000');
+            expect(planToCalendar([item], [dose], words, now)).not.toContain('DTSTART:20260328T233000');
+        });
+
+        it.each(['pending', 'skipped', 'linked', 'inferred', 'scheduled'] as const)(
+            'exports the carried appointment after midnight with a pending edit only if it is open (%s)',
+            status => {
+                const original = plan();
+                const now = at(resolvedDay, '00:10');
+                const item = draftToItem(
+                    { ...itemToDraft(original), clockTimes: ['08:15', '19:30'] },
+                    original.id,
+                    original,
+                    now,
+                )!;
+                const dose = planEvent(
+                    item,
+                    'existing-dose',
+                    status === 'scheduled' ? at(resolvedDay, '00:35') : at(nominalDay, '22:00'),
+                );
+                const events = status === 'pending' || status === 'skipped' ? [] : [dose];
+                if (status === 'skipped' || status === 'linked') {
+                    item.outcomes = [{ slot: shiftedSlot, eventId: status === 'skipped' ? null : dose.id }];
+                }
+                const starts = planToCalendar([item], events, { title: () => 'Medicine', note: 'Plan' }, now).match(
+                    /^DTSTART:.+$/gm,
+                );
+                expect(starts).toContain('DTSTART:20260329T080000');
+                expect(starts).toContain('DTSTART:20260330T081500');
+                expect(starts?.includes('DTSTART:20260328T233000')).toBe(status === 'pending');
+            },
+        );
     });
 
     it('exports chosen local times and omits a skipped occurrence even with a late matching dose', () => {

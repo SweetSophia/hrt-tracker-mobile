@@ -26,6 +26,10 @@ import { useAppModel } from './useAppModel';
 import { useTranslation } from '../contexts/LanguageContext';
 import { useHRTMode } from '../contexts/HRTModeContext';
 import { useRecordController } from '../contexts/RecordsContext';
+import type { BeforeRecordCommit } from '../application/recordController';
+import { getAndroidDoseReminders } from '../platform/capacitor/doseReminders';
+import { recordNamespace } from '../records/scope';
+import { doseReminderPlanKey } from '../utils/doseReminders';
 import { SyncState, fingerprintState, normalizeSyncState } from '../utils/syncMerge';
 import {
     readReportRecords,
@@ -94,15 +98,16 @@ export const useAppData = (showDialog: ShowDialog, { withPrediction = false }: {
     // The mobile shared model installs its own captured parameters inside its worker.
     applyPKOverrides(pkParams);
     const [currentTime, setCurrentTime] = useState(new Date());
-    const dispatch = <T>(operation: RecordOperation<T>) => {
+    const refreshCurrentTime = useCallback(() => setCurrentTime(new Date()), []);
+    const dispatch = <T>(operation: RecordOperation<T>, beforeCommit?: BeforeRecordCommit) => {
         liveContext(); // A retained UI callback cannot redirect a write to a new account/mode.
-        return controller.dispatch(operation);
+        return controller.dispatch(operation, beforeCommit);
     };
-    const edit = async (input: RecordEdit): Promise<boolean> => {
+    const edit = async (input: RecordEdit, beforeCommit?: BeforeRecordCommit): Promise<boolean> => {
         const command = structuredClone(input);
         const now = Date.now();
         try {
-            return (await dispatch(context => planEdit(context, command, now))).active;
+            return (await dispatch(context => planEdit(context, command, now), beforeCommit)).active;
         } catch {
             return false;
         } // Controller publishes a visible, retryable storage error.
@@ -116,15 +121,15 @@ export const useAppData = (showDialog: ShowDialog, { withPrediction = false }: {
     const setPkParams = (value: PKCustomParams) => edit({ kind: 'scalar', key: 'pk-params', value });
     const clearPkParams = () => edit({ kind: 'scalar', key: 'pk-params', value: null });
     useEffect(() => {
-        const timer = setInterval(() => setCurrentTime(new Date()), 60000);
+        const timer = setInterval(refreshCurrentTime, 60000);
         return () => clearInterval(timer);
-    }, []);
+    }, [refreshCurrentTime]);
     // The clock only ticks once a minute, so a dose logged "now" is later than
     // it and reads as scheduled for the future until the next tick. Catch the
     // clock up whenever the log changes.
     useEffect(() => {
-        setCurrentTime(new Date());
-    }, [events]);
+        refreshCurrentTime();
+    }, [events, refreshCurrentTime]);
 
     const regimens = useMemo(() => {
         const nowH = currentTime.getTime() / 3600000;
@@ -358,12 +363,32 @@ export const useAppData = (showDialog: ShowDialog, { withPrediction = false }: {
             return false;
         }
     };
-    const deletePlanItem = (id: string) => edit({ kind: 'plan', action: 'delete', ids: [id] });
+    const deletePlanItem = (id: string) => {
+        const reminders = getAndroidDoseReminders();
+        const cancelPlan: BeforeRecordCommit | undefined = reminders
+            ? async context => {
+                  if (!readRecordState(context).plan.some(item => item.id === id)) return;
+                  const planKey = doseReminderPlanKey(context.scope.mode, id);
+                  const { cancellationToken } = await reminders.cancelPlan({
+                      planKey,
+                      recordRevision: context.snapshots[recordNamespace(context.scope)].revision,
+                  });
+                  return async confirmed => {
+                      if (readRecordState(confirmed).plan.some(item => item.id === id)) {
+                          await reminders.releasePlanCancellation({ planKey, cancellationToken });
+                      }
+                      return true;
+                  };
+              }
+            : undefined;
+        return edit({ kind: 'plan', action: 'delete', ids: [id] }, cancelPlan);
+    };
     const changePlanOccurrence = async (itemId: string, slot: string, action: PlanOccurrenceAction) => {
         const now = Date.now();
         try {
-            const result = await dispatch(context => planOccurrenceEdit(context, itemId, slot, action, now));
-            return result.active ? result.result : null;
+            const receipt = await dispatch(context => planOccurrenceEdit(context, itemId, slot, action, now));
+            // The reminder queue survives a same-scope refresh and can consume this confirmed write.
+            return receipt.result;
         } catch {
             return null;
         }
@@ -519,6 +544,8 @@ export const useAppData = (showDialog: ShowDialog, { withPrediction = false }: {
         currentLevel,
         currentCPA,
         plan,
+        recordRevision: state.snapshots[recordNamespace(identity)].revision,
+        reminderResync: state.recoveryVersion,
         savePlanItem,
         deletePlanItem,
         changePlanOccurrence,
@@ -557,5 +584,6 @@ export const useAppData = (showDialog: ShowDialog, { withPrediction = false }: {
         // scopes agree before this hook and its cloud-sync caller can run.
         scope,
         readyScope,
+        refreshCurrentTime,
     };
 };

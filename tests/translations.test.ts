@@ -29,6 +29,7 @@ const packSources = packFiles.map(packPath => ({
     path: packPath,
     lines: readFileSync(resolve(root, packPath), 'utf8').split('\n'),
 }));
+const packSource = (packPath: string) => packSources.find(source => source.path === packPath)?.lines.join('\n') ?? '';
 const locales = Object.keys(TRANSLATIONS) as (keyof typeof TRANSLATIONS)[];
 const administrationRoutes = Object.values(Route).filter(route => route !== Route.patchRemove);
 const placeholders = (value: string) => (value.match(/\{\w+\}/g) ?? []).sort();
@@ -291,6 +292,60 @@ describe('complete language packs', () => {
 
     it('ships the German pack exactly as authored', () => {
         expect(TRANSLATIONS.de).toEqual(authored.de);
+    });
+});
+
+describe('dose reminder copy', () => {
+    // Check these explicitly because some locales inherit keys from English.
+    // Every pack has to author them itself: `yue` spreads ZH_TW and `tr`
+    // spreads EN_BASE, so a key a pack only inherits would reach its reader
+    // in the other language. The wording stays the translator's — two
+    // languages may well choose the same words — but the ownership is not
+    // optional.
+    const reminderCopy = [
+        'storage.save_failed',
+        'storage.retry_save',
+        'storage.retry',
+        'doseReminder.title',
+        'doseReminder.description',
+        'doseReminder.blocked',
+        'doseReminder.approximate',
+        'doseReminder.allowExact',
+        'doseReminder.notificationsSettings',
+        'doseReminder.settingsUnavailable',
+        'doseReminder.retry',
+        'doseReminder.cleanupRetry',
+        'doseReminder.partialSchedule',
+        'doseReminder.notificationTitle',
+        'doseReminder.notificationBody',
+        'doseReminder.channel',
+        'doseReminder.confirm',
+        'doseReminder.stale',
+        'doseReminder.pending',
+        'doseReminder.cleanupPending',
+    ];
+
+    it.each(locales)('authors the reminder copy in %s', locale => {
+        const pack: Record<string, string> = TRANSLATIONS[locale];
+        const source = packSource(`${localeDir}/${locale}.ts`);
+        for (const key of reminderCopy) {
+            expect(pack[key]?.trim(), `${locale} ${key}`).toBeTruthy();
+            expect(source, `${locale} ${key} is inherited, not authored`).toContain(`'${key}':`);
+        }
+    });
+
+    it('keeps each reminder string’s placeholders', () => {
+        const english: Record<string, string> = TRANSLATIONS.en;
+        for (const locale of locales) {
+            const pack: Record<string, string> = TRANSLATIONS[locale];
+            for (const key of reminderCopy) {
+                expect(placeholders(pack[key] ?? ''), `${locale} ${key}`).toEqual(placeholders(english[key] ?? ''));
+            }
+        }
+    });
+
+    it('names the cleanup action in English', () => {
+        expect(TRANSLATIONS.en['doseReminder.cleanupRetry']).toBe('Retry cleanup');
     });
 });
 

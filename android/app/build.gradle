@@ -59,6 +59,7 @@ android {
         sourceSets.main.assets.srcDirs = []
         sourceSets.offlineBeta.assets.srcDir offlineBetaAssets
         sourceSets.offlineBeta.java.srcDirs = ['src/storageQualification/java']
+        sourceSets.offlineBeta.manifest.srcFile 'src/storageQualification/AndroidManifest.xml'
     }
     if (project.hasProperty('storageQualification')) {
         buildTypes {

@@ -5,8 +5,18 @@ import {
     usePortablePreference,
     useDevicePreference,
     useApplicationRuntime,
+    useRecordController,
 } from './contexts/RecordsContext';
-import { Suspense, useState, useEffect, useLayoutEffect, useMemo, useCallback, useRef } from 'react';
+import {
+    Suspense,
+    useState,
+    useEffect,
+    useLayoutEffect,
+    useMemo,
+    useCallback,
+    useRef,
+    useSyncExternalStore,
+} from 'react';
 import { useTranslation, LanguageProvider } from './contexts/LanguageContext';
 import { useDialog, DialogProvider } from './contexts/DialogContext';
 import { HRTModeProvider, useHRTMode } from './contexts/HRTModeContext';
@@ -21,6 +31,7 @@ import { DocumentTooLargeError } from './platform/contracts/files';
 import { v4 as uuidv4 } from 'uuid';
 import { PlanItem, planEvent } from './utils/plan';
 import type { PlanOccurrence } from './utils/planOccurrences';
+import { resolveReminder } from './utils/doseReminders';
 import { parseCloudBackup } from './utils/cloudBackup';
 import {
     classifyCompleteBackupOutcome,
@@ -43,8 +54,10 @@ import type { ReportEstimateSource } from './reports/types';
 import { ModelStatus } from './components/ModelStatus';
 import { useAppNavigation, tabForView, ViewKey } from './hooks/useAppNavigation';
 import { isSteppingBack } from './hooks/navHistory';
-import { appBackOwners } from './application/backNavigation';
+import { appBackOwners, BACK_PRIORITY } from './application/backNavigation';
 import { hasLauncherShortcutBlocker, useLauncherShortcut } from './hooks/useLauncherShortcut';
+import { useAndroidDoseReminders } from './hooks/useAndroidDoseReminders';
+import DoseReminderReview from './components/DoseReminderReview';
 import { useLiveShareSync } from './hooks/useLiveShareSync';
 import { describeSyncError, useCloudSync } from './hooks/useCloudSync';
 
@@ -117,6 +130,21 @@ const AppContent = ({ session }: { session: UiSession }) => {
     // on the plan's doses. Off unless switched on in Settings; a display
     // preference, so it stays on the device. ---
     const runtime = useApplicationRuntime();
+    const { controller, state: records } = useRecordController();
+    const recordScope = records.status === 'ready' ? records.scope : undefined;
+    const mountedRecordScope = useRef<typeof recordScope>(undefined);
+    useLayoutEffect(() => {
+        mountedRecordScope.current = recordScope;
+        return () => {
+            mountedRecordScope.current = undefined;
+        };
+    }, [recordScope]);
+    const hasCurrentRecords = useCallback(() => {
+        const current = controller.getState();
+        return (
+            current.status === 'ready' && current.scope === recordScope && mountedRecordScope.current === recordScope
+        );
+    }, [controller, recordScope]);
     const androidUpdates = useAndroidUpdates(runtime.androidUpdates);
     const [showPrediction, setShowPrediction] = usePortablePreference('app-show-prediction', raw => raw === 'true');
 
@@ -150,6 +178,8 @@ const AppContent = ({ session }: { session: UiSession }) => {
         currentLevel,
         currentCPA,
         plan,
+        recordRevision,
+        reminderResync,
         savePlanItem,
         deletePlanItem,
         changePlanOccurrence,
@@ -185,6 +215,7 @@ const AppContent = ({ session }: { session: UiSession }) => {
         scope,
         readyScope,
         currentTime,
+        refreshCurrentTime,
         regimens,
         supplies,
         saveSupply,
@@ -295,6 +326,12 @@ const AppContent = ({ session }: { session: UiSession }) => {
 
     // --- First run ---
     const [showOnboarding, setShowOnboarding] = useState(() => shouldShowOnboarding(runtime));
+    const reminderReview = session.reminderReview;
+    const reminder = useSyncExternalStore(reminderReview.subscribe, reminderReview.getSnapshot);
+    const reminderTarget = reminder?.target;
+    const closeReminder = () => {
+        if (reminder && reminder.saveStatus !== 'saving' && hasCurrentRecords()) reminderReview.replaceHead(reminder);
+    };
     const [shortcutNotice, setShortcutNotice] = useState(0);
     useEffect(() => {
         if (shortcutNotice === 0) return;
@@ -321,6 +358,47 @@ const AppContent = ({ session }: { session: UiSession }) => {
         }
         openDoseEntry();
     });
+    const doseReminders = useAndroidDoseReminders(
+        session.reminderSchedule,
+        mode,
+        plan,
+        events,
+        recordRevision,
+        reminderResync,
+        currentTime.getTime(),
+        {
+            title: t('doseReminder.notificationTitle'),
+            body: t('doseReminder.notificationBody'),
+            channel: t('doseReminder.channel'),
+        },
+        target => {
+            if (!hasCurrentRecords()) return;
+            reminderReview.enqueue(target);
+            if (showOnboarding) return;
+            refreshCurrentTime();
+            // Keep an existing editor intact. The reminder will be waiting in Overview.
+            if (
+                isSteppingBack() ||
+                hasLauncherShortcutBlocker() ||
+                (currentView === 'history' && isQuickAddOpen) ||
+                (currentView === 'lab' && isQuickAddLabOpen) ||
+                editFromOverview ||
+                appBackOwners.hasActiveOwner()
+            )
+                return;
+            handleViewChange('home');
+        },
+    );
+    const reminderBlocked = useSyncExternalStore(
+        appBackOwners.subscribe,
+        () => !!reminderTarget && appBackOwners.hasActiveOwner(BACK_PRIORITY.form),
+    );
+    const canPresentReminder = !showOnboarding && currentView === 'home' && !reminderBlocked;
+    const acknowledgeReminder = doseReminders?.acknowledgeOpen;
+    const presentedToken = canPresentReminder ? reminderTarget?.token : undefined;
+    useEffect(() => {
+        if (presentedToken && hasCurrentRecords()) acknowledgeReminder?.(presentedToken);
+    }, [acknowledgeReminder, hasCurrentRecords, presentedToken]);
 
     // --- Developer mode (unlocks the milk tea easter egg) ---
     const [devMode, setDevMode] = useDevicePreference('app-dev-mode', raw => raw === 'true');
@@ -667,20 +745,32 @@ const AppContent = ({ session }: { session: UiSession }) => {
     // way is kept, newest last, so the taps can be taken back one at a time:
     // three doses in a day are three taps and three undos.
     const [planLogs, setPlanLogs] = useState<{ eventId: string; addedIds: string[] }[]>([]);
-    const pendingPlanItems = useRef(new Set<string>());
-    const handleLogPlanItem = async (item: PlanItem, occurrence?: PlanOccurrence) => {
-        const actionId = occurrence?.id ?? item.id;
-        if (pendingPlanItems.current.has(actionId)) return;
-        pendingPlanItems.current.add(actionId);
-        try {
+    // Overview and reminder confirmation share a write for the same slot and record scope.
+    const handleLogPlanItem = (item: PlanItem, occurrence?: PlanOccurrence): Promise<boolean> => {
+        if (!hasCurrentRecords()) return Promise.resolve(false);
+        return reminderReview.runPlanWrite(occurrence?.id ?? item.id, async () => {
             const eventId = uuidv4();
             const addedIds = occurrence
                 ? await changePlanOccurrence(item.id, occurrence.slot, { kind: 'take', eventId, removalId: uuidv4() })
                 : await addEvents([planEvent(item, eventId, Date.now())], item.replacePreviousPatch);
-            if (addedIds?.length) setPlanLogs(logs => [...logs, { eventId, addedIds }]);
-        } finally {
-            pendingPlanItems.current.delete(actionId);
+            if (!addedIds?.length) return false;
+            if (hasCurrentRecords()) setPlanLogs(logs => [...logs, { eventId, addedIds }]);
+            return true;
+        });
+    };
+    const confirmReminder = async () => {
+        if (!reminder || reminder.saveStatus === 'saving' || !hasCurrentRecords()) return;
+        const { target } = reminder;
+        const attempt = { target, saveStatus: 'saving' } as const;
+        if (!reminderReview.replaceHead(reminder, attempt)) return;
+        let saved: boolean;
+        try {
+            const match = resolveReminder(target, mode, plan, events, Date.now());
+            saved = !match || (await handleLogPlanItem(match.item, match.occurrence));
+        } catch {
+            saved = false;
         }
+        reminderReview.replaceHead(attempt, saved ? undefined : { target, saveStatus: 'failed' });
     };
     const handleUndoPlanLog = async (eventId: string) => {
         const log = planLogs.find(entry => entry.eventId === eventId);
@@ -917,7 +1007,12 @@ const AppContent = ({ session }: { session: UiSession }) => {
                     onDeletePlanItem={deletePlanItem}
                     onDone={() => {
                         markOnboardingSeen(runtime);
-                        if (runtime.getState().device['app-onboarded'] === 'true') setShowOnboarding(false);
+                        if (runtime.getState().device['app-onboarded'] !== 'true') return;
+                        setShowOnboarding(false);
+                        if (reminderTarget) {
+                            refreshCurrentTime();
+                            handleViewChange('home');
+                        }
                     }}
                 />
             </>
@@ -988,6 +1083,22 @@ const AppContent = ({ session }: { session: UiSession }) => {
                     key={currentView}
                     className={`main-view flex-1 flex flex-col overflow-y-auto scrollbar-hide scroll-pb-nav bg-[var(--bg)] ${supportsViewTransitions || (move !== 'push' && move !== 'pop') ? '' : `view-in-${move}`}`}
                 >
+                    {canPresentReminder && reminderTarget && (
+                        <DoseReminderReview
+                            key={reminderTarget.token}
+                            match={resolveReminder(reminderTarget, mode, plan, events, currentTime.getTime())}
+                            plan={plan}
+                            saving={reminder.saveStatus === 'saving'}
+                            failed={reminder.saveStatus === 'failed'}
+                            onClose={closeReminder}
+                            onConfirm={() => void confirmReminder()}
+                        />
+                    )}
+                    {currentView !== 'home' && reminderTarget && (
+                        <p role="status" className="px-4 py-2 text-sm text-muted">
+                            {t('doseReminder.pending')}
+                        </p>
+                    )}
                     {['home', 'lab', 'lab-calibration', 'forecast'].includes(currentView) && (
                         <ModelStatus status={modelStatus} onRetry={retryModel} />
                     )}
@@ -1020,7 +1131,11 @@ const AppContent = ({ session }: { session: UiSession }) => {
                                 onAuthRequired={() => requireSignIn('share', 'share')}
                                 regimens={regimens}
                                 plan={plan}
-                                onLogPlanItem={handleLogPlanItem}
+                                onLogPlanItem={(item, occurrence) => {
+                                    void handleLogPlanItem(item, occurrence).catch(() => {
+                                        if (hasCurrentRecords()) showDialog('alert', t('storage.save_failed'));
+                                    });
+                                }}
                                 onSkipPlanOccurrence={(item, occurrence, restore) =>
                                     void changePlanOccurrence(item.id, occurrence.slot, {
                                         kind: restore ? 'restore' : 'skip',
@@ -1146,6 +1261,7 @@ const AppContent = ({ session }: { session: UiSession }) => {
                         {currentView === 'settings' && (
                             <Settings
                                 androidUpdates={androidUpdates}
+                                doseReminders={doseReminders}
                                 t={t}
                                 lang={lang}
                                 theme={theme}
@@ -1427,6 +1543,16 @@ const getShareRoute = (): { isShareRoute: boolean; token: string | null; shareKe
 
 const App = () => {
     const [session] = useState(() => new UiSession());
+    const { controller } = useApplicationRuntime();
+    useLayoutEffect(() => {
+        // Observe scope changes while RecordBoundary has AppContent unmounted.
+        const syncScope = () => {
+            const state = controller.getState();
+            session.reminderReview.setScope(state.status === 'idle' ? undefined : state.scope);
+        };
+        syncScope();
+        return controller.subscribe(syncScope);
+    }, [controller, session]);
     const [shareRoute, setShareRoute] = useState(getShareRoute);
     useEffect(() => {
         const updateRoute = () => setShareRoute(getShareRoute());

@@ -217,6 +217,13 @@ export function planOccurrencesOn(item: ScheduledItem, day: string): PlanOccurre
     );
 }
 
+/** Keep the day's appointments and include any previous slot shifted into today by a clock gap. */
+function agendaOccurrencesOn(item: ScheduledItem, day: string): PlanOccurrence[] {
+    const previousDay = dayString(dayNumber(day) - 1);
+    const shifted = planOccurrencesOn(item, previousDay).filter(slot => localPlanDay(slot.ms) === day);
+    return [...shifted, ...planOccurrencesOn(item, day)];
+}
+
 export function nextPlanOccurrence(item: ScheduledItem, day: string): PlanOccurrence | undefined {
     let next: PlanOccurrence | undefined;
     item.schedule?.forEach((revision, index, schedule) => {
@@ -268,25 +275,18 @@ export function planAgenda(
     if (!item.schedule) return null;
     const day = localPlanDay(nowMs);
     const active = planScheduleOn(item.schedule, day);
-    if (active && !active.clockTimes.length) return null;
-    const slots = planOccurrencesOn(item, day);
+    const slots = agendaOccurrencesOn(item, day);
+    if (active && !active.clockTimes.length && !slots.length) return null;
     const tomorrow = followingPlanDay(day);
-    const todayStart = wallTime(day, '00:00') / HOUR_MS;
-    const tomorrowStart = wallTime(tomorrow, '00:00') / HOUR_MS;
     const nowH = nowMs / HOUR_MS;
-    const dosesToday = events.filter(
-        event =>
-            event.route === item.route &&
-            event.ester === item.ester &&
-            event.timeH >= todayStart &&
-            event.timeH < tomorrowStart,
-    );
+    const matching = events.filter(event => event.route === item.route && event.ester === item.ester);
+    const dosesOn = (date: string) => matching.filter(event => localPlanDay(doseTimeMs(event)) === date);
     if (!slots.length) {
         const next = nextPlanOccurrence(item, active ? tomorrow : day);
         if (!active && !next) return null;
         let taken: DoseEvent | undefined;
         let planned: DoseEvent | undefined;
-        for (const dose of dosesToday) {
+        for (const dose of dosesOn(day)) {
             if (dose.timeH <= nowH) {
                 if (!taken || dose.timeH > taken.timeH) taken = dose;
             } else if (!planned || dose.timeH < planned.timeH) {
@@ -295,9 +295,18 @@ export function planAgenda(
         }
         return { today: [], next, offDayDose: taken ?? planned };
     }
-    const today = matchPlanRows(slots, dosesToday, outcomeLinks(item.outcomes), nowH).map<PlanOccurrenceRow>(row => {
-        const { event, ...pending } = row;
-        if (!event || event.timeH <= nowH) return row;
+    const allById = new Map(matching.map(event => [event.id, event]));
+    const matchDay = createPlanDayMatcher(item, dosesOn, allById, nowH);
+    const rows = matchDay(day, slots);
+    // The resolved day's match carries over assignments already made on the nominal day.
+    // Use that match for slots shifted into tomorrow so future entries reserve the same slot in both agendas.
+    const tomorrowRows = rows.some(row => row.status === 'pending' && localPlanDay(row.ms) === tomorrow)
+        ? matchDay(tomorrow)
+        : [];
+    const today = rows.map<PlanOccurrenceRow>(row => {
+        const assigned = tomorrowRows.find(candidate => candidate.slot === row.slot) ?? row;
+        const { event, ...pending } = assigned;
+        if (!event || event.timeH <= nowH) return assigned;
         return { ...pending, status: 'pending', scheduledEvent: event };
     });
     return { today };
@@ -308,17 +317,47 @@ function outcomeLinks(outcomes: PlanOccurrenceOutcome[] | undefined) {
     return { bySlot, eventIds: new Set(bySlot.values()) };
 }
 
+function linkedAcrossClockGap(slot: PlanOccurrence, event: DoseEvent | undefined): DoseEvent | undefined {
+    if (!event) return undefined;
+    const actualDay = localPlanDay(slot.ms);
+    if (slot.day === actualDay) return undefined;
+    const recordedDay = localPlanDay(doseTimeMs(event));
+    return recordedDay === slot.day || recordedDay === actualDay ? event : undefined;
+}
+
+function createPlanDayMatcher(
+    item: AgendaItem,
+    dosesOn: (day: string) => DoseEvent[],
+    allById: ReadonlyMap<string, DoseEvent>,
+    nowH: number,
+) {
+    const links = outcomeLinks(item.outcomes);
+    return function matchDay(day: string, slots = agendaOccurrencesOn(item, day)): PlanOccurrenceRow[] {
+        // Match the nominal day's full agenda before carrying any of its assigned slots across midnight.
+        const nominalDay = slots.find(slot => slot.day < day)?.day;
+        const earlier = nominalDay ? matchDay(nominalDay) : undefined;
+        // On an untimed day, its doses are available to the carried slots only through exact links.
+        // The carried slots also keep any doses already matched on the nominal day.
+        const doses = planScheduleOn(item.schedule, day)?.clockTimes.length === 0 ? [] : dosesOn(day);
+        return matchPlanRows(slots, doses, links, nowH, allById, earlier);
+    };
+}
+
 function matchPlanRows(
     slots: PlanOccurrence[],
     doses: DoseEvent[],
     links: ReturnType<typeof outcomeLinks>,
     nowH: number,
+    allById: ReadonlyMap<string, DoseEvent>,
+    earlier?: PlanOccurrenceRow[],
 ): PlanOccurrenceRow[] {
     const byId = new Map(doses.map(event => [event.id, event]));
+    const earlierBySlot = earlier && new Map(earlier.map(row => [row.slot, row.event]));
     const today = slots.map<PlanOccurrenceRow>(slot => {
         const id = links.bySlot.get(slot.slot);
         if (id === null) return { ...slot, status: 'skipped' };
-        const event = id ? byId.get(id) : undefined;
+        const exact = id ? (byId.get(id) ?? linkedAcrossClockGap(slot, allById.get(id))) : undefined;
+        const event = exact ?? earlierBySlot?.get(slot.slot);
         return event ? { ...slot, status: 'logged', event } : { ...slot, status: 'pending' };
     });
     // A dose moved to a new day in History is available to that day's agenda.
@@ -357,34 +396,37 @@ export function matchPlanDoses(
     nowH: number,
 ): { slot: string; ms: number; event: DoseEvent }[] {
     const byDay = new Map<string, DoseEvent[]>();
+    const allById = new Map<string, DoseEvent>();
     for (const event of events) {
         if (event.route !== item.route || event.ester !== item.ester) continue;
+        allById.set(event.id, event);
         const day = localPlanDay(doseTimeMs(event));
         const doses = byDay.get(day) ?? [];
         doses.push(event);
         byDay.set(day, doses);
     }
-    const links = outcomeLinks(item.outcomes);
-    const matched: { slot: string; ms: number; event: DoseEvent }[] = [];
-    for (const [day, doses] of byDay) {
-        for (const row of matchPlanRows(planOccurrencesOn(item, day), doses, links, nowH)) {
-            if (row.event) matched.push({ slot: row.slot, ms: row.ms, event: row.event });
+    const matchDay = createPlanDayMatcher(item, day => byDay.get(day) ?? [], allById, nowH);
+    const matched = new Map<string, { slot: string; ms: number; event: DoseEvent }>();
+    for (const day of byDay.keys()) {
+        for (const row of matchDay(day)) {
+            if (row.event && !matched.has(row.slot))
+                matched.set(row.slot, { slot: row.slot, ms: row.ms, event: row.event });
         }
     }
-    return matched;
+    return [...matched.values()];
 }
 
 /** Forecasts and exported reminders both account for any dose already in the log. */
-export function handledPlanSlots(item: AgendaItem, events: DoseEvent[], nowMs: number): string[] {
-    const today = localPlanDay(nowMs);
-    const todayStart = wallTime(today, '00:00') / HOUR_MS;
+export function handledPlanSlots(item: AgendaItem, events: DoseEvent[], nowMs: number, lookbackDays = 0): string[] {
+    const firstDay = dayString(dayNumber(localPlanDay(nowMs)) - lookbackDays);
+    const firstDayStart = wallTime(firstDay, '00:00') / HOUR_MS;
     const skipped =
         item.outcomes
-            ?.filter(outcome => outcome.eventId === null && outcome.slot.slice(0, 10) >= today)
+            ?.filter(outcome => outcome.eventId === null && outcome.slot.slice(0, 10) >= firstDay)
             .map(outcome => outcome.slot) ?? [];
     const logged = matchPlanDoses(
         item,
-        events.filter(dose => dose.timeH >= todayStart),
+        events.filter(dose => dose.timeH >= firstDayStart),
         nowMs / HOUR_MS,
     );
     return [...skipped, ...logged.map(row => row.slot)];

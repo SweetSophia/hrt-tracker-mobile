@@ -5,14 +5,16 @@ import androidx.webkit.WebViewFeature;
 import com.getcapacitor.*;
 import com.getcapacitor.annotation.CapacitorPlugin;
 import java.util.Collections;
-import java.util.concurrent.*;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import org.json.JSONException;
 import org.json.JSONObject;
 
 /** Qualified bundled Android UI only. No file, alias, backend, or reset API. */
 @CapacitorPlugin(name = "HrtNativeStorage")
 public final class HrtNativeStoragePlugin extends Plugin {
-    private final ExecutorService io = Executors.newSingleThreadExecutor();
+    // A replacement Activity must read after any write admitted by the old bridge.
+    private static final ExecutorService IO = Executors.newSingleThreadExecutor();
     private EncryptedRecordStore records;
     private NativeSecretStore secrets;
     private boolean supported;
@@ -49,37 +51,32 @@ public final class HrtNativeStoragePlugin extends Plugin {
             // Capacitor supplies a separately parsed options object for each call.
             // Decode its (potentially large) payload on IO, not the WebView thread.
             final JSONObject request = call.getData();
-            try {
-                io.execute(() -> {
-                    if (destroyed) {
-                        call.reject("Native storage unavailable.", "STORAGE_UNAVAILABLE");
-                        return;
-                    }
-                    try {
-                        String payload = StorageBridgeProtocol.execute(request, records, secrets);
-                        call.resolve(new JSObject().put("version", 1).put("payload", payload));
-                    } catch (RecordProtocol.StaleRevisionException stale) {
-                        call.reject("Records changed; refresh before trying again.", "STALE_REVISION");
-                    } catch (IllegalArgumentException | JSONException invalid) {
-                        call.reject("Invalid storage request.", "INVALID_STORAGE_REQUEST");
-                    } catch (Exception | LinkageError unavailable) {
-                        // No Throwable argument: Capacitor must not log plaintext or paths.
-                        call.reject("Native storage unavailable; existing data preserved.", "STORAGE_UNAVAILABLE");
-                    }
-                });
-            } catch (RejectedExecutionException closed) {
-                call.reject("Native storage unavailable.", "STORAGE_UNAVAILABLE");
-            }
+            IO.execute(() -> {
+                if (destroyed) {
+                    call.reject("Native storage unavailable.", "STORAGE_UNAVAILABLE");
+                    return;
+                }
+                try {
+                    String payload = StorageBridgeProtocol.execute(request, records, secrets);
+                    call.resolve(new JSObject().put("version", 1).put("payload", payload));
+                } catch (RecordProtocol.StaleRevisionException stale) {
+                    call.reject("Records changed; refresh before trying again.", "STALE_REVISION");
+                } catch (IllegalArgumentException | JSONException invalid) {
+                    call.reject("Invalid storage request.", "INVALID_STORAGE_REQUEST");
+                } catch (Exception | LinkageError unavailable) {
+                    // No Throwable argument: Capacitor must not log plaintext or paths.
+                    call.reject("Native storage unavailable; existing data preserved.", "STORAGE_UNAVAILABLE");
+                }
+            });
         });
     }
 
     @Override protected void handleOnDestroy() {
         if (destroyed) return;
         destroyed = true;
-        // Already running operations finish before close; queued work is rejected.
-        io.execute(() -> {
+        // Already running operations finish before close. Queued work from this bridge is rejected.
+        IO.execute(() -> {
             try { records.close(); } catch (Exception ignored) { /* Never log stored data. */ }
         });
-        io.shutdown();
     }
 }

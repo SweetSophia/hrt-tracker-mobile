@@ -1,19 +1,26 @@
 import type { BackPort } from '../platform/contracts/lifecycle';
 
-export const BACK_PRIORITY = { form: 10, input: 20, prompt: 30 } as const;
+export const BACK_PRIORITY = { reminder: 5, form: 10, input: 20, prompt: 30 } as const;
 
 /** Explicit owners keep one native Back from closing an interaction and navigating underneath it. */
 export class BackOwners {
     private owners: { priority: number; handle: () => void }[] = [];
+    private listeners = new Set<() => void>();
+    subscribe = (listener: () => void): (() => void) => {
+        this.listeners.add(listener);
+        return () => this.listeners.delete(listener);
+    };
     register(priority: number, handle: () => void): () => void {
         const owner = { priority, handle };
         this.owners.push(owner);
+        for (const listener of this.listeners) listener();
         return () => {
             this.owners = this.owners.filter(item => item !== owner);
+            for (const listener of this.listeners) listener();
         };
     }
-    hasActiveOwner(): boolean {
-        return this.owners.length > 0;
+    hasActiveOwner(minimumPriority = Number.NEGATIVE_INFINITY): boolean {
+        return this.owners.some(owner => owner.priority >= minimumPriority);
     }
     handle(): boolean {
         let selected: (typeof this.owners)[number] | undefined;
