@@ -7,7 +7,7 @@
 - **Edit a dose entry from Overview.** Tap **Edit** beside the quick log button to record the dose or patch release rate you used. The edit applies to that entry. Talk to your clinician before changing your treatment plan.
 - **Protect a complete backup with a password.** In **Settings → Data management**, open **Export data** under **Backups** and choose **Password-protected complete backup**. It includes records from both tracker modes, plus plans, supplies, calibration, and portable settings. To merge records, open **Import data** under **Backups**. Under **Select JSON file**, choose the complete backup JSON, unlock it with its password, then confirm **Merge**. For a records-only JSON file, **Replace** overwrites existing records. To replace this device's records and settings from a backup, use the separate **Replace this device from a complete backup** entry.
 
-Requires Android 7.0 or later. To update from 1.5.0, open the signed APK and tap **Update**. Your records carry over. [Download the signed Android APK](https://github.com/SweetSophia/hrt-tracker-mobile/releases/download/android-v1.6.0/hrt-tracker-1.6.0.apk). If 1.6.0 is still a draft, find the current signed APK under [Android 1.x releases](https://github.com/SweetSophia/hrt-tracker-mobile/releases?q=tag%3Aandroid-v1+draft%3Afalse+prerelease%3Afalse).
+Requires Android 7.0 or later. To update from 1.5.0, open the signed APK and tap **Update**. Your records carry over. [Download the signed Android APK](https://github.com/SweetSophia/hrt-tracker-mobile/releases/download/android-v1.6.0/hrt-tracker-1.6.0.apk).
 
 <details>
 <summary>English screenshots</summary>
@@ -28,7 +28,7 @@ These examples use synthetic records.
 - **在「概览」编辑本次用药记录。** 点快捷记录按钮旁边的「编辑」，就能填入实际使用的剂量或贴片释放速率。修改只会应用到本次记录。如需调整治疗方案，请先咨询医生。
 - **给完整备份加个密码。** 打开「设置 → 数据管理」，在「备份」下点「导出数据」，再选「用密码保护的完整备份」。两种模式的记录、用药方案、药量库存、校准数据和可恢复的设置都会一起保存。要合并记录，在「备份」下打开「导入数据」，点「选择 JSON 文件」，选取完整备份的 JSON 文件，输入备份密码解锁，再确认「合并」。如果 JSON 文件只含记录，确认「替换」会覆盖现有记录。要用备份替换本机的记录和设置，请使用单独的「用完整备份替换本机」入口。
 
-支持 Android 7.0 及以上版本。从 1.5.0 升级时，打开安装包点「更新」，原有记录会保留。[下载已签名的安卓安装包](https://github.com/SweetSophia/hrt-tracker-mobile/releases/download/android-v1.6.0/hrt-tracker-1.6.0.apk)。如果 1.6.0 还没发布，可以到 [Android 1.x 发行版](https://github.com/SweetSophia/hrt-tracker-mobile/releases?q=tag%3Aandroid-v1+draft%3Afalse+prerelease%3Afalse)下载目前可用的安装包。
+支持 Android 7.0 及以上版本。从 1.5.0 升级时，打开安装包点「更新」，原有记录会保留。[下载已签名的安卓安装包](https://github.com/SweetSophia/hrt-tracker-mobile/releases/download/android-v1.6.0/hrt-tracker-1.6.0.apk)。
 
 <details>
 <summary>简体中文截图</summary>

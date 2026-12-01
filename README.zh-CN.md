@@ -17,7 +17,7 @@
 
 ## 下载 Android 版
 
-在 [Android 1.x 发行版](https://github.com/SweetSophia/hrt-tracker-mobile/releases?q=tag%3Aandroid-v1+draft%3Afalse+prerelease%3Afalse)中打开最新版本，从 **Assets** 下载已签名的 `.apk`。每个版本都有英文和简体中文更新说明。
+[下载已签名的 Android 安装包（1.6.0）](https://github.com/SweetSophia/hrt-tracker-mobile/releases/download/android-v1.6.0/hrt-tracker-1.6.0.apk) · [查看英文和简体中文更新说明](https://github.com/SweetSophia/hrt-tracker-mobile/releases/tag/android-v1.6.0)
 
 HRT Tracker 支持 Android 7.0 及以上版本。桌面快捷方式需要 Android 7.1 或更新版本，手机桌面也要支持应用快捷方式。如果已经装过正式版或 **HRT Tracker** 签名测试版，打开安装包，点“更新”就行。Android 包名为 `org.askarys.hrttracker`。iPhone 版计划在后续阶段推出。
 
@@ -32,7 +32,7 @@ npm run build:mobile:offline-beta
 ./android/gradlew -p android -PofflineBeta :app:assembleOfflineBeta
 ```
 
-预览版 APK 位于 `android/app/build/outputs/apk/offlineBeta/app-offlineBeta.apk`，以调试包名 `org.askarys.hrttracker.spike.offlinebeta` 安装。以上命令只构建调试预览目标；正式版目标（`org.askarys.hrttracker`）的对齐与签名步骤见上文构建和签名指南。运行 `npm test` 执行单元测试，运行 `npm run test:e2e:mobile` 在浏览器中验证移动版构建。
+预览版 APK 位于 `android/app/build/outputs/apk/offlineBeta/app-offlineBeta.apk`，以调试包名 `org.askarys.hrttracker.spike.offlinebeta` 安装。以上命令只构建调试预览目标；正式版目标（`org.askarys.hrttracker`）的对齐与签名步骤见 [Android 签名指南](./docs/mobile/15-offline-beta-preview.md#build-and-sign-the-release-apk)。运行 `npm test` 执行单元测试，运行 `npm run test:e2e:mobile` 在浏览器中验证移动版构建。
 
 欢迎参与 Android 测试、报告问题、翻译、反馈无障碍问题，也欢迎贡献设计、文档和代码。请参阅[贡献指南](./CONTRIBUTING.md)或[提交问题](https://github.com/SweetSophia/hrt-tracker-mobile/issues/new/choose)。反馈问题时请使用示例记录。
 

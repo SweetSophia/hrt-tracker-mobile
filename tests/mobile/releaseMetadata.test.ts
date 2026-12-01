@@ -28,14 +28,13 @@ function readVersion(file: string) {
 
 const version = readVersion('mobile/version.json');
 const release = 'https://github.com/SweetSophia/hrt-tracker-mobile/releases';
-// Keep downloads on the published Android family while a new version is still a draft.
-const androidReleases = `${release}?q=tag%3Aandroid-v1+draft%3Afalse+prerelease%3Afalse`;
-const apk = `${release}/download/android-v${version.versionName}/hrt-tracker-${version.versionName}.apk`;
+const releaseTag = `android-v${version.versionName}`;
+const releasePage = `${release}/tag/${releaseTag}`;
+const apk = `${release}/download/${releaseTag}/hrt-tracker-${version.versionName}.apk`;
 const notes = `docs/releases/android-${version.versionName}.md`;
 const verification = `docs/releases/android-${version.versionName}-verification.md`;
 
 const links = (text: string): string[] => [...text.matchAll(/\[[^\]]*\]\(([^)]+)\)/g)].map(match => match[1]);
-const releaseLinks = (text: string): string[] => links(text).filter(link => link.startsWith(release));
 // A second-level section, selected by its heading alone: a release link in
 // historical prose or in another section neither satisfies nor fails it.
 const section = (text: string, heading: string): string =>
@@ -50,20 +49,16 @@ describe('Android release metadata', () => {
     it.each([
         ['README.md', 'Download for Android'],
         ['README.zh-CN.md', '下载 Android 版'],
-    ])('%s links to the published stable Android release family', (file, heading) => {
-        const download = section(read(file), heading);
-        expect(links(download), `${file} (${heading}) should link only to stable Android releases`).toEqual([
-            androidReleases,
-        ]);
-        expect(download, `${file} (${heading}) contains a version-pinned release URL or APK filename`).not.toMatch(
-            /\breleases\/(?:download|tag)\b|\bhrt-tracker-\d+(?:\.\d+){2}\.apk\b/i,
-        );
+    ])('%s links to the signed APK and release page for the current Android version', (file, heading) => {
+        const found = links(section(read(file), heading));
+        const apkLinks = found.filter(link => /\.apk(?:[?#]|$)/i.test(link));
+        expect(apkLinks, `${file} (${heading}) should link to the current signed Android APK`).toEqual([apk]);
+        expect(found, `${file} (${heading}) should link to the matching Android release page`).toContain(releasePage);
     });
 
     it.each(['English', '简体中文'])('the %s release notes offer the current APK', heading => {
-        const found = releaseLinks(section(read(notes), heading));
-        expect(found, `${notes} (${heading}) has no release link`).not.toHaveLength(0);
-        expect(found, `${notes} (${heading}) advertises a stale APK`).toContain(apk);
+        const found = links(section(read(notes), heading));
+        expect(found, `${notes} (${heading}) should link to the current signed Android APK`).toContain(apk);
     });
 
     it('publishes the APK SHA-256 that the verification record verified', () => {

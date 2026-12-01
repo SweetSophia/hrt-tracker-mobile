@@ -20,11 +20,11 @@ By taking part you agree to follow our [Code of Conduct](./CODE_OF_CONDUCT.md).
   **报告问题**：使用 _Bug report_ 模板提交 issue。
 
 - **Test the Android app**: install the
-  [latest APK](https://github.com/SweetSophia/hrt-tracker-mobile/releases/latest)
+  [signed APK from the README](./README.md#download-for-android)
   and report problems with the _Bug report_ template, including your device
   and Android version.
 
-  **测试安卓应用**：安装[最新 APK](https://github.com/SweetSophia/hrt-tracker-mobile/releases/latest)，
+  **测试安卓应用**：从 [README 的 Android 下载一节](./README.zh-CN.md#下载-android-版)安装已签名的 APK，
   使用 _Bug report_ 模板报告问题，注明设备与 Android 版本。
 
 - **Ask about an estimate**: if the modelled concentration looks far from your
