@@ -17,7 +17,7 @@ English · [简体中文](./README.zh-CN.md)
 
 ## Download for Android
 
-[Download the signed Android APK (1.5.0)](https://github.com/SweetSophia/hrt-tracker-mobile/releases/download/android-v1.5.0/hrt-tracker-1.5.0.apk) · [Release notes in English and Simplified Chinese](https://github.com/SweetSophia/hrt-tracker-mobile/releases/tag/android-v1.5.0)
+[Download the signed Android APK (1.6.0)](https://github.com/SweetSophia/hrt-tracker-mobile/releases/download/android-v1.6.0/hrt-tracker-1.6.0.apk) · [Release notes in English and Simplified Chinese](https://github.com/SweetSophia/hrt-tracker-mobile/releases/tag/android-v1.6.0)
 
 HRT Tracker runs on Android 7.0 or newer. The shortcut requires Android 7.1 or newer and a compatible launcher. To update an earlier signed release or the private **HRT Tracker** beta, open the APK and choose **Update**. The Android package ID is `org.askarys.hrttracker`. An iPhone version is planned.
 
@@ -32,7 +32,7 @@ npm run build:mobile:offline-beta
 ./android/gradlew -p android -PofflineBeta :app:assembleOfflineBeta
 ```
 
-The preview APK is at `android/app/build/outputs/apk/offlineBeta/app-offlineBeta.apk` and installs as the debug package `org.askarys.hrttracker.spike.offlinebeta`. These commands build the debug preview target only; the release target (`org.askarys.hrttracker`) is aligned and signed with the project keystore as described in the build and signing guide above. Run `npm test` for unit tests and `npm run test:e2e:mobile` for browser checks of the mobile bundle.
+The preview APK is at `android/app/build/outputs/apk/offlineBeta/app-offlineBeta.apk` and installs as the debug package `org.askarys.hrttracker.spike.offlinebeta`. These commands build the debug preview target only; the release target (`org.askarys.hrttracker`) is aligned and signed with the project keystore as described in the [Android signing guide](./docs/mobile/15-offline-beta-preview.md#build-and-sign-the-release-apk). Run `npm test` for unit tests and `npm run test:e2e:mobile` for browser checks of the mobile bundle.
 
 Android testing, issue reports, translations, accessibility feedback, design, documentation, and code are welcome. Start with the [contributor guide](./CONTRIBUTING.md) or [open an issue](https://github.com/SweetSophia/hrt-tracker-mobile/issues/new/choose). Use sample records when reporting a problem.
 
