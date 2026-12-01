@@ -6,10 +6,10 @@ English · [简体中文](./README.zh-CN.md)
 
 ## Android features
 
-### Doses and reminders
+### Doses, reminders, and planning
 
-- **Dose times and calendar export.** Set a local time for each dose in **Medication plan**. Export the schedule to your calendar, and log or skip each dose separately from Overview. A new plan can start today. Changes to an existing timed schedule start tomorrow.
-- **Offline dose reminders.** Turn on **Dose reminders** in **Settings → General** and allow notifications. Discreet Android notifications follow the schedule in your active tracker mode. Tap a reminder to open the matching dose and review it before logging.
+- **Dose times and calendar export.** Set a local time for each dose in **Medication plan** and log or skip each dose separately from Overview. A new plan can start today. Changes to an existing timed schedule start tomorrow. Tap **Remind me in my calendar** to save an `.ics` file, then open it to add the events to your calendar. Export a fresh file when the schedule changes.
+- **Offline dose reminders.** Turn on **Dose reminders** in **Settings → General** and allow notifications. The app schedules reminders for your active tracker mode. Notifications use generic text to keep medication names and doses private. Tap a reminder to review the matching dose before logging it. Android may deliver reminders late when precise timing is unavailable. Tap **Allow precise timing** when shown to open Android's alarm permission settings.
 - **Edit a dose from Overview.** Tap **Edit** next to the logging button to record the dose or patch release rate you used for that entry.
 - **Charts and planning.** View estimated hormone levels over time, compare estimates with labs, and use medication plans, supplies, and what-if forecasts. When logging a patch change, you can record removing the previous patch in the same step.
 
