@@ -1,11 +1,11 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import { PromptPlace, useInlineHost } from '../contexts/DialogContext';
 import { useTranslation } from '../contexts/LanguageContext';
+import { DOSE_MG_MAX } from '../domain/constants';
 import { Route } from '../domain/types';
 import { useEscape } from '../hooks/useEscape';
 import { useNativeBackOwner } from '../hooks/useNativeBackOwner';
 import { LOCALE_MAP } from '../utils/helpers';
-import { type PlanItem, planPatchRate } from '../utils/plan';
+import { type PlanItem, planPatchRate, validPlanDoseAmount } from '../utils/plan';
 import { formatRecordDecimal, parseRecordDecimal } from '../utils/recordDecimal';
 import { loggingHeaderAction, loggingHeaderActionAccent } from './PageHeader';
 
@@ -15,6 +15,7 @@ export function PlanDoseActions({
     item,
     description,
     editing,
+    editDisabled,
     quiet,
     onEdit,
     onDone,
@@ -22,6 +23,7 @@ export function PlanDoseActions({
     item: PlanItem;
     description: string;
     editing: boolean;
+    editDisabled: boolean;
     quiet?: boolean;
     onEdit: (trigger: HTMLButtonElement) => void;
     onDone: () => void;
@@ -32,9 +34,10 @@ export function PlanDoseActions({
             {item.route !== Route.patchRemove && (
                 <button
                     type="button"
-                    className={secondaryAction}
+                    className={`${secondaryAction} disabled:opacity-50`}
                     aria-describedby={description}
                     aria-expanded={editing}
+                    disabled={editDisabled}
                     onClick={event => onEdit(event.currentTarget)}
                 >
                     {t('plan.edit_dose')}
@@ -55,27 +58,27 @@ export function PlanDoseActions({
 
 export default function PlanDoseEditor({
     item,
-    trigger,
+    description,
+    saving,
+    saveFailed,
     onSave,
-    onClose,
+    onCancel,
 }: {
     item: PlanItem;
-    trigger: HTMLButtonElement;
-    onSave: (amount: number) => Promise<boolean>;
-    onClose: () => void;
+    description: string;
+    saving: boolean;
+    saveFailed: boolean;
+    onSave: (amount: number) => void;
+    onCancel: () => void;
 }) {
     const { t, lang } = useTranslation();
     const locale = LOCALE_MAP[lang] ?? 'en-US';
     const rate = planPatchRate(item);
     const [amount, setAmount] = useState(() => formatRecordDecimal(rate ?? item.doseMG, locale));
-    const [saving, setSaving] = useState(false);
-    const [saveFailed, setSaveFailed] = useState(false);
-    const busy = useRef(false);
     const input = useRef<HTMLInputElement>(null);
-    const host = useInlineHost(true, undefined, trigger);
     const id = useId();
     const parsed = parseRecordDecimal(amount, locale);
-    const valid = parsed.kind === 'number' && parsed.value > 0;
+    const valid = parsed.kind === 'number' && validPlanDoseAmount(rate === undefined ? 'mg' : 'rate', parsed.value);
     const field =
         rate !== undefined
             ? 'field.patch_rate'
@@ -86,105 +89,76 @@ export default function PlanDoseEditor({
         parsed.kind === 'invalid'
             ? t('error.decimalFormat').replace('{example}', formatRecordDecimal(1.5, locale))
             : parsed.kind === 'number' && !valid
-              ? t('error.nonPositive')
+              ? parsed.value <= 0
+                  ? t('error.nonPositive')
+                  : t('plan.edit_dose_limit').replace('{max}', formatRecordDecimal(DOSE_MG_MAX, locale))
               : null;
-    const cancel = () => {
-        if (busy.current) return;
-        if (trigger.isConnected) trigger.focus({ preventScroll: true });
-        onClose();
-    };
 
-    useEscape(cancel);
-    useNativeBackOwner(cancel);
+    useEscape(onCancel);
+    useNativeBackOwner(onCancel);
     useEffect(() => {
-        if (host === undefined) return;
         input.current?.focus({ preventScroll: true });
         input.current?.select();
         input.current?.scrollIntoView({ block: 'nearest' });
-    }, [host]);
-
-    const save = async () => {
-        if (busy.current || !valid) return;
-        busy.current = true;
-        setSaving(true);
-        setSaveFailed(false);
-        try {
-            if (await onSave(parsed.value)) {
-                onClose();
-                return;
-            }
-        } catch {
-            // Keep the draft available after a failed write.
-        } finally {
-            busy.current = false;
-            setSaving(false);
-        }
-        setSaveFailed(true);
-        input.current?.focus();
-    };
+    }, []);
+    useEffect(() => {
+        if (saveFailed) input.current?.focus({ preventScroll: true });
+    }, [saveFailed]);
 
     return (
-        <PromptPlace host={host}>
-            <form
-                className="inline-prompt m-appear"
-                aria-labelledby={`${id}-title`}
-                aria-busy={saving}
-                onSubmit={event => {
-                    event.preventDefault();
-                    void save();
-                }}
-            >
-                <div className="inline-prompt-text">
-                    <p className="inline-prompt-title" id={`${id}-title`}>
-                        {t('modal.dose.edit_title')}
+        <form
+            className="inline-prompt m-appear"
+            aria-labelledby={`${id}-title`}
+            aria-describedby={description}
+            aria-busy={saving}
+            onSubmit={event => {
+                event.preventDefault();
+                if (valid && !saving) onSave(parsed.value);
+            }}
+        >
+            <div className="inline-prompt-text">
+                <p className="inline-prompt-title" id={`${id}-title`}>
+                    {t('modal.dose.edit_title')}
+                </p>
+                <label className="mt-1 block text-xs text-muted" htmlFor={id}>
+                    {t(field)}
+                </label>
+                <input
+                    ref={input}
+                    id={id}
+                    className="input-base"
+                    type="text"
+                    inputMode="decimal"
+                    value={amount}
+                    readOnly={saving}
+                    aria-invalid={amountError ? true : undefined}
+                    aria-describedby={amountError ? `${id}-error` : undefined}
+                    onChange={event => setAmount(event.target.value)}
+                />
+                {amountError && (
+                    <p id={`${id}-error`} className="field-hint is-error">
+                        {amountError}
                     </p>
-                    <label className="mt-1 block text-xs text-muted" htmlFor={id}>
-                        {t(field)}
-                    </label>
-                    <input
-                        ref={input}
-                        id={id}
-                        className="input-base"
-                        type="text"
-                        inputMode="decimal"
-                        value={amount}
-                        readOnly={saving}
-                        aria-invalid={amountError ? true : undefined}
-                        aria-describedby={amountError ? `${id}-error` : undefined}
-                        onChange={event => {
-                            setAmount(event.target.value);
-                            setSaveFailed(false);
-                        }}
-                    />
-                    {amountError && (
-                        <p id={`${id}-error`} className="field-hint is-error">
-                            {amountError}
-                        </p>
-                    )}
-                    {saveFailed && (
-                        <p role="alert" className="field-hint is-error">
-                            {t('storage.save_failed')}
-                        </p>
-                    )}
-                </div>
-                <div className="inline-prompt-actions max-w-full flex-wrap justify-end">
-                    <button
-                        type="button"
-                        className="btn-secondary btn-sm logging-touch-target"
-                        disabled={saving}
-                        onClick={cancel}
-                    >
-                        {t('btn.cancel')}
-                    </button>
-                    <button
-                        type="submit"
-                        className="btn-primary btn-sm logging-touch-target"
-                        disabled={!valid || saving}
-                    >
-                        {t('btn.save')}
-                    </button>
-                </div>
-            </form>
-        </PromptPlace>
+                )}
+                {saveFailed && (
+                    <p role="alert" className="field-hint is-error">
+                        {t('storage.save_failed')}
+                    </p>
+                )}
+            </div>
+            <div className="inline-prompt-actions max-w-full flex-wrap justify-end">
+                <button
+                    type="button"
+                    className="btn-secondary btn-sm logging-touch-target"
+                    disabled={saving}
+                    onClick={onCancel}
+                >
+                    {t('btn.cancel')}
+                </button>
+                <button type="submit" className="btn-primary btn-sm logging-touch-target" disabled={!valid || saving}>
+                    {t('home.empty_cta')}
+                </button>
+            </div>
+        </form>
     );
 }

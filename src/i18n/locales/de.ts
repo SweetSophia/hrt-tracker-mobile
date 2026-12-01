@@ -331,6 +331,7 @@ export const DE = {
     'plan.due_partial': 'Heute {done} von {total} erledigt',
     'plan.due_interval': 'Heute fällig',
     'plan.edit_dose': 'Bearbeiten',
+    'plan.edit_dose_limit': 'Gib eine Dosis von höchstens {max} mg ein.',
     'plan.taken': 'Für heute erledigt',
     'plan.rest_yesterday': 'Gestern erledigt, heute keine',
     'plan.rest': 'Heute keine, nächste am {day}',

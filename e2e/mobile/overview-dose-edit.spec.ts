@@ -1,24 +1,25 @@
 import { expect, test, type Page } from '@playwright/test';
+import { WEB_STORE_LOCK } from '../../src/platform/web/recordStore';
 import { baseStorage, confirmDialog, readStorage, seedStorage, type DoseEventFixture } from '../helpers';
 
 test.use({ viewport: { width: 360, height: 800 }, hasTouch: true, timezoneId: 'UTC' });
 
 const day = '2026-03-04';
 const now = Date.parse(`${day}T12:15:40Z`);
+const cpa = {
+    id: 'daily-cpa',
+    route: 'oral',
+    ester: 'CPA',
+    doseMG: 25,
+    extras: {},
+    everyDays: 1,
+    timesPerDay: 1,
+};
 const doseRecords = async (page: Page) => (await readStorage<DoseEventFixture[]>(page, 'hrt-events')) ?? [];
 
 test('edits one daily dose before saving and keeps the usual amount for Done', async ({ context, page }, info) => {
-    const plan = {
-        id: 'daily-cpa',
-        route: 'oral',
-        ester: 'CPA',
-        doseMG: 25,
-        extras: {},
-        everyDays: 1,
-        timesPerDay: 1,
-    };
     await page.clock.setFixedTime(now);
-    await seedStorage(context, baseStorage({ 'hrt-plan': JSON.stringify([plan]) }));
+    await seedStorage(context, baseStorage({ 'hrt-plan': JSON.stringify([cpa]) }));
     await page.goto('/');
 
     const edit = page.getByRole('button', { name: 'Edit', exact: true });
@@ -34,7 +35,7 @@ test('edits one daily dose before saving and keeps the usual amount for Done', a
 
     const editor = page.getByRole('form', { name: 'Edit dose' });
     const amount = editor.getByRole('textbox', { name: 'Dose (mg)', exact: true });
-    const save = editor.getByRole('button', { name: 'Save', exact: true });
+    const save = editor.getByRole('button', { name: 'Log a dose', exact: true });
 
     await edit.tap();
     await expect(amount).toHaveValue('25');
@@ -43,6 +44,9 @@ test('edits one daily dose before saving and keeps the usual amount for Done', a
     await page.screenshot({ path: info.outputPath('overview-dose-editor.png'), animations: 'disabled' });
     await amount.fill('-1');
     await expect(save).toBeDisabled();
+    await amount.fill('10001');
+    await expect(save).toBeDisabled();
+    await expect(amount).toHaveAccessibleDescription(/10000 mg/);
     await amount.fill('12.5');
     await editor.getByRole('button', { name: 'Cancel', exact: true }).tap();
     await expect(editor).toHaveCount(0);
@@ -58,7 +62,8 @@ test('edits one daily dose before saving and keeps the usual amount for Done', a
         .poll(() => doseRecords(page))
         .toEqual([expect.objectContaining({ route: 'oral', ester: 'CPA', doseMG: 12.5, timeH: now / 3_600_000 })]);
     await expect(edit).toHaveCount(0);
-    expect(await readStorage(page, 'hrt-plan')).toEqual([plan]);
+    await expect(page.getByRole('button', { name: /Cyproterone acetate.*Edit dose/ })).toBeFocused();
+    expect(await readStorage(page, 'hrt-plan')).toEqual([cpa]);
 
     await page.clock.setFixedTime(now + 24 * 3_600_000);
     await page.reload();
@@ -105,7 +110,7 @@ test('saves an adjusted patch rate against the timed slot and undoes the replace
     const rate = editor.getByRole('textbox', { name: 'Rate (µg/day)', exact: true });
     await expect(rate).toHaveValue('100');
     await rate.fill('75');
-    await editor.getByRole('button', { name: 'Save', exact: true }).tap();
+    await editor.getByRole('button', { name: 'Log a dose', exact: true }).tap();
 
     await expect(slot).toContainText('Logged');
     await expect.poll(() => doseRecords(page)).toHaveLength(3);
@@ -122,4 +127,79 @@ test('saves an adjusted patch rate against the timed slot and undoes the replace
     await slot.getByRole('button', { name: 'Undo', exact: true }).tap();
     await expect.poll(() => doseRecords(page)).toEqual([previous]);
     await expect(slot.getByRole('button', { name: 'Edit', exact: true })).toBeVisible();
+});
+
+const twiceDaily = {
+    ...cpa,
+    timesPerDay: 2,
+    schedule: [{ effectiveOn: day, firstDay: day, everyDays: 1, timesPerDay: 2, clockTimes: ['08:00', '16:00'] }],
+};
+
+test('keeps the timed editor inside its slot and discards an expired confirmation', async ({ context, page }) => {
+    await page.clock.install({ time: now });
+    await seedStorage(context, baseStorage({ 'hrt-plan': JSON.stringify([twiceDaily]) }));
+    await page.goto('/');
+
+    const first = page.getByRole('listitem').filter({ hasText: '08:00' });
+    const later = page.getByRole('listitem').filter({ hasText: '16:00' });
+    const edit = (row: typeof first) => row.getByRole('button', { name: 'Edit', exact: true });
+    const form = page.getByRole('form', { name: 'Edit dose' });
+    await edit(later).tap();
+    await later.getByRole('button', { name: 'Skip', exact: true }).tap();
+    await expect(later).toContainText('Skipped');
+    await confirmDialog(page, 'Edit');
+    await expect(form).toHaveCount(0);
+    expect(await doseRecords(page)).toEqual([]);
+
+    await edit(first).tap();
+    await expect(first.getByRole('form', { name: 'Edit dose' })).toBeVisible();
+    await expect(form).toHaveAccessibleDescription(/Cyproterone acetate.*08:00/);
+    await page.clock.fastForward(24 * 3600000);
+    await expect(form).toHaveCount(0);
+    await expect(edit(first)).toBeEnabled();
+    expect(await doseRecords(page)).toEqual([]);
+});
+
+test('keeps a failed draft when Edit is pressed during its pending write', async ({ context, page }) => {
+    const another = { ...cpa, id: 'daily-e2', ester: 'E2', doseMG: 2 };
+    await page.clock.setFixedTime(now);
+    await seedStorage(context, baseStorage({ 'hrt-plan': JSON.stringify([cpa, another]) }));
+    await page.goto('/');
+
+    const editButtons = page.getByRole('button', { name: 'Edit', exact: true });
+    await editButtons.first().tap();
+    const editor = page.getByRole('form', { name: 'Edit dose' });
+    const dose = editor.getByRole('textbox');
+    await dose.fill('12.5');
+    const unlock = await page.evaluateHandle(async lock => {
+        const original = Storage.prototype.setItem;
+        Storage.prototype.setItem = function (key, value) {
+            if (key === 'hrt-events') {
+                Storage.prototype.setItem = original;
+                throw new DOMException('Synthetic dose write failure', 'AbortError');
+            }
+            original.call(this, key, value);
+        };
+        let release!: () => void;
+        const hold = new Promise<void>(resolve => (release = resolve));
+        await new Promise<void>(resolve => {
+            void navigator.locks.request(lock, async () => {
+                resolve();
+                await hold;
+            });
+        });
+        return release;
+    }, WEB_STORE_LOCK);
+    try {
+        await editor.getByRole('button', { name: 'Log a dose', exact: true }).tap();
+        await expect(editor).toHaveAttribute('aria-busy', 'true');
+        await expect(editButtons.first()).toBeDisabled();
+        await expect(editButtons.last()).toBeDisabled();
+    } finally {
+        await unlock.evaluate(release => release());
+        await unlock.dispose();
+    }
+    await expect(editor.getByRole('alert')).toContainText('Changes could not be saved');
+    await expect(dose).toHaveValue('12.5');
+    expect(await doseRecords(page)).toEqual([]);
 });

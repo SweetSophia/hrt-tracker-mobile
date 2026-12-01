@@ -102,9 +102,9 @@ for (const copy of languages) {
         await page.goto('/');
 
         for (const item of mixedPlan) {
-            const actions = page.locator(`button[aria-describedby$="-${item.id}"]`);
-            const logAction = actions.and(page.getByRole('button', { name: copy.done, exact: true }));
-            const editAction = actions.and(page.getByRole('button', { name: copy.edit, exact: true }));
+            const row = page.getByRole('group', { name: copy.plan[item.route], exact: true });
+            const logAction = row.getByRole('button', { name: copy.done, exact: true });
+            const editAction = row.getByRole('button', { name: copy.edit, exact: true });
             await expect(logAction).toBeVisible();
             await expect(logAction).toHaveAccessibleDescription(copy.plan[item.route]);
             if (item.route === 'patchRemove') await expect(editAction).toHaveCount(0);

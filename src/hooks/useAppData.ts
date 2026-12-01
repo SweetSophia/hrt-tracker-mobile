@@ -383,7 +383,7 @@ export const useAppData = (showDialog: ShowDialog, { withPrediction = false }: {
             : undefined;
         return edit({ kind: 'plan', action: 'delete', ids: [id] }, cancelPlan);
     };
-    const changePlanOccurrence = async (itemId: string, slot: string, action: PlanOccurrenceAction) => {
+    const changePlanOccurrence = async (itemId: string, slot: string | null, action: PlanOccurrenceAction) => {
         const now = Date.now();
         try {
             const receipt = await dispatch(context => planOccurrenceEdit(context, itemId, slot, action, now));

@@ -1,4 +1,4 @@
-import { DoseEvent, Ester, ExtraKey, GNRH_AGONISTS, Route, isDrugCode } from '../domain/engine';
+import { DOSE_MG_MAX, DoseEvent, Ester, ExtraKey, GNRH_AGONISTS, Route, isDrugCode } from '../domain/engine';
 import { Regimen, hormoneOf, lapseH } from './regimen';
 import {
     followingPlanDay,
@@ -382,20 +382,67 @@ export function planPatchRate(item: PlanItem): number | undefined {
         : undefined;
 }
 
-/** Record the planned medication at the tap time, with an optional one-dose amount. */
-export const planEvent = (item: PlanItem, id: string, nowMs: number, amount?: number): DoseEvent => {
-    const extras = { ...item.extras };
-    const byRate = amount !== undefined && planPatchRate(item) !== undefined;
-    if (byRate) extras[ExtraKey.releaseRateUGPerDay] = amount;
-    return {
-        id,
-        route: item.route,
-        ester: item.ester,
-        doseMG: byRate ? item.doseMG : (amount ?? item.doseMG),
-        extras,
-        timeH: nowMs / 3600000,
-    };
-};
+export type PlanDoseTarget = Pick<PlanItem, 'route' | 'ester'> & { unit: 'mg' | 'rate' };
+export type PlanDoseAdjustment = PlanDoseTarget & { amount: number };
+
+export function planDoseTarget(item: PlanItem): PlanDoseTarget {
+    return { route: item.route, ester: item.ester, unit: planPatchRate(item) === undefined ? 'mg' : 'rate' };
+}
+
+export function matchesPlanDoseTarget(item: PlanItem, target: PlanDoseTarget): boolean {
+    const current = planDoseTarget(item);
+    return (
+        item.route !== Route.patchRemove &&
+        current.route === target.route &&
+        current.ester === target.ester &&
+        current.unit === target.unit
+    );
+}
+
+export function validPlanDoseAmount(unit: PlanDoseTarget['unit'], amount: number): boolean {
+    return Number.isFinite(amount) && amount > 0 && (unit === 'rate' || amount <= DOSE_MG_MAX);
+}
+
+/** Check that Overview can still offer an edited dose for this item or slot. */
+export function canEditPlanDose(item: PlanItem, events: DoseEvent[], now: number, slot?: string): boolean {
+    if (item.route === Route.patchRemove) return false;
+    const agenda = planAgenda(item, events, now);
+    if (slot !== undefined) {
+        return agenda?.today.some(row => row.slot === slot && row.status === 'pending' && !row.scheduledEvent) ?? false;
+    }
+    const active = planScheduleOn(item.schedule, localPlanDay(now));
+    if (agenda && active?.clockTimes.length !== 0) {
+        return agenda.today.length === 0 && !!agenda.next && !agenda.offDayDose;
+    }
+    return untimedPlanProgress(item, events, now / 3600000, agenda).status.kind !== 'taken';
+}
+
+/** The dose one tap on Overview logs at the time of the tap. */
+export const planEvent = (item: PlanItem, id: string, nowMs: number): DoseEvent => ({
+    id,
+    route: item.route,
+    ester: item.ester,
+    doseMG: item.doseMG,
+    extras: { ...item.extras },
+    timeH: nowMs / 3600000,
+});
+
+export function adjustedPlanEvent(
+    item: PlanItem,
+    id: string,
+    now: number,
+    adjustment: PlanDoseAdjustment,
+): DoseEvent | null {
+    if (!matchesPlanDoseTarget(item, adjustment) || !validPlanDoseAmount(adjustment.unit, adjustment.amount))
+        return null;
+    const event = planEvent(item, id, now);
+    if (adjustment.unit === 'mg') event.doseMG = adjustment.amount;
+    else {
+        event.doseMG = 0;
+        event.extras[ExtraKey.releaseRateUGPerDay] = adjustment.amount;
+    }
+    return event;
+}
 
 /**
  * The plan in the shape the forward-looking features work with (the what-if,

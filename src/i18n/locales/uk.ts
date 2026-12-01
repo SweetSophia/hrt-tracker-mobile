@@ -328,6 +328,7 @@ export const UK = {
     'plan.due_partial': 'Сьогодні зроблено {done} з {total}',
     'plan.due_interval': 'Сьогодні за планом',
     'plan.edit_dose': 'Редагувати',
+    'plan.edit_dose_limit': 'Введіть дозу не більше {max} мг.',
     'plan.taken': 'На сьогодні все',
     'plan.rest_yesterday': 'Зроблено вчора, сьогодні нічого',
     'plan.rest': 'Сьогодні нічого, наступного разу {day}',

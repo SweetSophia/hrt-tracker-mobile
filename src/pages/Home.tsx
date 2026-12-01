@@ -34,7 +34,14 @@ import { AppTheme } from '../constants';
 import { useTranslation } from '../contexts/LanguageContext';
 import { getShareCopy } from '../i18n/share';
 import { Regimen, Supply, supplyStatus } from '../utils/regimen';
-import { PlanItem, planPatchRate, untimedPlanProgress } from '../utils/plan';
+import {
+    canEditPlanDose,
+    matchesPlanDoseTarget,
+    planDoseTarget,
+    untimedPlanProgress,
+    type PlanDoseAdjustment,
+    type PlanItem,
+} from '../utils/plan';
 import { localPlanDay, planAgenda, planScheduleOn, type PlanOccurrence } from '../utils/planOccurrences';
 import { planItemLabel, supplyLabel, dueLabel, fill, fillNodes } from '../utils/regimenText';
 import { headerAction, headerActionAccent, loggingHeaderAction } from '../components/PageHeader';
@@ -74,7 +81,11 @@ interface HomeProps {
     /** The medication plan; each item gets a line saying where today stands, and a button that logs its dose. */
     plan: PlanItem[];
     onLogPlanItem: (item: PlanItem, occurrence?: PlanOccurrence) => void;
-    onSavePlanDose: (item: PlanItem, occurrence: PlanOccurrence | undefined, amount: number) => Promise<boolean>;
+    onSavePlanDose: (
+        item: PlanItem,
+        occurrence: PlanOccurrence | undefined,
+        adjustment: PlanDoseAdjustment,
+    ) => Promise<boolean>;
     onSkipPlanOccurrence: (item: PlanItem, occurrence: PlanOccurrence, restore: boolean) => void;
     /** Doses logged from Overview that can still be undone here. */
     undoableDoseIds: string[];
@@ -139,9 +150,72 @@ const Home: React.FC<HomeProps> = ({
         occurrence?: PlanOccurrence;
         trigger: HTMLButtonElement;
     }>();
+    const [doseSaveStatus, setDoseSaveStatus] = React.useState<'saving' | 'failed'>();
+    const savingDose = doseSaveStatus === 'saving';
+    // The owner guards the whole selection, including Edit triggers outside the form.
+    const doseWritePending = React.useRef(false);
+    const focusAfterSave = React.useRef<{ trigger: HTMLButtonElement; row: Element | null } | null>(null);
+    const exactMs = plan.length ? Date.now() : 0;
+    const currentItem = doseToEdit && plan.find(item => item.id === doseToEdit.item.id);
+    const activeDoseEdit =
+        doseToEdit &&
+        currentItem &&
+        matchesPlanDoseTarget(currentItem, planDoseTarget(doseToEdit.item)) &&
+        canEditPlanDose(currentItem, events, exactMs, doseToEdit.occurrence?.slot)
+            ? doseToEdit
+            : undefined;
+    if (doseToEdit && !activeDoseEdit && !savingDose) setDoseToEdit(undefined);
+
+    React.useLayoutEffect(() => {
+        const next = focusAfterSave.current;
+        if (doseToEdit || !next) return;
+        focusAfterSave.current = null;
+        const target = next.trigger.isConnected
+            ? next.trigger
+            : next.row?.querySelector<HTMLButtonElement>('[data-plan-dose-record]');
+        target?.focus({ preventScroll: true });
+    }, [doseToEdit]);
+
     const editPlanDose = (item: PlanItem, trigger: HTMLButtonElement, occurrence?: PlanOccurrence) => {
+        // A confirmation can still be open after Skip has removed its trigger.
+        if (doseWritePending.current || !trigger.isConnected) return;
+        setDoseSaveStatus(undefined);
         setDoseToEdit(current => (current?.trigger === trigger ? undefined : { item, occurrence, trigger }));
     };
+    const cancelDoseEdit = () => {
+        if (doseWritePending.current || !activeDoseEdit) return;
+        activeDoseEdit.trigger.focus({ preventScroll: true });
+        setDoseToEdit(undefined);
+    };
+    const saveDoseEdit = async (amount: number) => {
+        if (doseWritePending.current || !activeDoseEdit) return;
+        const { item, occurrence, trigger } = activeDoseEdit;
+        const row = trigger.closest('[data-plan-dose-row]');
+        doseWritePending.current = true;
+        setDoseSaveStatus('saving');
+        try {
+            if (await onSavePlanDose(item, occurrence, { ...planDoseTarget(item), amount })) {
+                focusAfterSave.current = { trigger, row };
+                setDoseToEdit(undefined);
+                setDoseSaveStatus(undefined);
+            } else setDoseSaveStatus('failed');
+        } catch {
+            setDoseSaveStatus('failed');
+        } finally {
+            doseWritePending.current = false;
+        }
+    };
+    const doseEditor = (description: string) =>
+        activeDoseEdit && (
+            <PlanDoseEditor
+                item={activeDoseEdit.item}
+                description={description}
+                saving={savingDose}
+                saveFailed={doseSaveStatus === 'failed'}
+                onSave={amount => void saveDoseEdit(amount)}
+                onCancel={cancelDoseEdit}
+            />
+        );
 
     // Warn on how much medication was actually logged (a hard fact).
     const doseAdvisory = React.useMemo(() => getDoseAdvisory(events), [events]);
@@ -554,8 +628,6 @@ const Home: React.FC<HomeProps> = ({
                         {showPlanBlock && (
                             <div className={hasReading || hasAdvisory ? 'mt-2' : ''}>
                                 {plan.map(item => {
-                                    // The real moment, not the minute clock: a dose tapped just now must count at once.
-                                    const exactMs = Date.now();
                                     const exactH = exactMs / 3600000;
                                     const label = planItemLabel(item, plan, t);
                                     const agenda = planAgenda(item, events, exactMs);
@@ -573,17 +645,21 @@ const Home: React.FC<HomeProps> = ({
                                             onUndo={onUndoPlanLog}
                                             onEdit={onEditEvent}
                                             editingSlot={
-                                                doseToEdit?.item.id === item.id
-                                                    ? (doseToEdit.occurrence?.slot ?? null)
+                                                activeDoseEdit?.item.id === item.id
+                                                    ? (activeDoseEdit.occurrence?.slot ?? null)
                                                     : undefined
                                             }
+                                            doseEditor={doseEditor}
+                                            editDisabled={savingDose}
                                             onEditPlanDose={(trigger, occurrence) =>
                                                 editPlanDose(item, trigger, occurrence)
                                             }
                                         />
                                     );
                                     // A clock gap can carry a timed row into a day with an active untimed plan.
-                                    if (timedRow && active?.clockTimes.length !== 0) return timedRow;
+                                    if (timedRow && active?.clockTimes.length !== 0) {
+                                        return <React.Fragment key={item.id}>{timedRow}</React.Fragment>;
+                                    }
                                     const { status: st, latestToday: loggedToday } = untimedPlanProgress(
                                         item,
                                         events,
@@ -608,7 +684,7 @@ const Home: React.FC<HomeProps> = ({
                                     // A rest day's button stays, since an injection day does
                                     // move, but it asks first: one stray tap there wrote a full
                                     // dose days early, and it shifts every estimate after it.
-                                    const editing = doseToEdit?.item.id === item.id && !doseToEdit.occurrence;
+                                    const editing = activeDoseEdit?.item.id === item.id && !activeDoseEdit.occurrence;
                                     const requestDoseAction = (action: () => void, confirmLabel: string) => {
                                         if (st.kind !== 'rest') {
                                             action();
@@ -671,58 +747,67 @@ const Home: React.FC<HomeProps> = ({
                                         </>
                                     );
                                     const untimedRow = (
-                                        <div className="flex flex-wrap items-center justify-between gap-x-3 py-1.5">
-                                            {loggedToday ? (
-                                                <button
-                                                    type="button"
-                                                    onClick={() => onEditEvent(loggedToday)}
-                                                    className="tap-target group flex min-w-0 flex-1 items-center gap-3 text-start"
-                                                >
-                                                    {text}
-                                                    <span className="sr-only">{t('modal.dose.edit_title')}</span>
-                                                </button>
-                                            ) : (
-                                                <div className="flex min-w-0 flex-1 items-center gap-3">{text}</div>
-                                            )}
-                                            {/* Undo belongs to the displayed dose. Each action is described by its drug. */}
-                                            <div className="-mr-2 ms-auto flex max-w-full flex-wrap items-center justify-end">
-                                                {loggedToday && undoableDoseIds.includes(loggedToday.id) && (
+                                        <div role="group" aria-labelledby={labelId} data-plan-dose-row>
+                                            <div className="flex flex-wrap items-center justify-between gap-x-3 py-1.5">
+                                                {loggedToday ? (
                                                     <button
                                                         type="button"
-                                                        onClick={() => onUndoPlanLog(loggedToday.id)}
-                                                        aria-describedby={labelId}
-                                                        className={`${loggingHeaderAction} ${muted} hover:bg-[var(--surface-hover)]`}
+                                                        data-plan-dose-record
+                                                        onClick={() => onEditEvent(loggedToday)}
+                                                        className="tap-target group flex min-w-0 flex-1 items-center gap-3 text-start"
                                                     >
-                                                        {t('plan.undo')}
+                                                        {text}
+                                                        <span className="sr-only">{t('modal.dose.edit_title')}</span>
                                                     </button>
+                                                ) : (
+                                                    <div className="flex min-w-0 flex-1 items-center gap-3">{text}</div>
                                                 )}
-                                                <span className="grid items-center justify-items-end">
-                                                    {!taken && (
-                                                        <span className="col-start-1 row-start-1 flex flex-wrap items-center justify-end">
-                                                            <PlanDoseActions
-                                                                item={item}
-                                                                description={labelId}
-                                                                editing={editing}
-                                                                quiet={st.kind !== 'due'}
-                                                                onEdit={trigger => {
-                                                                    const open = () => editPlanDose(item, trigger);
-                                                                    if (editing) open();
-                                                                    else requestDoseAction(open, t('plan.edit_dose'));
-                                                                }}
-                                                                onDone={() =>
-                                                                    requestDoseAction(
-                                                                        () => onLogPlanItem(item),
-                                                                        t('home.empty_cta'),
-                                                                    )
-                                                                }
-                                                            />
-                                                        </span>
+                                                {/* Undo belongs to the displayed dose. Each action is described by its drug. */}
+                                                <div className="-mr-2 ms-auto flex max-w-full flex-wrap items-center justify-end">
+                                                    {loggedToday && undoableDoseIds.includes(loggedToday.id) && (
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => onUndoPlanLog(loggedToday.id)}
+                                                            aria-describedby={labelId}
+                                                            className={`${loggingHeaderAction} ${muted} hover:bg-[var(--surface-hover)]`}
+                                                        >
+                                                            {t('plan.undo')}
+                                                        </button>
                                                     )}
-                                                    <span className="pointer-events-none col-start-1 row-start-1 px-2.5">
-                                                        <Tick on={taken} size={18} />
+                                                    <span className="grid items-center justify-items-end">
+                                                        {!taken && (
+                                                            <span className="col-start-1 row-start-1 flex flex-wrap items-center justify-end">
+                                                                <PlanDoseActions
+                                                                    item={item}
+                                                                    description={labelId}
+                                                                    editing={editing}
+                                                                    editDisabled={savingDose}
+                                                                    quiet={st.kind !== 'due'}
+                                                                    onEdit={trigger => {
+                                                                        const open = () => editPlanDose(item, trigger);
+                                                                        if (editing) open();
+                                                                        else
+                                                                            requestDoseAction(
+                                                                                open,
+                                                                                t('plan.edit_dose'),
+                                                                            );
+                                                                    }}
+                                                                    onDone={() =>
+                                                                        requestDoseAction(
+                                                                            () => onLogPlanItem(item),
+                                                                            t('home.empty_cta'),
+                                                                        )
+                                                                    }
+                                                                />
+                                                            </span>
+                                                        )}
+                                                        <span className="pointer-events-none col-start-1 row-start-1 px-2.5">
+                                                            <Tick on={taken} size={18} />
+                                                        </span>
                                                     </span>
-                                                </span>
+                                                </div>
                                             </div>
+                                            {editing && doseEditor(labelId)}
                                         </div>
                                     );
                                     return (
@@ -858,26 +943,6 @@ const Home: React.FC<HomeProps> = ({
                             <ChevronRight size={15} />
                         </button>
                     </div>
-                )}
-                {doseToEdit && (
-                    <PlanDoseEditor
-                        key={doseToEdit.occurrence?.id ?? doseToEdit.item.id}
-                        item={doseToEdit.item}
-                        trigger={doseToEdit.trigger}
-                        onSave={amount => {
-                            const item = plan.find(candidate => candidate.id === doseToEdit.item.id);
-                            if (
-                                !doseToEdit.trigger.isConnected ||
-                                !item ||
-                                item.route !== doseToEdit.item.route ||
-                                item.ester !== doseToEdit.item.ester ||
-                                (planPatchRate(item) === undefined) !== (planPatchRate(doseToEdit.item) === undefined)
-                            )
-                                return Promise.resolve(false);
-                            return onSavePlanDose(item, doseToEdit.occurrence, amount);
-                        }}
-                        onClose={() => setDoseToEdit(current => (current === doseToEdit ? undefined : current))}
-                    />
                 )}
                 {getCapabilities().remoteBackend && (
                     <CommunityVotePrompt onVote={onNavigateToCommunityVote} onSignIn={onCommunityVoteSignIn} />

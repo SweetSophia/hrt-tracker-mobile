@@ -332,6 +332,7 @@ export const EN_BASE = {
     'plan.due_partial': '{done} of {total} done today',
     'plan.due_interval': 'Due today',
     'plan.edit_dose': 'Edit',
+    'plan.edit_dose_limit': 'Enter a dose of {max} mg or less.',
     'plan.taken': 'Done for today',
     'plan.rest_yesterday': 'Done yesterday, none today',
     'plan.rest': 'None today, next {day}',
