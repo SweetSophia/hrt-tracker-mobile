@@ -7,11 +7,24 @@ The signed APK for `org.askarys.hrttracker` advances the version code from 13 to
 | `hrt-tracker-1.6.0.apk` | `9661f896662074411b977b1219261601dcf5a1377948496710c380958c6f645d` |
 | Signing certificate     | `6200ccd2efe6120d78b386298729d98d88dd5c4db4acb5c3adb3bf1d8bd2dac5` |
 
-Android's signing tool verified the v2 and v3 signatures. The certificate matches the published 1.5.0 APK. The APK passed the 16 KiB ZIP alignment check. All 223 packaged web assets matched the offline build byte for byte. All four packaged SQLCipher native libraries have a minimum ELF load alignment of 16 KiB. Android app backup, cleartext traffic, and WebView debugging are disabled.
+`apksigner verify --verbose --print-certs` verified the APK's v2 and v3 signatures and confirmed that its signing certificate matches the published 1.5.0 APK. `zipalign -c -P 16 4` passed. All 223 packaged web assets matched the offline build byte for byte.
+
+We extracted the four `lib/*/libsqlcipher.so` files from the signed APK and checked each with `readelf -lW`. Each library also matches its counterpart in the published 1.5.0 APK byte for byte.
+
+| ABI           | Minimum `LOAD` alignment |
+| ------------- | ------------------------ |
+| `arm64-v8a`   | `0x4000` (16 KiB)        |
+| `armeabi-v7a` | `0x4000` (16 KiB)        |
+| `x86`         | `0x4000` (16 KiB)        |
+| `x86_64`      | `0x4000` (16 KiB)        |
+
+`aapt2 dump xmltree` confirmed the manifest disables Android app backup and cleartext traffic. The packaged Capacitor configuration sets `android.webContentsDebuggingEnabled` to `false`.
+
+On an Android 17 Google Play emulator (API 37, x86-64 `user` image, 4 KiB pages), the signed APK cold-launched to the language picker with no active default network. While the picker was visible, `/proc/net/unix` listed 421 socket rows and contained no WebView DevTools socket for the app process. The Android 16 `userdebug` screenshot emulator exposed a DevTools socket under Chromium’s development-image policy. [Chromium WebView implementation](https://github.com/chromium/chromium/blob/133.0.6943.137/android_webview/glue/java/src/com/android/webview/chromium/SharedStatics.java#L110-L116)
 
 ## Signed offline upgrade
 
-On an Android 16 emulator with no active network, we saved a synthetic dose and lab result in the published 1.5.0 APK. Installing the signed 1.6.0 APK in place preserved the app's Android ID and first installation time. Both records were visible after a cold launch on 1.6.0.
+On an Android 16 emulator with no active network, we saved a synthetic dose and lab result in the published 1.5.0 APK. The package manager reported the same app ID and first installation time in `adb shell dumpsys package` before and after the signed 1.6.0 APK was installed in place. Both records were visible after a cold launch on 1.6.0.
 
 The signed app accepted two local dose times, displayed them as separate slots in Overview, and opened the editor for an individual dose. Android granted notification permission after we enabled dose reminders. Settings showed the option for precise timing.
 
@@ -19,6 +32,8 @@ We saved a password-protected complete backup in Android Downloads. We selected 
 
 ## Automated checks and screenshots
 
-Vitest passed 2,016 tests, with four expected failures and 20 skips. All 151 mobile browser tests and 14 focused browser tests for password-protected backups and timed plans passed. Both TypeScript projects, ESLint, Prettier, version consistency, and the Android release build passed.
+Vitest passed 2,016 tests, with four expected failures and 20 skips. All 124 desktop Chromium tests and 151 mobile browser tests passed locally. Both TypeScript projects, ESLint, Prettier, the web build (`npm run build`), and the bundle budget and precache check (`npm run size`) passed. The Android Gradle release build passed when producing the signed APK above.
 
-The eight screenshots are direct captures from the signed app on Android 16. The English and Simplified Chinese sets each show scheduled dose times, Android reminder settings, editing a dose from Overview, and password-protected complete backup. The captures use synthetic records.
+`python3 scripts/set_version.py --check` verified the upstream web and desktop versions. All six `tests/mobile/releaseMetadata.test.ts` cases passed with the published 1.5.0 metadata as the Android version baseline.
+
+The eight screenshots are direct captures from the signed app on Android 16. The English and Simplified Chinese sets each show scheduled dose times, Android reminder settings, editing a dose from Overview, and password-protected complete backup. The dose-time screenshots show the same expanded plan in both languages. Both backup screenshots use a masked synthetic password and show the enabled save button. The captures use synthetic records.

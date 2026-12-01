@@ -29,7 +29,6 @@ function readVersion(file: string) {
 const version = readVersion('mobile/version.json');
 const release = 'https://github.com/SweetSophia/hrt-tracker-mobile/releases';
 const apk = `${release}/download/android-v${version.versionName}/hrt-tracker-${version.versionName}.apk`;
-const tag = `${release}/tag/android-v${version.versionName}`;
 const notes = `docs/releases/android-${version.versionName}.md`;
 const verification = `docs/releases/android-${version.versionName}-verification.md`;
 
@@ -49,11 +48,14 @@ describe('Android release metadata', () => {
     it.each([
         ['README.md', 'Download for Android'],
         ['README.zh-CN.md', '下载 Android 版'],
-    ])('%s advertises the current APK and release tag', (file, heading) => {
-        const found = releaseLinks(section(read(file), heading));
-        expect(found, `${file} (${heading}) has no release link`).not.toHaveLength(0);
-        expect(found, `${file} (${heading}) advertises a stale APK`).toContain(apk);
-        expect(found, `${file} (${heading}) advertises a stale release tag`).toContain(tag);
+    ])('%s links to the latest public Android release', (file, heading) => {
+        const download = section(read(file), heading);
+        expect(releaseLinks(download), `${file} (${heading}) should link only to the latest release`).toEqual([
+            `${release}/latest`,
+        ]);
+        expect(download, `${file} (${heading}) contains a version-pinned release URL`).not.toMatch(
+            /\/releases\/(?:download|tag)\//i,
+        );
     });
 
     it.each(['English', '简体中文'])('the %s release notes offer the current APK', heading => {
