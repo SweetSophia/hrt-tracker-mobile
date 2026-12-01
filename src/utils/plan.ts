@@ -352,17 +352,16 @@ export function untimedPlanProgress(
     const todayH = dayStartH(nowH);
     let done = 0;
     let last: DoseEvent | undefined;
+    let latestToday: DoseEvent | undefined;
     for (const event of events) {
         if (!matchesItem(item, event) || !(event.timeH <= nowH)) continue;
-        if (event.timeH >= todayH) {
-            // Earlier doses still anchor the cadence. Today's carried dose belongs to its timed row.
-            if (carriedDoseIds.has(event.id)) continue;
-            done++;
-        }
+        // A carried dose anchors the interval, and its timed row owns the progress and edit actions.
         if (!last || event.timeH > last.timeH) last = event;
+        if (event.timeH < todayH || carriedDoseIds.has(event.id)) continue;
+        done++;
+        if (!latestToday || event.timeH > latestToday.timeH) latestToday = event;
     }
 
-    const latestToday = done ? last : undefined;
     if (rhythm.everyDays <= 1) {
         const status: PlanStatus =
             done >= rhythm.timesPerDay ? { kind: 'taken' } : { kind: 'due', done, total: rhythm.timesPerDay };
@@ -372,7 +371,7 @@ export function untimedPlanProgress(
     if (!last) return { status: { kind: 'due', done: 0, total: 1 } };
     const nextDayH = dayStartH(last.timeH + rhythm.everyDays * 24);
     if (todayH >= nextDayH) return { status: { kind: 'due', done: 0, total: 1 } };
-    return { status: { kind: 'rest', nextH: nextDayH, yesterday: last.timeH >= todayH - 24 } };
+    return { status: { kind: 'rest', nextH: nextDayH, yesterday: last.timeH < todayH && last.timeH >= todayH - 24 } };
 }
 
 /** The dose one tap on the Overview logs: the item as planned, at this moment. */

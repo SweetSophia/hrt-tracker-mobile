@@ -8,6 +8,7 @@ import {
     planEvent,
     planStatus,
     regimensFromPlan,
+    untimedPlanProgress,
     type PlanItem,
 } from '../src/utils/plan';
 import {
@@ -193,6 +194,38 @@ describe('timed medication plan', () => {
             expect(planStatus(item, [dose], now / 3600000)).toEqual({ kind: 'due', done: 0, total: 1 });
         });
 
+        it('keeps a carried weekly dose in the interval while it belongs to its timed row', () => {
+            const original = draftToItem(
+                { ...oral, freq: 'e7', clockTimes: ['23:30'] },
+                'weekly',
+                undefined,
+                at(nominalDay, '22:30'),
+            )!;
+            const item = draftToItem(
+                { ...itemToDraft(original), clockTimes: undefined },
+                original.id,
+                original,
+                at(nominalDay, '22:30'),
+            )!;
+            const logged = clock(resolvedDay, '00:32');
+            const earlierUntimed = planEvent(item, 'untimed', at(resolvedDay, '00:31'));
+            const carried = planEvent(item, 'timed', logged * 3600000);
+            item.outcomes = [{ slot: shiftedSlot, eventId: carried.id }];
+            const nextH = clock('2026-04-05', '00:00');
+
+            expect(untimedPlanProgress(item, [carried], logged)).toEqual({
+                status: { kind: 'rest', nextH, yesterday: false },
+            });
+            expect(planStatus(item, [carried], clock('2026-03-30', '00:01'))).toMatchObject({
+                kind: 'rest',
+                nextH,
+            });
+            expect(untimedPlanProgress(item, [carried, earlierUntimed], logged)).toEqual({
+                status: { kind: 'taken' },
+                latestToday: earlierUntimed,
+            });
+        });
+
         it('credits an unlinked dose on the untimed day without reserving the carried slot', () => {
             const item = switchToUntimed();
             const beforeMidnight = at(nominalDay, '22:30');
@@ -207,9 +240,11 @@ describe('timed medication plan', () => {
 
             expect(planStatus(item, events, now / 3600000)).toEqual({ kind: 'taken' });
             expect(planAgenda(item, events, now)?.today).toMatchObject([{ slot: shiftedSlot, status: 'pending' }]);
-            expect(
-                planAgenda(item, events, beforeMidnight)?.today.find(row => row.slot === shiftedSlot)?.scheduledEvent,
-            ).toBeUndefined();
+            const rowBeforeMidnight = planAgenda(item, events, beforeMidnight)?.today.find(
+                row => row.slot === shiftedSlot,
+            );
+            expect(rowBeforeMidnight).toMatchObject({ status: 'pending' });
+            expect(rowBeforeMidnight?.scheduledEvent).toBeUndefined();
             expect(rule.excludedDays).toEqual([]);
             expect(
                 resolveReminder({ planKey: rule.planKey, day, minuteOfDay }, 'transfem', [item], events, now)

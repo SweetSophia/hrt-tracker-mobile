@@ -845,6 +845,22 @@ test.describe('a daylight-saving gap that crosses midnight', () => {
         });
     }
 
+    test('asks before logging an early weekly dose after taking the carried slot', async ({ page }) => {
+        const weeklyPlan: PlanItem = {
+            ...shiftedUntimedPlan,
+            everyDays: 7,
+            schedule: shiftedUntimedPlan.schedule!.map(revision => ({ ...revision, everyDays: 7 })),
+        };
+        await launch(page, { fixtureNow, fixturePlan: [weeklyPlan] });
+        const timedRow = page.getByRole('listitem').filter({ hasText: '23:30' });
+        await timedRow.getByRole('button', { name: 'Took it', exact: true }).click();
+        await expect.poll(() => records(page)).toHaveLength(1);
+        await expect(timedRow).toContainText('Logged');
+        await page.getByRole('button', { name: 'Took it', exact: true }).click();
+        await expect(page.getByText(/The plan has none today; the next is .*Log one now anyway/)).toBeVisible();
+        expect(await records(page)).toHaveLength(1);
+    });
+
     test('keeps the active untimed plan available beside the previous day’s skipped slot', async ({ page }) => {
         const skip = { slot: `${logicalDay}T23:30`, eventId: null };
         const fixturePlan = [{ ...shiftedUntimedPlan, outcomes: [skip] }];

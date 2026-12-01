@@ -37,9 +37,12 @@ public final class ReminderDocumentTest {
             JSONObject old = new JSONObject().put("documentToken",
                 new JSONTokener(evaluate(activity, "window.sessionToken")).nextValue())
                 .put("recordRevision", 1).put("planKey", plan);
+            JSONObject snapshot = new JSONObject().put("recordRevision", 1).put("rules", rules).put("text", text);
+            syncSchedule(activity, plugin, snapshot);
+            assertEquals(1, new JSONObject(prefs.getString("config", "")).getJSONArray("rules").length());
             evaluate(activity, plugin + ".cancelPlan(" + old + ").then(() => window.canceled=true); void 0");
             waitFor(activity, "window.canceled === true");
-            DoseReminders.replace(context, rules, text, 1);
+            syncSchedule(activity, plugin, snapshot);
             assertEquals(0, new JSONObject(prefs.getString("config", "")).getJSONArray("rules").length());
 
             activity.onActivity(a -> a.getBridge().getWebView().reload());
@@ -51,15 +54,20 @@ public final class ReminderDocumentTest {
                 + "e => window.late=e.code); void 0");
             waitFor(activity, "typeof window.late === 'string'");
             assertEquals("\"REMINDERS_UNAVAILABLE\"", evaluate(activity, "window.late"));
-            JSONObject snapshot = new JSONObject().put("recordRevision", 1).put("rules", rules).put("text", text);
-            evaluate(activity, plugin + ".syncSchedule({..." + snapshot + ", documentToken:window.sessionToken})"
-                + ".then(() => window.synced=true); void 0");
-            waitFor(activity, "window.synced === true");
+            syncSchedule(activity, plugin, snapshot);
             JSONArray restored = new JSONObject(prefs.getString("config", "")).getJSONArray("rules");
             assertEquals("The new document should restore the saved plan", 1, restored.length());
             assertEquals(plan, restored.getJSONObject(0).getString("planKey"));
         } finally {
             DoseReminders.setEnabled(context, false);
         }
+    }
+
+    private static void syncSchedule(ActivityScenario<MainActivity> activity, String plugin, JSONObject snapshot)
+        throws Exception {
+        evaluate(activity, "window.synced=false; " + plugin
+            + ".syncSchedule({..." + snapshot + ", documentToken:window.sessionToken})"
+            + ".then(() => window.synced=true); void 0");
+        waitFor(activity, "window.synced === true");
     }
 }
