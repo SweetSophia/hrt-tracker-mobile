@@ -1,5 +1,8 @@
 import { expect, it, vi } from 'vitest';
 import { RecordController } from '../../src/application/recordController';
+import { Ester, Route } from '../../src/domain/types';
+import { planEdit, planOccurrenceEdit } from '../../src/records/commands';
+import { draftToItem, freshDraft } from '../../src/utils/plan';
 import {
     StaleRevisionError,
     type RecordStore,
@@ -93,6 +96,93 @@ it.each(['initialize', 'read'] as const)(
         expect(store.commit).not.toHaveBeenCalled();
         await controller.activate(scope);
         expect(controller.getState().status).toBe('ready');
+    },
+);
+
+it.each(['unit', 'route', 'medication', 'placement'] as const)(
+    'rejects an adjusted dose when the queued plan update changes its %s',
+    async change => {
+        const day = '2026-03-05';
+        const now = new Date(`${day}T08:00:00`).getTime();
+        const original = {
+            ...draftToItem(
+                {
+                    ...freshDraft(Route.patchApply, Ester.E2),
+                    freq: 'd1',
+                    clockTimes: ['07:15'],
+                    replacePreviousPatch: true,
+                },
+                'patch',
+                undefined,
+                now,
+            )!,
+            doseMG: 2,
+            extras: {},
+            ...(change === 'placement' && { schedule: undefined }),
+        };
+        const revised = {
+            ...original,
+            ...(change === 'unit' && { doseMG: 0, extras: { releaseRateUGPerDay: 100 } }),
+            ...(change === 'route' && { route: Route.gel }),
+            ...(change === 'medication' && { ester: Ester.T }),
+            ...(change === 'placement' && {
+                schedule: [
+                    { effectiveOn: day, firstDay: '2026-03-06', everyDays: 1, timesPerDay: 1, clockTimes: ['07:15'] },
+                ],
+            }),
+        };
+        const previous = {
+            id: 'previous-patch',
+            route: Route.patchApply,
+            ester: Ester.E2,
+            extras: { releaseRateUGPerDay: 100 },
+            doseMG: 0,
+            timeH: now / 3600000 - 24,
+        };
+        const namespace = recordNamespace(scope);
+        const store = new TestStore();
+        store.data.set(namespace, {
+            revision: 1,
+            entries: { 'hrt-plan': JSON.stringify([original]), 'hrt-events': JSON.stringify([previous]) },
+        });
+        const controller = new RecordController(store);
+        await controller.activate(scope);
+
+        const gate = defer();
+        const update = controller.dispatch(
+            context => planEdit(context, { kind: 'plan', action: 'upsert', records: [revised] }, now),
+            () => gate.promise,
+        );
+        const slot = `${day}T07:15`;
+        const take = controller.dispatch(context =>
+            planOccurrenceEdit(
+                context,
+                original.id,
+                change === 'placement' ? null : slot,
+                {
+                    kind: 'take',
+                    eventId: 'new',
+                    removalId: 'remove',
+                    adjustment: {
+                        amount: 1.5,
+                        unit: 'mg',
+                        route: original.route,
+                        ester: original.ester,
+                        placement:
+                            change === 'placement'
+                                ? { kind: 'untimed' }
+                                : { kind: 'slot', slot, id: JSON.stringify([original.id, slot]) },
+                    },
+                },
+                now,
+            ),
+        );
+        gate.resolve();
+        await update;
+        expect((await take).result).toBeNull();
+        const { entries } = await store.read(namespace);
+        expect(JSON.parse(entries['hrt-events'])).toEqual([previous]);
+        expect(JSON.parse(entries['hrt-plan'])).toEqual([revised]);
     },
 );
 

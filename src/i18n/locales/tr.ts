@@ -1144,6 +1144,8 @@ export const TR = {
     'plan.due': 'Bugün henüz yapılmadı',
     'plan.due_partial': 'Bugün {done}/{total} tamam',
     'plan.due_interval': 'Bugün yapılacak',
+    'plan.edit_dose': 'Düzenle',
+    'plan.edit_dose_limit': '{max} mg veya daha düşük bir doz girin.',
     'plan.taken': 'Bugün tamam',
     'plan.rest_yesterday': 'Dün yapıldı, bugün yok',
     'plan.rest': 'Bugün yok, sonraki {day}',

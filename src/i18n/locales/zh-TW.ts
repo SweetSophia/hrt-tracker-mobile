@@ -1084,6 +1084,8 @@ export const ZH_TW = {
     'plan.due': '今天還沒{verb}',
     'plan.due_partial': '今天{verb}了 {done} 次，還差 {left} 次',
     'plan.due_interval': '今天該{verb}了',
+    'plan.edit_dose': '編輯',
+    'plan.edit_dose_limit': '請輸入不超過 {max} mg 的劑量。',
     'plan.taken': '今天{verb}過了',
     'plan.rest_yesterday': '昨天{verb}過，今天不用{verb}',
     'plan.rest': '今天不用{verb}，下次是{day}',

@@ -15,7 +15,7 @@ import {
 } from '../utils/backupState';
 import { mergeImportedDataToStorage, processImportedDataToStorage } from '../utils/backupImport';
 import { normalizeSupply, type Supply } from '../utils/regimen';
-import { planEvent, type PlanItem } from '../utils/plan';
+import { adjustedPlanEvent, canEditPlanDose, planEvent, type PlanDoseAdjustment, type PlanItem } from '../utils/plan';
 import { planAgenda } from '../utils/planOccurrences';
 import type { RecordKind } from '../utils/syncMerge';
 
@@ -121,37 +121,54 @@ export function planPatchReplacement(
     return { changes, result: records.map(record => record.id) };
 }
 
-export type PlanOccurrenceAction = { kind: 'take'; eventId: string; removalId: string } | { kind: 'skip' | 'restore' };
+type TakePlanDose = { kind: 'take'; eventId: string; removalId: string; adjustment?: PlanDoseAdjustment };
+export type PlanOccurrenceAction = TakePlanDose | { kind: 'skip' | 'restore' };
 
-/** Decide against the queued snapshot and commit the plan and dose changes together. */
+function takePlanDose(context: RecordContext, item: PlanItem, events: DoseEvent[], action: TakePlanDose, now: number) {
+    if (events.some(event => event.id === action.eventId)) return null;
+    const event = action.adjustment
+        ? adjustedPlanEvent(item, action.eventId, now, action.adjustment)
+        : planEvent(item, action.eventId, now);
+    if (!event) return null;
+    return item.replacePreviousPatch
+        ? planPatchReplacement(context, [event], [action.removalId], now)
+        : { ...planEdit(context, { kind: 'events', action: 'add', records: [event] }, now), result: [event.id] };
+}
+
+/** Recheck the queued snapshot before staging a dose or changing the slot outcome. */
 export function planOccurrenceEdit(
     context: RecordContext,
     itemId: string,
-    slot: string,
+    slot: string | null,
     action: PlanOccurrenceAction,
     now: number,
 ) {
     const active = readRecordState(context);
     const item = active.plan.find(candidate => candidate.id === itemId);
-    const row = item && planAgenda(item, active.events, now)?.today.find(candidate => candidate.slot === slot);
-    if (!item || row?.scheduledEvent || row?.status !== (action.kind === 'restore' ? 'skipped' : 'pending')) {
-        return planRecordOperation(context, () => null);
+    const unchanged = () => planRecordOperation(context, () => null);
+    if (!item) return unchanged();
+    const placement = action.kind === 'take' ? action.adjustment?.placement : undefined;
+    if (placement && (placement.kind === 'slot' ? placement.slot : null) !== slot) return unchanged();
+
+    if (slot === null) {
+        if (action.kind !== 'take' || !placement || !canEditPlanDose(item, active.events, now, placement)) {
+            return unchanged();
+        }
+        return takePlanDose(context, item, active.events, action, now) ?? unchanged();
     }
+
+    const row = planAgenda(item, active.events, now)?.today.find(candidate => candidate.slot === slot);
+    if (row?.scheduledEvent || row?.status !== (action.kind === 'restore' ? 'skipped' : 'pending')) {
+        return unchanged();
+    }
+
+    const dose = action.kind === 'take' ? takePlanDose(context, item, active.events, action, now) : null;
+    if (action.kind === 'take' && !dose) return unchanged();
 
     const outcomes = (item.outcomes ?? []).filter(outcome => outcome.slot !== slot);
     if (action.kind !== 'restore') outcomes.push({ slot, eventId: action.kind === 'take' ? action.eventId : null });
     const update = planEdit(context, { kind: 'plan', action: 'upsert', records: [{ ...item, outcomes }] }, now);
-    const staged = [...update.changes];
-    let addedIds: string[] = [];
-    if (action.kind === 'take') {
-        if (active.events.some(event => event.id === action.eventId)) return planRecordOperation(context, () => null);
-        const event = planEvent(item, action.eventId, now);
-        const dose = item.replacePreviousPatch
-            ? planPatchReplacement(context, [event], [action.removalId], now)
-            : { ...planEdit(context, { kind: 'events', action: 'add', records: [event] }, now), result: [event.id] };
-        staged.push(...dose.changes);
-        addedIds = dose.result;
-    }
+    const staged = [...update.changes, ...(dose?.changes ?? [])];
 
     // Plan and event edits touch disjoint keys within the same record namespace.
     return planRecordOperation(context, storage => {
@@ -159,7 +176,7 @@ export function planOccurrenceEdit(
             for (const key of change.removes) storage.removeItem(key);
             for (const [key, value] of Object.entries(change.puts)) storage.setItem(key, value);
         }
-        return addedIds;
+        return dose?.result ?? [];
     });
 }
 

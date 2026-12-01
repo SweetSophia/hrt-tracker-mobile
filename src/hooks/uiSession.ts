@@ -80,9 +80,10 @@ class ReminderReviewSession {
         return true;
     }
 
-    runPlanWrite(id: string, save: () => Promise<boolean>): Promise<boolean> {
+    runPlanWrite(id: string, save: () => Promise<boolean>, { joinPending = true } = {}): Promise<boolean> {
         const pending = this.pendingPlanWrites.get(id);
-        if (pending) return pending;
+        // An edited amount needs its own write receipt, even if a quick log is already saving.
+        if (pending) return joinPending ? pending : Promise.resolve(false);
         const write = save().finally(() => {
             if (this.pendingPlanWrites.get(id) === write) this.pendingPlanWrites.delete(id);
         });

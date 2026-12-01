@@ -1146,6 +1146,8 @@ export const JA = {
     'plan.due': '今日はまだです',
     'plan.due_partial': '今日は{total}回中{done}回済み',
     'plan.due_interval': '今日が予定日です',
+    'plan.edit_dose': '編集',
+    'plan.edit_dose_limit': '{max} mg 以下の用量を入力してください。',
     'plan.taken': '今日は済みました',
     'plan.rest_yesterday': '昨日済み、今日はなし',
     'plan.rest': '今日はなし、次は{day}',

@@ -3,11 +3,12 @@ import type { DoseEvent } from '../domain/types';
 import { useDialog } from '../contexts/DialogContext';
 import { useTranslation } from '../contexts/LanguageContext';
 import { formatTime } from '../utils/helpers';
-import type { PlanItem } from '../utils/plan';
+import type { PlanDosePlacement, PlanItem } from '../utils/plan';
 import type { PlanOccurrence, PlanOccurrenceRow, planAgenda } from '../utils/planOccurrences';
 import { dueLabel, fill } from '../utils/regimenText';
 import Doodle from './Doodle';
-import { headerAction, headerActionAccent } from './PageHeader';
+import { headerAction, loggingHeaderAction } from './PageHeader';
+import { PlanDoseActions } from './PlanDoseEditor';
 
 interface TimedPlanRowProps {
     item: PlanItem;
@@ -19,6 +20,10 @@ interface TimedPlanRowProps {
     onSkip: (item: PlanItem, occurrence: PlanOccurrence, restore: boolean) => void;
     onUndo: (eventId: string) => void;
     onEdit: (event: DoseEvent) => void;
+    editingPlacement?: PlanDosePlacement;
+    doseEditor: (description: string) => React.ReactNode;
+    editDisabled: boolean;
+    onEditPlanDose: (trigger: HTMLButtonElement, placement: PlanDosePlacement) => void;
 }
 
 export default function TimedPlanRow({
@@ -31,37 +36,37 @@ export default function TimedPlanRow({
     onSkip,
     onUndo,
     onEdit,
+    editingPlacement,
+    doseEditor,
+    editDisabled,
+    onEditPlanDose,
 }: TimedPlanRowProps) {
     const { t, lang } = useTranslation();
     const { showDialog } = useDialog();
     const labelId = React.useId();
     const { next, offDayDose } = agenda;
+    const editingOffDay = editingPlacement?.kind === 'off-day';
     const nextDay = next ? dueLabel(next.ms / 3600000, lang, false, nowH) : '';
 
-    const logDose = (row: PlanOccurrenceRow) => {
-        if (row.ms <= Date.now()) {
-            onLog(item, row);
+    const requestSlotAction = (row: PlanOccurrenceRow, nowMs: number, action: () => void, confirmLabel: string) => {
+        if (row.ms <= nowMs) {
+            action();
             return;
         }
-        showDialog('confirm', fill(t('plan.clock_early'), { time: row.time }), () => onLog(item, row), {
+        showDialog('confirm', fill(t('plan.clock_early'), { time: row.time }), action, { title: label, confirmLabel });
+    };
+
+    const requestOffDayAction = (action: () => void, confirmLabel: string) => {
+        if (!next) return;
+        showDialog('confirm', fill(t('plan.clock_off_day_confirm'), { day: nextDay, time: next.time }), action, {
             title: label,
-            confirmLabel: t(`plan.done.${item.route}`),
+            confirmLabel,
         });
     };
 
-    const logOffDay = () => {
-        if (!next) return;
-        showDialog(
-            'confirm',
-            fill(t('plan.clock_off_day_confirm'), { day: nextDay, time: next.time }),
-            () => onLog(item),
-            { title: label, confirmLabel: t('home.empty_cta') },
-        );
-    };
-
     return (
-        <section aria-labelledby={labelId} className="py-1.5">
-            <div className="flex items-center gap-3">
+        <section aria-labelledby={labelId} className="py-1.5" data-plan-dose-row>
+            <div className="flex flex-wrap items-center gap-x-3">
                 <Doodle name={item.route} size={1.75} asleep={!agenda.today.length} />
                 <div className="min-w-0 flex-1">
                     <p id={labelId} className="break-words text-sm text-body">
@@ -70,6 +75,7 @@ export default function TimedPlanRow({
                     {offDayDose && (
                         <button
                             type="button"
+                            data-plan-dose-record
                             onClick={() => onEdit(offDayDose)}
                             className="tap-target text-start text-xs text-muted"
                         >
@@ -93,14 +99,21 @@ export default function TimedPlanRow({
                     )}
                 </div>
                 {!agenda.today.length && !offDayDose && next && (
-                    <button
-                        type="button"
-                        onClick={logOffDay}
-                        aria-describedby={labelId}
-                        className={`${headerAction} tap-target`}
-                    >
-                        {t(`plan.done.${item.route}`)}
-                    </button>
+                    <div className="ms-auto flex max-w-full flex-wrap items-center justify-end">
+                        <PlanDoseActions
+                            item={item}
+                            description={labelId}
+                            editing={editingOffDay}
+                            editDisabled={editDisabled}
+                            quiet
+                            onEdit={trigger => {
+                                const open = () => onEditPlanDose(trigger, { kind: 'off-day' });
+                                if (editingOffDay) open();
+                                else requestOffDayAction(open, t('plan.edit_dose'));
+                            }}
+                            onDone={() => requestOffDayAction(() => onLog(item), t('home.empty_cta'))}
+                        />
+                    </div>
                 )}
                 {offDayDose && undoableDoseIds.includes(offDayDose.id) && (
                     <button
@@ -113,12 +126,14 @@ export default function TimedPlanRow({
                     </button>
                 )}
             </div>
+            {editingOffDay && doseEditor(labelId)}
             {!!agenda.today.length && (
                 <ul className="ms-8">
                     {agenda.today.map((row, index) => {
                         const dose = row.event ?? row.scheduledEvent;
                         const timeId = `${labelId}-${index}`;
                         const description = `${labelId} ${timeId}`;
+                        const editing = editingPlacement?.kind === 'slot' && row.slot === editingPlacement.slot;
                         const status = (row.scheduledEvent || row.status !== 'pending') && (
                             <span className="block text-xs text-muted">
                                 {t(row.scheduledEvent ? 'timeline.future' : `plan.clock_${row.status}`)}
@@ -130,68 +145,92 @@ export default function TimedPlanRow({
                             </span>
                         );
                         return (
-                            <li
-                                key={row.id}
-                                className="flex min-h-12 flex-wrap items-center justify-between gap-x-2 py-1 text-sm"
-                            >
-                                {dose ? (
-                                    <button
-                                        className="tap-target min-h-8 text-start"
-                                        type="button"
-                                        onClick={() => onEdit(dose)}
-                                    >
-                                        {timing}
-                                        {status}
-                                        <span className="sr-only">{t('modal.dose.edit_title')}</span>
-                                    </button>
-                                ) : (
-                                    <span>
-                                        {timing}
-                                        {status}
-                                    </span>
-                                )}
-                                <div className="flex flex-wrap items-center gap-1">
-                                    {row.status === 'pending' && !row.scheduledEvent && (
-                                        <>
+                            <li key={row.id} className="py-1 text-sm" data-plan-dose-row>
+                                <div className="flex min-h-10 flex-wrap items-center justify-between gap-x-2">
+                                    {dose ? (
+                                        <button
+                                            className="tap-target min-h-8 text-start"
+                                            type="button"
+                                            data-plan-dose-record
+                                            onClick={() => onEdit(dose)}
+                                        >
+                                            {timing}
+                                            {status}
+                                            <span className="sr-only">{t('modal.dose.edit_title')}</span>
+                                        </button>
+                                    ) : (
+                                        <span>
+                                            {timing}
+                                            {status}
+                                        </span>
+                                    )}
+                                    <div className="ms-auto flex max-w-full flex-wrap items-center justify-end gap-x-1">
+                                        {row.status === 'pending' && !row.scheduledEvent && (
+                                            <>
+                                                <button
+                                                    type="button"
+                                                    className={`${loggingHeaderAction} hover:bg-[var(--surface-hover)] disabled:opacity-50`}
+                                                    aria-describedby={description}
+                                                    disabled={editing}
+                                                    onClick={() => onSkip(item, row, false)}
+                                                >
+                                                    {t('plan.clock_skip')}
+                                                </button>
+                                                <PlanDoseActions
+                                                    item={item}
+                                                    description={description}
+                                                    editing={editing}
+                                                    editDisabled={editDisabled}
+                                                    onEdit={trigger => {
+                                                        const open = () =>
+                                                            onEditPlanDose(trigger, {
+                                                                kind: 'slot',
+                                                                slot: row.slot,
+                                                                id: row.id,
+                                                            });
+                                                        if (editing) open();
+                                                        else
+                                                            requestSlotAction(
+                                                                row,
+                                                                Date.now(),
+                                                                open,
+                                                                t('plan.edit_dose'),
+                                                            );
+                                                    }}
+                                                    onDone={() =>
+                                                        requestSlotAction(
+                                                            row,
+                                                            Date.now(),
+                                                            () => onLog(item, row),
+                                                            t(`plan.done.${item.route}`),
+                                                        )
+                                                    }
+                                                />
+                                            </>
+                                        )}
+                                        {row.status === 'skipped' && (
                                             <button
                                                 type="button"
                                                 className={`${headerAction} tap-target`}
                                                 aria-describedby={description}
-                                                onClick={() => onSkip(item, row, false)}
+                                                onClick={() => onSkip(item, row, true)}
                                             >
-                                                {t('plan.clock_skip')}
+                                                {t('plan.clock_restore')}
                                             </button>
+                                        )}
+                                        {dose && undoableDoseIds.includes(dose.id) && (
                                             <button
                                                 type="button"
-                                                className={`${headerActionAccent} tap-target`}
+                                                className={`${headerAction} tap-target`}
                                                 aria-describedby={description}
-                                                onClick={() => logDose(row)}
+                                                onClick={() => onUndo(dose.id)}
                                             >
-                                                {t(`plan.done.${item.route}`)}
+                                                {t('plan.undo')}
                                             </button>
-                                        </>
-                                    )}
-                                    {row.status === 'skipped' && (
-                                        <button
-                                            type="button"
-                                            className={`${headerAction} tap-target`}
-                                            aria-describedby={description}
-                                            onClick={() => onSkip(item, row, true)}
-                                        >
-                                            {t('plan.clock_restore')}
-                                        </button>
-                                    )}
-                                    {dose && undoableDoseIds.includes(dose.id) && (
-                                        <button
-                                            type="button"
-                                            className={`${headerAction} tap-target`}
-                                            aria-describedby={description}
-                                            onClick={() => onUndo(dose.id)}
-                                        >
-                                            {t('plan.undo')}
-                                        </button>
-                                    )}
+                                        )}
+                                    </div>
                                 </div>
+                                {editing && doseEditor(description)}
                             </li>
                         );
                     })}

@@ -29,7 +29,7 @@ import { DoseEvent, encryptData } from '../logic';
 import { backupFailureKind, protectBackupDocument } from './utils/backupDocument';
 import { DocumentTooLargeError } from './platform/contracts/files';
 import { v4 as uuidv4 } from 'uuid';
-import { PlanItem, planEvent } from './utils/plan';
+import { PlanItem, planEvent, type PlanDoseAdjustment } from './utils/plan';
 import type { PlanOccurrence } from './utils/planOccurrences';
 import { resolveReminder } from './utils/doseReminders';
 import { parseCloudBackup } from './utils/cloudBackup';
@@ -746,17 +746,32 @@ const AppContent = ({ session }: { session: UiSession }) => {
     // three doses in a day are three taps and three undos.
     const [planLogs, setPlanLogs] = useState<{ eventId: string; addedIds: string[] }[]>([]);
     // Overview and reminder confirmation share a write for the same slot and record scope.
-    const handleLogPlanItem = (item: PlanItem, occurrence?: PlanOccurrence): Promise<boolean> => {
+    const handleLogPlanItem = (
+        item: PlanItem,
+        occurrence?: PlanOccurrence,
+        adjustment?: PlanDoseAdjustment,
+    ): Promise<boolean> => {
         if (!hasCurrentRecords()) return Promise.resolve(false);
-        return reminderReview.runPlanWrite(occurrence?.id ?? item.id, async () => {
-            const eventId = uuidv4();
-            const addedIds = occurrence
-                ? await changePlanOccurrence(item.id, occurrence.slot, { kind: 'take', eventId, removalId: uuidv4() })
-                : await addEvents([planEvent(item, eventId, Date.now())], item.replacePreviousPatch);
-            if (!addedIds?.length) return false;
-            if (hasCurrentRecords()) setPlanLogs(logs => [...logs, { eventId, addedIds }]);
-            return true;
-        });
+        const timed = occurrence ?? (adjustment?.placement.kind === 'slot' ? adjustment.placement : undefined);
+        return reminderReview.runPlanWrite(
+            timed?.id ?? item.id,
+            async () => {
+                const eventId = uuidv4();
+                const addedIds =
+                    timed || adjustment
+                        ? await changePlanOccurrence(item.id, timed?.slot ?? null, {
+                              kind: 'take',
+                              eventId,
+                              removalId: uuidv4(),
+                              adjustment,
+                          })
+                        : await addEvents([planEvent(item, eventId, Date.now())], item.replacePreviousPatch);
+                if (!addedIds?.length) return false;
+                if (hasCurrentRecords()) setPlanLogs(logs => [...logs, { eventId, addedIds }]);
+                return true;
+            },
+            { joinPending: !adjustment },
+        );
     };
     const confirmReminder = async () => {
         if (!reminder || reminder.saveStatus === 'saving' || !hasCurrentRecords()) return;
@@ -1136,6 +1151,7 @@ const AppContent = ({ session }: { session: UiSession }) => {
                                         if (hasCurrentRecords()) showDialog('alert', t('storage.save_failed'));
                                     });
                                 }}
+                                onSavePlanDose={(item, adjustment) => handleLogPlanItem(item, undefined, adjustment)}
                                 onSkipPlanOccurrence={(item, occurrence, restore) =>
                                     void changePlanOccurrence(item.id, occurrence.slot, {
                                         kind: restore ? 'restore' : 'skip',
