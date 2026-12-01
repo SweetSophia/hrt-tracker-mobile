@@ -160,41 +160,58 @@ test('keeps the timed editor inside its slot and discards an expired confirmatio
     expect(await doseRecords(page)).toEqual([]);
 });
 
-test('keeps a failed draft when Edit is pressed during its pending write', async ({ context, page }) => {
-    const another = { ...cpa, id: 'daily-e2', ester: 'E2', doseMG: 2 };
+async function holdRecordWrite(page: Page, fail: boolean) {
+    return page.evaluateHandle(
+        async ({ lock, fail }) => {
+            if (fail) {
+                const original = Storage.prototype.setItem;
+                Storage.prototype.setItem = function (key, value) {
+                    if (key === 'hrt-events') {
+                        Storage.prototype.setItem = original;
+                        throw new DOMException('Synthetic dose write failure', 'AbortError');
+                    }
+                    original.call(this, key, value);
+                };
+            }
+            let release!: () => void;
+            const hold = new Promise<void>(resolve => (release = resolve));
+            await new Promise<void>(resolve => {
+                void navigator.locks.request(lock, async () => {
+                    resolve();
+                    await hold;
+                });
+            });
+            return release;
+        },
+        { lock: WEB_STORE_LOCK, fail },
+    );
+}
+
+test('keeps the original draft when a competing Edit is confirmed during a failed write', async ({ context, page }) => {
+    const another = { ...twiceDaily, id: 'timed-e2', ester: 'E2', doseMG: 2 };
     await page.clock.setFixedTime(now);
     await seedStorage(context, baseStorage({ 'hrt-plan': JSON.stringify([cpa, another]) }));
     await page.goto('/');
 
-    const editButtons = page.getByRole('button', { name: 'Edit', exact: true });
-    await editButtons.first().tap();
-    const editor = page.getByRole('form', { name: 'Edit dose' });
+    const untimed = page.getByRole('group', { name: 'Cyproterone acetate', exact: true });
+    await untimed.getByRole('button', { name: 'Edit', exact: true }).tap();
+    const editor = untimed.getByRole('form', { name: 'Edit dose' });
     const dose = editor.getByRole('textbox');
     await dose.fill('12.5');
-    const unlock = await page.evaluateHandle(async lock => {
-        const original = Storage.prototype.setItem;
-        Storage.prototype.setItem = function (key, value) {
-            if (key === 'hrt-events') {
-                Storage.prototype.setItem = original;
-                throw new DOMException('Synthetic dose write failure', 'AbortError');
-            }
-            original.call(this, key, value);
-        };
-        let release!: () => void;
-        const hold = new Promise<void>(resolve => (release = resolve));
-        await new Promise<void>(resolve => {
-            void navigator.locks.request(lock, async () => {
-                resolve();
-                await hold;
-            });
-        });
-        return release;
-    }, WEB_STORE_LOCK);
+    await page
+        .getByRole('listitem')
+        .filter({ hasText: '16:00' })
+        .getByRole('button', { name: 'Edit', exact: true })
+        .tap();
+    const unlock = await holdRecordWrite(page, true);
     try {
         await editor.getByRole('button', { name: 'Log a dose', exact: true }).tap();
         await expect(editor).toHaveAttribute('aria-busy', 'true');
-        await expect(editButtons.first()).toBeDisabled();
-        await expect(editButtons.last()).toBeDisabled();
+        await expect(untimed.getByRole('button', { name: 'Edit', exact: true })).toBeDisabled();
+        await confirmDialog(page, 'Edit');
+        await expect(editor).toHaveCount(1);
+        await expect(page.getByRole('form', { name: 'Edit dose' })).toHaveCount(1);
+        await expect(dose).toHaveValue('12.5');
     } finally {
         await unlock.evaluate(release => release());
         await unlock.dispose();
@@ -202,4 +219,83 @@ test('keeps a failed draft when Edit is pressed during its pending write', async
     await expect(editor.getByRole('alert')).toContainText('Changes could not be saved');
     await expect(dose).toHaveValue('12.5');
     expect(await doseRecords(page)).toEqual([]);
+});
+
+test('preserves focus that moved away during a successful save', async ({ context, page }) => {
+    await page.clock.setFixedTime(now);
+    await seedStorage(context, baseStorage({ 'hrt-plan': JSON.stringify([cpa]) }));
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Edit', exact: true }).tap();
+    const editor = page.getByRole('form', { name: 'Edit dose' });
+    await editor.getByRole('textbox').fill('12.5');
+    const history = page.getByRole('button', { name: 'History', exact: true });
+    const unlock = await holdRecordWrite(page, false);
+    try {
+        await editor.getByRole('button', { name: 'Log a dose', exact: true }).tap();
+        await expect(editor).toHaveAttribute('aria-busy', 'true');
+        await history.focus();
+        await expect(history).toBeFocused();
+    } finally {
+        await unlock.evaluate(release => release());
+        await unlock.dispose();
+    }
+    await expect(editor).toHaveCount(0);
+    await expect(history).toBeFocused();
+    expect(await doseRecords(page)).toEqual([expect.objectContaining({ doseMG: 12.5 })]);
+});
+
+test('an untimed draft closes when a timed revision begins on an off day', async ({ context, page }) => {
+    const nextDay = '2026-03-05';
+    const item = {
+        ...cpa,
+        schedule: [
+            { effectiveOn: day, firstDay: day, everyDays: 1, timesPerDay: 1, clockTimes: [] },
+            { effectiveOn: nextDay, firstDay: '2026-03-06', everyDays: 1, timesPerDay: 1, clockTimes: ['08:00'] },
+        ],
+    };
+    await page.clock.install({ time: `${day}T23:59:40Z` });
+    await seedStorage(context, baseStorage({ 'hrt-plan': JSON.stringify([item]) }));
+    await page.goto('/');
+    const edit = page.getByRole('button', { name: 'Edit', exact: true });
+    await edit.tap();
+    const editor = page.getByRole('form', { name: 'Edit dose' });
+    await editor.getByRole('textbox').fill('12.5');
+    await page.clock.fastForward(61_000);
+    await expect(page.getByText(/Next dose .* at 08:00/)).toBeVisible();
+    await expect(editor).toHaveCount(0);
+    expect(await doseRecords(page)).toEqual([]);
+    await edit.tap();
+    await expect(page.locator('[data-prompt="confirm"]')).toBeVisible();
+});
+
+test.describe('a carried slot beside an untimed plan', () => {
+    test.use({ timezoneId: 'America/Nuuk' });
+
+    test('untimed Edit opens only its own form and leaves the carried slot pending', async ({ context, page }) => {
+        const item = {
+            ...cpa,
+            schedule: [
+                {
+                    effectiveOn: '2026-03-28',
+                    firstDay: '2026-03-28',
+                    everyDays: 1,
+                    timesPerDay: 1,
+                    clockTimes: ['23:30'],
+                },
+                { effectiveOn: '2026-03-29', firstDay: '2026-03-29', everyDays: 1, timesPerDay: 1, clockTimes: [] },
+            ],
+        };
+        await page.clock.setFixedTime('2026-03-29T01:31:00Z');
+        await seedStorage(context, baseStorage({ 'hrt-plan': JSON.stringify([item]) }));
+        await page.goto('/');
+        const untimed = page.getByRole('group', { name: 'Cyproterone acetate', exact: true });
+        const carried = page.getByRole('listitem').filter({ hasText: '23:30' });
+        await untimed.getByRole('button', { name: 'Edit', exact: true }).tap();
+        const editor = page.getByRole('form', { name: 'Edit dose' });
+        await expect(editor).toHaveCount(1);
+        await editor.getByRole('textbox').fill('12.5');
+        await editor.getByRole('button', { name: 'Log a dose', exact: true }).tap();
+        await expect.poll(() => doseRecords(page)).toEqual([expect.objectContaining({ doseMG: 12.5 })]);
+        await expect(carried.getByRole('button', { name: 'Took it', exact: true })).toBeEnabled();
+    });
 });

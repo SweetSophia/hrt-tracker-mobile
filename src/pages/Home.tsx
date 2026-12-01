@@ -40,6 +40,7 @@ import {
     planDoseTarget,
     untimedPlanProgress,
     type PlanDoseAdjustment,
+    type PlanDosePlacement,
     type PlanItem,
 } from '../utils/plan';
 import { localPlanDay, planAgenda, planScheduleOn, type PlanOccurrence } from '../utils/planOccurrences';
@@ -81,11 +82,7 @@ interface HomeProps {
     /** The medication plan; each item gets a line saying where today stands, and a button that logs its dose. */
     plan: PlanItem[];
     onLogPlanItem: (item: PlanItem, occurrence?: PlanOccurrence) => void;
-    onSavePlanDose: (
-        item: PlanItem,
-        occurrence: PlanOccurrence | undefined,
-        adjustment: PlanDoseAdjustment,
-    ) => Promise<boolean>;
+    onSavePlanDose: (item: PlanItem, adjustment: PlanDoseAdjustment) => Promise<boolean>;
     onSkipPlanOccurrence: (item: PlanItem, occurrence: PlanOccurrence, restore: boolean) => void;
     /** Doses logged from Overview that can still be undone here. */
     undoableDoseIds: string[];
@@ -147,7 +144,7 @@ const Home: React.FC<HomeProps> = ({
     const rowIdBase = React.useId();
     const [doseToEdit, setDoseToEdit] = React.useState<{
         item: PlanItem;
-        occurrence?: PlanOccurrence;
+        placement: PlanDosePlacement;
         trigger: HTMLButtonElement;
     }>();
     const [doseSaveStatus, setDoseSaveStatus] = React.useState<'saving' | 'failed'>();
@@ -161,7 +158,7 @@ const Home: React.FC<HomeProps> = ({
         doseToEdit &&
         currentItem &&
         matchesPlanDoseTarget(currentItem, planDoseTarget(doseToEdit.item)) &&
-        canEditPlanDose(currentItem, events, exactMs, doseToEdit.occurrence?.slot)
+        canEditPlanDose(currentItem, events, exactMs, doseToEdit.placement)
             ? doseToEdit
             : undefined;
     if (doseToEdit && !activeDoseEdit && !savingDose) setDoseToEdit(undefined);
@@ -170,17 +167,19 @@ const Home: React.FC<HomeProps> = ({
         const next = focusAfterSave.current;
         if (doseToEdit || !next) return;
         focusAfterSave.current = null;
+        const focused = document.activeElement;
+        if (focused && focused !== document.body && focused !== document.documentElement && focused.isConnected) return;
         const target = next.trigger.isConnected
             ? next.trigger
             : next.row?.querySelector<HTMLButtonElement>('[data-plan-dose-record]');
         target?.focus({ preventScroll: true });
     }, [doseToEdit]);
 
-    const editPlanDose = (item: PlanItem, trigger: HTMLButtonElement, occurrence?: PlanOccurrence) => {
+    const editPlanDose = (item: PlanItem, trigger: HTMLButtonElement, placement: PlanDosePlacement) => {
         // A confirmation can still be open after Skip has removed its trigger.
         if (doseWritePending.current || !trigger.isConnected) return;
         setDoseSaveStatus(undefined);
-        setDoseToEdit(current => (current?.trigger === trigger ? undefined : { item, occurrence, trigger }));
+        setDoseToEdit(current => (current?.trigger === trigger ? undefined : { item, placement, trigger }));
     };
     const cancelDoseEdit = () => {
         if (doseWritePending.current || !activeDoseEdit) return;
@@ -189,12 +188,12 @@ const Home: React.FC<HomeProps> = ({
     };
     const saveDoseEdit = async (amount: number) => {
         if (doseWritePending.current || !activeDoseEdit) return;
-        const { item, occurrence, trigger } = activeDoseEdit;
+        const { item, placement, trigger } = activeDoseEdit;
         const row = trigger.closest('[data-plan-dose-row]');
         doseWritePending.current = true;
         setDoseSaveStatus('saving');
         try {
-            if (await onSavePlanDose(item, occurrence, { ...planDoseTarget(item), amount })) {
+            if (await onSavePlanDose(item, { ...planDoseTarget(item), placement, amount })) {
                 focusAfterSave.current = { trigger, row };
                 setDoseToEdit(undefined);
                 setDoseSaveStatus(undefined);
@@ -632,6 +631,8 @@ const Home: React.FC<HomeProps> = ({
                                     const label = planItemLabel(item, plan, t);
                                     const agenda = planAgenda(item, events, exactMs);
                                     const active = planScheduleOn(item.schedule, localPlanDay(exactMs));
+                                    const editingPlacement =
+                                        activeDoseEdit?.item.id === item.id ? activeDoseEdit.placement : undefined;
                                     const timedRow = agenda && (
                                         <TimedPlanRow
                                             key={item.id}
@@ -644,15 +645,11 @@ const Home: React.FC<HomeProps> = ({
                                             onSkip={onSkipPlanOccurrence}
                                             onUndo={onUndoPlanLog}
                                             onEdit={onEditEvent}
-                                            editingSlot={
-                                                activeDoseEdit?.item.id === item.id
-                                                    ? (activeDoseEdit.occurrence?.slot ?? null)
-                                                    : undefined
-                                            }
+                                            editingPlacement={editingPlacement}
                                             doseEditor={doseEditor}
                                             editDisabled={savingDose}
-                                            onEditPlanDose={(trigger, occurrence) =>
-                                                editPlanDose(item, trigger, occurrence)
+                                            onEditPlanDose={(trigger, placement) =>
+                                                editPlanDose(item, trigger, placement)
                                             }
                                         />
                                     );
@@ -684,7 +681,7 @@ const Home: React.FC<HomeProps> = ({
                                     // A rest day's button stays, since an injection day does
                                     // move, but it asks first: one stray tap there wrote a full
                                     // dose days early, and it shifts every estimate after it.
-                                    const editing = activeDoseEdit?.item.id === item.id && !activeDoseEdit.occurrence;
+                                    const editing = editingPlacement?.kind === 'untimed';
                                     const requestDoseAction = (action: () => void, confirmLabel: string) => {
                                         if (st.kind !== 'rest') {
                                             action();
@@ -784,7 +781,10 @@ const Home: React.FC<HomeProps> = ({
                                                                     editDisabled={savingDose}
                                                                     quiet={st.kind !== 'due'}
                                                                     onEdit={trigger => {
-                                                                        const open = () => editPlanDose(item, trigger);
+                                                                        const open = () =>
+                                                                            editPlanDose(item, trigger, {
+                                                                                kind: 'untimed',
+                                                                            });
                                                                         if (editing) open();
                                                                         else
                                                                             requestDoseAction(

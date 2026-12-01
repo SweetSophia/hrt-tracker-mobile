@@ -383,7 +383,8 @@ export function planPatchRate(item: PlanItem): number | undefined {
 }
 
 export type PlanDoseTarget = Pick<PlanItem, 'route' | 'ester'> & { unit: 'mg' | 'rate' };
-export type PlanDoseAdjustment = PlanDoseTarget & { amount: number };
+export type PlanDosePlacement = { kind: 'untimed' } | { kind: 'off-day' } | { kind: 'slot'; slot: string; id: string };
+export type PlanDoseAdjustment = PlanDoseTarget & { amount: number; placement: PlanDosePlacement };
 
 export function planDoseTarget(item: PlanItem): PlanDoseTarget {
     return { route: item.route, ester: item.ester, unit: planPatchRate(item) === undefined ? 'mg' : 'rate' };
@@ -404,17 +405,26 @@ export function validPlanDoseAmount(unit: PlanDoseTarget['unit'], amount: number
 }
 
 /** Check that Overview can still offer an edited dose for this item or slot. */
-export function canEditPlanDose(item: PlanItem, events: DoseEvent[], now: number, slot?: string): boolean {
+export function canEditPlanDose(
+    item: PlanItem,
+    events: DoseEvent[],
+    now: number,
+    placement: PlanDosePlacement,
+): boolean {
     if (item.route === Route.patchRemove) return false;
     const agenda = planAgenda(item, events, now);
-    if (slot !== undefined) {
-        return agenda?.today.some(row => row.slot === slot && row.status === 'pending' && !row.scheduledEvent) ?? false;
+    if (placement.kind === 'slot') {
+        return (
+            agenda?.today.some(row => row.slot === placement.slot && row.status === 'pending' && !row.scheduledEvent) ??
+            false
+        );
     }
     const active = planScheduleOn(item.schedule, localPlanDay(now));
-    if (agenda && active?.clockTimes.length !== 0) {
-        return agenda.today.length === 0 && !!agenda.next && !agenda.offDayDose;
+    const timed = agenda && active?.clockTimes.length !== 0;
+    if (placement.kind === 'off-day') {
+        return !!timed && agenda.today.length === 0 && !!agenda.next && !agenda.offDayDose;
     }
-    return untimedPlanProgress(item, events, now / 3600000, agenda).status.kind !== 'taken';
+    return !timed && untimedPlanProgress(item, events, now / 3600000, agenda).status.kind !== 'taken';
 }
 
 /** The dose one tap on Overview logs at the time of the tap. */

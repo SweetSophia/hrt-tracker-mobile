@@ -3,7 +3,7 @@ import type { DoseEvent } from '../domain/types';
 import { useDialog } from '../contexts/DialogContext';
 import { useTranslation } from '../contexts/LanguageContext';
 import { formatTime } from '../utils/helpers';
-import type { PlanItem } from '../utils/plan';
+import type { PlanDosePlacement, PlanItem } from '../utils/plan';
 import type { PlanOccurrence, PlanOccurrenceRow, planAgenda } from '../utils/planOccurrences';
 import { dueLabel, fill } from '../utils/regimenText';
 import Doodle from './Doodle';
@@ -20,11 +20,10 @@ interface TimedPlanRowProps {
     onSkip: (item: PlanItem, occurrence: PlanOccurrence, restore: boolean) => void;
     onUndo: (eventId: string) => void;
     onEdit: (event: DoseEvent) => void;
-    /** A slot string for a timed edit, or null when recording off schedule. */
-    editingSlot?: string | null;
+    editingPlacement?: PlanDosePlacement;
     doseEditor: (description: string) => React.ReactNode;
     editDisabled: boolean;
-    onEditPlanDose: (trigger: HTMLButtonElement, occurrence?: PlanOccurrence) => void;
+    onEditPlanDose: (trigger: HTMLButtonElement, placement: PlanDosePlacement) => void;
 }
 
 export default function TimedPlanRow({
@@ -37,7 +36,7 @@ export default function TimedPlanRow({
     onSkip,
     onUndo,
     onEdit,
-    editingSlot,
+    editingPlacement,
     doseEditor,
     editDisabled,
     onEditPlanDose,
@@ -46,6 +45,7 @@ export default function TimedPlanRow({
     const { showDialog } = useDialog();
     const labelId = React.useId();
     const { next, offDayDose } = agenda;
+    const editingOffDay = editingPlacement?.kind === 'off-day';
     const nextDay = next ? dueLabel(next.ms / 3600000, lang, false, nowH) : '';
 
     const requestSlotAction = (row: PlanOccurrenceRow, nowMs: number, action: () => void, confirmLabel: string) => {
@@ -103,12 +103,12 @@ export default function TimedPlanRow({
                         <PlanDoseActions
                             item={item}
                             description={labelId}
-                            editing={editingSlot === null}
+                            editing={editingOffDay}
                             editDisabled={editDisabled}
                             quiet
                             onEdit={trigger => {
-                                const open = () => onEditPlanDose(trigger);
-                                if (editingSlot === null) open();
+                                const open = () => onEditPlanDose(trigger, { kind: 'off-day' });
+                                if (editingOffDay) open();
                                 else requestOffDayAction(open, t('plan.edit_dose'));
                             }}
                             onDone={() => requestOffDayAction(() => onLog(item), t('home.empty_cta'))}
@@ -126,14 +126,14 @@ export default function TimedPlanRow({
                     </button>
                 )}
             </div>
-            {editingSlot === null && doseEditor(labelId)}
+            {editingOffDay && doseEditor(labelId)}
             {!!agenda.today.length && (
                 <ul className="ms-8">
                     {agenda.today.map((row, index) => {
                         const dose = row.event ?? row.scheduledEvent;
                         const timeId = `${labelId}-${index}`;
                         const description = `${labelId} ${timeId}`;
-                        const editing = row.slot === editingSlot;
+                        const editing = editingPlacement?.kind === 'slot' && row.slot === editingPlacement.slot;
                         const status = (row.scheduledEvent || row.status !== 'pending') && (
                             <span className="block text-xs text-muted">
                                 {t(row.scheduledEvent ? 'timeline.future' : `plan.clock_${row.status}`)}
@@ -182,7 +182,12 @@ export default function TimedPlanRow({
                                                     editing={editing}
                                                     editDisabled={editDisabled}
                                                     onEdit={trigger => {
-                                                        const open = () => onEditPlanDose(trigger, row);
+                                                        const open = () =>
+                                                            onEditPlanDose(trigger, {
+                                                                kind: 'slot',
+                                                                slot: row.slot,
+                                                                id: row.id,
+                                                            });
                                                         if (editing) open();
                                                         else
                                                             requestSlotAction(

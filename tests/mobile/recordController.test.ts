@@ -99,7 +99,7 @@ it.each(['initialize', 'read'] as const)(
     },
 );
 
-it.each(['unit', 'route', 'medication'] as const)(
+it.each(['unit', 'route', 'medication', 'placement'] as const)(
     'rejects an adjusted dose when the queued plan update changes its %s',
     async change => {
         const day = '2026-03-05';
@@ -118,12 +118,18 @@ it.each(['unit', 'route', 'medication'] as const)(
             )!,
             doseMG: 2,
             extras: {},
+            ...(change === 'placement' && { schedule: undefined }),
         };
         const revised = {
             ...original,
             ...(change === 'unit' && { doseMG: 0, extras: { releaseRateUGPerDay: 100 } }),
             ...(change === 'route' && { route: Route.gel }),
             ...(change === 'medication' && { ester: Ester.T }),
+            ...(change === 'placement' && {
+                schedule: [
+                    { effectiveOn: day, firstDay: '2026-03-06', everyDays: 1, timesPerDay: 1, clockTimes: ['07:15'] },
+                ],
+            }),
         };
         const previous = {
             id: 'previous-patch',
@@ -147,16 +153,26 @@ it.each(['unit', 'route', 'medication'] as const)(
             context => planEdit(context, { kind: 'plan', action: 'upsert', records: [revised] }, now),
             () => gate.promise,
         );
+        const slot = `${day}T07:15`;
         const take = controller.dispatch(context =>
             planOccurrenceEdit(
                 context,
                 original.id,
-                `${day}T07:15`,
+                change === 'placement' ? null : slot,
                 {
                     kind: 'take',
                     eventId: 'new',
                     removalId: 'remove',
-                    adjustment: { amount: 1.5, unit: 'mg', route: original.route, ester: original.ester },
+                    adjustment: {
+                        amount: 1.5,
+                        unit: 'mg',
+                        route: original.route,
+                        ester: original.ester,
+                        placement:
+                            change === 'placement'
+                                ? { kind: 'untimed' }
+                                : { kind: 'slot', slot, id: JSON.stringify([original.id, slot]) },
+                    },
                 },
                 now,
             ),

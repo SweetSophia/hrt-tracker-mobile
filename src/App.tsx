@@ -752,13 +752,14 @@ const AppContent = ({ session }: { session: UiSession }) => {
         adjustment?: PlanDoseAdjustment,
     ): Promise<boolean> => {
         if (!hasCurrentRecords()) return Promise.resolve(false);
+        const timed = occurrence ?? (adjustment?.placement.kind === 'slot' ? adjustment.placement : undefined);
         return reminderReview.runPlanWrite(
-            occurrence?.id ?? item.id,
+            timed?.id ?? item.id,
             async () => {
                 const eventId = uuidv4();
                 const addedIds =
-                    occurrence || adjustment
-                        ? await changePlanOccurrence(item.id, occurrence?.slot ?? null, {
+                    timed || adjustment
+                        ? await changePlanOccurrence(item.id, timed?.slot ?? null, {
                               kind: 'take',
                               eventId,
                               removalId: uuidv4(),
@@ -1150,7 +1151,7 @@ const AppContent = ({ session }: { session: UiSession }) => {
                                         if (hasCurrentRecords()) showDialog('alert', t('storage.save_failed'));
                                     });
                                 }}
-                                onSavePlanDose={handleLogPlanItem}
+                                onSavePlanDose={(item, adjustment) => handleLogPlanItem(item, undefined, adjustment)}
                                 onSkipPlanOccurrence={(item, occurrence, restore) =>
                                     void changePlanOccurrence(item.id, occurrence.slot, {
                                         kind: restore ? 'restore' : 'skip',

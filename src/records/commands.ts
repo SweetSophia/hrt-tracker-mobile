@@ -147,9 +147,11 @@ export function planOccurrenceEdit(
     const item = active.plan.find(candidate => candidate.id === itemId);
     const unchanged = () => planRecordOperation(context, () => null);
     if (!item) return unchanged();
+    const placement = action.kind === 'take' ? action.adjustment?.placement : undefined;
+    if (placement && (placement.kind === 'slot' ? placement.slot : null) !== slot) return unchanged();
 
     if (slot === null) {
-        if (action.kind !== 'take' || !action.adjustment || !canEditPlanDose(item, active.events, now)) {
+        if (action.kind !== 'take' || !placement || !canEditPlanDose(item, active.events, now, placement)) {
             return unchanged();
         }
         return takePlanDose(context, item, active.events, action, now) ?? unchanged();
