@@ -101,35 +101,22 @@ final class ReleaseApkDownloads {
                 asset = stagedAsset;
                 if (file == null) throw new IOException("No verified release is staged.");
             }
-            boolean wroteApk = false;
-            try {
-                try (InputStream input = new FileInputStream(file);
-                     AssetFileDescriptor document = openDocument(resolver, uri, "wt");
-                     OutputStream output = document.createOutputStream()) {
-                    try {
-                        copyAndVerify(input, output, asset);
-                        requireOpen(); // Retirement during the final write still has access to this handle.
-                        wroteApk = true;
-                    } catch (IOException | RuntimeException failure) {
-                        abortOpenWriter(document, failure);
-                        throw failure;
-                    }
+            try (InputStream input = new FileInputStream(file);
+                 AssetFileDescriptor document = openDocument(resolver, uri, "wt");
+                 OutputStream output = document.createOutputStream()) {
+                try {
+                    copyAndVerify(input, output, asset);
+                    requireOpen(); // Retirement during the final write still has access to this handle.
+                } catch (IOException | RuntimeException failure) {
+                    abortOpenWriter(document, failure);
+                    throw failure;
                 }
-                // Some document providers accept a write and then expose incomplete or different bytes.
-                try (AssetFileDescriptor document = openDocument(resolver, uri, "r");
-                     InputStream input = document.createInputStream()) {
-                    copyAndVerify(input, null, asset);
-                }
-            } catch (IOException | RuntimeException failure) {
-                if (wroteApk && !closed) {
-                    // Reopen only our completed overwrite. A failed writer may have left an existing file intact.
-                    try {
-                        openDocument(resolver, uri, "wt").close();
-                    } catch (IOException | RuntimeException cleanupFailure) {
-                        suppress(failure, cleanupFailure);
-                    }
-                }
-                throw failure;
+            }
+            // Providers can expose different bytes after the writer closes. A later writable handle could
+            // point to a replacement document, so a failed readback only fails the save.
+            try (AssetFileDescriptor document = openDocument(resolver, uri, "r");
+                 InputStream input = document.createInputStream()) {
+                copyAndVerify(input, null, asset);
             }
         }
 

@@ -81,8 +81,9 @@ public final class DoseWidgetProvider extends AppWidgetProvider {
             JSONObject binding = state.binding(id);
             JSONObject item = DoseWidgetState.item(snap, binding.optString("key"));
             String time = binding.optString("time");
-            boolean configured = DoseWidgetState.hasTime(item, time);
-            JSONObject row = configured ? DoseWidgetState.row(item, time, now) : null;
+            // After travel, a pinned time can have a local occurrence even after leaving the picker.
+            JSONObject row = item == null ? null : DoseWidgetState.row(item, time, now);
+            boolean configured = row != null || DoseWidgetState.hasTime(item, time);
             DoseWidgetAppearance.Style style = DoseWidgetAppearance.styleOf(context, DoseWidgetState.theme(binding));
             updateWidget(context, manager, id, binding, item, time, configured, row, snap, now, style);
             if (row != null)

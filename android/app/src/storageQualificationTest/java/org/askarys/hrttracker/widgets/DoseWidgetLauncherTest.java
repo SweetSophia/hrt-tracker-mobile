@@ -2,6 +2,7 @@ package org.askarys.hrttracker.widgets;
 
 import static org.junit.Assert.*;
 
+import android.appwidget.AppWidgetHost;
 import android.appwidget.AppWidgetHostView;
 import android.appwidget.AppWidgetManager;
 import android.appwidget.AppWidgetProviderInfo;
@@ -15,9 +16,16 @@ import android.view.View;
 import android.view.ViewConfiguration;
 import android.widget.LinearLayout;
 import android.widget.RemoteViews;
+import android.widget.TextView;
 import androidx.test.filters.SdkSuppress;
 import androidx.test.platform.app.InstrumentationRegistry;
+import java.time.LocalDate;
+import java.util.TimeZone;
+import java.util.concurrent.atomic.AtomicReference;
+import org.askarys.hrttracker.reminders.ReminderSchedule;
 import org.askarys.hrttracker.spike.R;
+import org.askarys.hrttracker.storage.NativeSecretStore;
+import org.json.JSONArray;
 import org.json.JSONObject;
 import org.junit.Test;
 
@@ -36,6 +44,71 @@ public class DoseWidgetLauncherTest {
         assertEquals(0, info.widgetCategory & AppWidgetProviderInfo.WIDGET_CATEGORY_KEYGUARD);
         assertTrue("The dose widget must explicitly opt out of the lock screen",
             (info.widgetCategory & AppWidgetProviderInfo.WIDGET_CATEGORY_NOT_KEYGUARD) != 0);
+    }
+
+    @Test
+    @SdkSuppress(minSdkVersion = 29) // UiAutomation.adoptShellPermissionIdentity
+    public void pinnedEveningTileShowsItsSkipWhenTravelReturnsToTheOldSchedule() throws Exception {
+        var instrumentation = InstrumentationRegistry.getInstrumentation();
+        Context context = instrumentation.getTargetContext();
+        AppWidgetHost host = new AppWidgetHost(context, 47);
+        AppWidgetManager manager = AppWidgetManager.getInstance(context);
+        ComponentName provider = new ComponentName(context, DoseWidgetProvider.class);
+        int id = host.allocateAppWidgetId();
+        TimeZone original = TimeZone.getDefault();
+        NativeSecretStore files = new NativeSecretStore(context, "dose-widgets");
+        String oldSnapshot = files.get("snapshot");
+        DoseWidgetState state = new DoseWidgetState(context);
+        try {
+            var automation = instrumentation.getUiAutomation();
+            automation.adoptShellPermissionIdentity("android.permission.BIND_APPWIDGET");
+            try {
+                assertTrue(manager.bindAppWidgetIdIfAllowed(id, provider));
+            } finally {
+                automation.dropShellPermissionIdentity();
+            }
+            TimeZone source = TimeZone.getTimeZone("Pacific/Kiritimati");
+            TimeZone destination = TimeZone.getTimeZone("Etc/GMT+12");
+            int day = ReminderSchedule.dayAt(System.currentTimeMillis(), destination);
+            JSONObject item = new JSONObject().put("key", "synthetic-travel").put("label", "Test medication")
+                .put("times", new JSONArray().put("08:00"))
+                .put("rules", new JSONArray()
+                    .put(new JSONObject().put("minuteOfDay", 1200).put("intervalDays", 1)
+                        .put("firstDay", day).put("untilDay", day + 1))
+                    .put(new JSONObject().put("minuteOfDay", 480).put("intervalDays", 1).put("firstDay", day + 1)))
+                .put("historyAt", new JSONArray())
+                .put("rows", new JSONArray().put(new JSONObject().put("state", "skipped")
+                    .put("slot", LocalDate.ofEpochDay(day) + "T20:00")
+                    .put("ms", ReminderSchedule.atTime(day, 1200, source))));
+            JSONObject snapshot = new JSONObject().put("items", new JSONArray().put(item))
+                .put("labels", new JSONObject().put("skipped", "Skipped").put("configure", "Configure"));
+            state.bind(id, "synthetic-travel", "20:00");
+            TimeZone.setDefault(source);
+            state.publish(snapshot);
+            TimeZone.setDefault(destination);
+            DoseWidgetProvider.refresh(context);
+            assertEquals("Skipped", renderedAction(host, context, manager.getAppWidgetInfo(id), id));
+
+            TimeZone.setDefault(source);
+            DoseWidgetProvider.refresh(context);
+            assertEquals("Configure", renderedAction(host, context, manager.getAppWidgetInfo(id), id));
+        } finally {
+            TimeZone.setDefault(original);
+            if (oldSnapshot == null) files.remove("snapshot");
+            else files.set("snapshot", oldSnapshot);
+            state.remove(id);
+            host.deleteAppWidgetId(id);
+            DoseWidgetProvider.refresh(context);
+        }
+    }
+
+    private static String renderedAction(AppWidgetHost host, Context context, AppWidgetProviderInfo info, int id) {
+        AtomicReference<String> label = new AtomicReference<>();
+        InstrumentationRegistry.getInstrumentation().runOnMainSync(() -> {
+            TextView action = host.createView(context, id, info).findViewById(R.id.widget_primary);
+            if (action != null) label.set(action.getText().toString());
+        });
+        return label.get();
     }
 
     @Test

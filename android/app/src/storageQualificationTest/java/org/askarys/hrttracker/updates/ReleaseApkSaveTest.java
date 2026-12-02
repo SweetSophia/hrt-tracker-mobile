@@ -179,7 +179,23 @@ public final class ReleaseApkSaveTest {
         assertArrayEquals(EXISTING, Files.readAllBytes(selected.toPath()));
     }
 
-    @Test public void wrongDigestOnReadbackClearsTheOverwriteAndKeepsTheVerificationFailure() throws Exception {
+    @Test public void readbackFailureLeavesAReplacementUntouchedWhileTransferIsActive() throws Exception {
+        File replacement = cache.newFile("later-save");
+        Files.write(replacement.toPath(), EXISTING);
+        FileNotFoundException unavailable = new FileNotFoundException("Interrupted provider readback");
+        ContentResolver resolver = provider(mode -> {
+            if ("r".equals(mode)) {
+                assertTrue(replacement.renameTo(selected));
+                throw unavailable;
+            }
+            return descriptor(selected, mode);
+        });
+        assertSame(unavailable, assertThrows(IOException.class, () -> transfer.save(resolver, DOCUMENT)));
+        assertArrayEquals(EXISTING, Files.readAllBytes(selected.toPath()));
+        assertEquals(Arrays.asList("wt", "r"), opens);
+    }
+
+    @Test public void wrongDigestOnReadbackFailsVerificationWithoutTruncatingTheDocument() throws Exception {
         File corrupt = cache.newFile("provider-readback");
         byte[] bytes = APK.clone();
         bytes[0] ^= 1;
@@ -187,9 +203,8 @@ public final class ReleaseApkSaveTest {
         ContentResolver resolver = provider(mode -> descriptor("r".equals(mode) ? corrupt : selected, mode));
         IOException failure = assertThrows(IOException.class, () -> transfer.save(resolver, DOCUMENT));
         assertEquals("APK does not match the published release.", failure.getMessage());
-        assertEquals(Arrays.asList("wt", "r", "wt"), opens);
-        assertTrue(selected.isFile());
-        assertEquals(0, selected.length());
+        assertEquals(Arrays.asList("wt", "r"), opens);
+        assertArrayEquals(APK, Files.readAllBytes(selected.toPath()));
     }
 
     @Test public void failureToOpenTheExistingDestinationPreservesItsBytesAndOriginalException() throws Exception {
@@ -210,17 +225,14 @@ public final class ReleaseApkSaveTest {
         assertEquals(Collections.singletonList("wt"), opens);
     }
 
-    @Test public void aProviderRefusingCleanupPreservesThePrimaryAndSecondaryExceptions() throws Exception {
+    @Test public void failedReadbackPreservesTheProviderErrorAndWrittenBytes() throws Exception {
         FileNotFoundException original = new FileNotFoundException("Synthetic readback unavailable");
-        SecurityException refused = new SecurityException("Synthetic second write denied");
         ContentResolver resolver = provider(mode -> {
             if ("r".equals(mode)) throw original;
-            if (opens.size() > 1) throw refused;
             return descriptor(selected, mode);
         });
-        IOException failure = assertThrows(IOException.class, () -> transfer.save(resolver, DOCUMENT));
-        assertSame(original, failure);
-        assertArrayEquals(new Throwable[]{refused}, failure.getSuppressed());
+        assertSame(original, assertThrows(IOException.class, () -> transfer.save(resolver, DOCUMENT)));
+        assertEquals(Arrays.asList("wt", "r"), opens);
         assertArrayEquals(APK, Files.readAllBytes(selected.toPath()));
     }
 

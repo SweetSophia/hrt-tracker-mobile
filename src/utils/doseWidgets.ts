@@ -234,7 +234,7 @@ export function widgetItems(
         for (const row of rows) {
             if (localPlanDay(row.ms) >= today) times.add(row.slot.slice(11));
         }
-        if (!times.size) return [];
+        // A pinned tile can need these recent rules after travel even when there are no picker choices.
         // An explicit link can become valid in the destination zone even if it missed the source row.
         const linkedIds = new Set(linked.values());
         const historyAt = matching.map(event => Math.round(event.timeH * 3600000));

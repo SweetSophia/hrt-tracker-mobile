@@ -98,6 +98,11 @@ describe('scheduled dose widgets', () => {
             const [widget] = widgetItems('transfem', [item], [], now, () => 'Pill');
             expect(widget.times).toEqual(['08:00']);
             expect(widget.rows).toContainEqual(expect.objectContaining({ slot: skip, state: 'skipped' }));
+            const untimed = { ...item, schedule: [revision, { ...item.schedule[1], clockTimes: [] }] };
+            const [existingOnly] = widgetItems('transfem', [untimed], [], now, () => 'Pill');
+            expect(existingOnly?.times).toEqual([]);
+            expect(existingOnly?.rows).toContainEqual(expect.objectContaining({ slot: skip, state: 'skipped' }));
+            expect(existingOnly?.rules.map(rule => rule.minuteOfDay)).toEqual([480, 1200]);
             process.env.TZ = 'Etc/GMT+12'; // March 4 22:30 at UTC-12.
             const arrival = Math.floor(Date.UTC(2026, 2, 4) / 86400000);
             expect(
