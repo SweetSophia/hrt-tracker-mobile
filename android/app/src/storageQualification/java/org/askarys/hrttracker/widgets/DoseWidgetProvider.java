@@ -15,11 +15,12 @@ import android.os.Looper;
 import android.util.SizeF;
 import android.view.View;
 import android.widget.RemoteViews;
-import java.util.Calendar;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.TimeZone;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Function;
+import org.askarys.hrttracker.reminders.ReminderSchedule;
 import org.askarys.hrttracker.spike.MainActivity;
 import org.askarys.hrttracker.spike.R;
 import org.json.JSONObject;
@@ -74,14 +75,8 @@ public final class DoseWidgetProvider extends AppWidgetProvider {
         DoseWidgetState state = new DoseWidgetState(context);
         JSONObject snap = ids.length == 0 ? new JSONObject() : state.snapshot();
         long now = System.currentTimeMillis();
-        Calendar midnight = Calendar.getInstance();
-        midnight.setTimeInMillis(now);
-        midnight.add(Calendar.DAY_OF_MONTH, 1);
-        midnight.set(Calendar.HOUR_OF_DAY, 0);
-        midnight.set(Calendar.MINUTE, 0);
-        midnight.set(Calendar.SECOND, 0);
-        midnight.set(Calendar.MILLISECOND, 0);
-        long next = midnight.getTimeInMillis();
+        TimeZone zone = TimeZone.getDefault();
+        long next = ReminderSchedule.atTime(ReminderSchedule.dayAt(now, zone) + 1, 0, zone);
         for (int id : ids) {
             JSONObject binding = state.binding(id);
             JSONObject item = DoseWidgetState.item(snap, binding.optString("key"));
@@ -105,7 +100,7 @@ public final class DoseWidgetProvider extends AppWidgetProvider {
     }
 
     static long nextRefreshAt(JSONObject row, long now, long next) {
-        for (String field : new String[] {"ms", "reviewAt", "eventAt"}) {
+        for (String field : new String[] {"ms", "reviewAt", "eventAt", "nextSlotAt", "nextRecordAt"}) {
             long edge = row.optLong(field);
             if (edge > now)
                 next = Math.min(next, edge);

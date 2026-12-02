@@ -6,7 +6,10 @@ import {
     localPlanDay,
     nextClockSlot,
     planAgenda,
+    planClockRule,
     planClockSeries,
+    previousPlanDay,
+    type PlanClockRule,
     type PlanOccurrenceRow,
 } from './planOccurrences';
 
@@ -28,14 +31,18 @@ export interface WidgetMutation {
 
 export type WidgetResult = 'saved' | 'review' | 'stale' | 'failed';
 
-interface WidgetRow {
-    slot: string;
-    ms: number;
-    reviewAt: number | null;
+interface WidgetRecord {
     state: 'pending' | 'logged' | 'skipped' | 'scheduled';
     eventId?: string;
     eventAt?: number;
     undoable?: boolean;
+}
+
+interface WidgetRow extends WidgetRecord {
+    slot: string;
+    ms: number;
+    reviewAt: number | null;
+    changes?: (WidgetRecord & { at: number })[];
 }
 
 const WIDGET_NAMESPACE = 'd3d74574-f139-4ffb-94bc-87b4bebcee09';
@@ -91,6 +98,84 @@ export function resolveWidgetSlot(
     if (row) return { item, row, reviewAt: laterDoseTime(rows, row) };
 }
 
+function widgetRecord(item: PlanItem, row: PlanOccurrenceRow, events: DoseEvent[], asOf: number): WidgetRecord {
+    const event = row.event ?? row.scheduledEvent;
+    if (!event) return { state: row.status };
+    return {
+        state: event.timeH > asOf / 3600000 ? 'scheduled' : row.status,
+        eventId: event.id,
+        eventAt: Math.round(event.timeH * 3600000),
+        undoable: !!widgetUndoIds(item, row, events),
+    };
+}
+
+function sameWidgetRecord(previous: WidgetRecord, current: WidgetRecord, asOf: number) {
+    // The launcher already promotes an otherwise unchanged reservation at its recorded time.
+    const state =
+        previous.state === 'scheduled' && previous.eventAt !== undefined && previous.eventAt <= asOf
+            ? 'logged'
+            : previous.state;
+    return (
+        state === current.state &&
+        previous.eventId === current.eventId &&
+        previous.eventAt === current.eventAt &&
+        previous.undoable === current.undoable
+    );
+}
+
+/** Project known records on their actual dates. Ordinary dates beyond the preview only need the calendar rules. */
+function widgetRows(
+    item: PlanItem,
+    matching: DoseEvent[],
+    allEvents: DoseEvent[],
+    days: Set<string>,
+    today: string,
+    now: number,
+) {
+    const eventsByDay = new Map<string, DoseEvent[]>();
+    for (const event of matching) {
+        const day = localPlanDay(Math.round(event.timeH * 3600000));
+        if (day >= today) days.add(day);
+        const group = eventsByDay.get(day);
+        if (group) group.push(event);
+        else eventsByDay.set(day, [event]);
+    }
+    for (const outcome of item.outcomes ?? []) {
+        const day = outcome.slot.slice(0, 10);
+        if (day >= today) days.add(day);
+    }
+    const rows = new Map<string, WidgetRow>();
+    for (const day of [...days].sort()) {
+        const anchor = day === today ? now : new Date(day + 'T00:00:00').getTime();
+        const previous = previousPlanDay(day);
+        const nearby = [previousPlanDay(previous), previous, day, followingPlanDay(day)].flatMap(
+            d => eventsByDay.get(d) ?? [],
+        );
+        const instants = new Set([anchor]);
+        for (const event of eventsByDay.get(day) ?? []) {
+            const recorded = Math.round(event.timeH * 3600000);
+            const at = event.timeH > recorded / 3600000 ? recorded + 1 : recorded;
+            if (at > anchor) instants.add(at);
+        }
+        for (const asOf of [...instants].sort((a, b) => a - b)) {
+            const agenda = planAgenda(item, nearby, asOf)?.today ?? [];
+            for (const row of agenda) {
+                const record = widgetRecord(item, row, allEvents, asOf);
+                const saved = rows.get(row.slot);
+                if (!saved) {
+                    rows.set(row.slot, { slot: row.slot, ms: row.ms, reviewAt: laterDoseTime(agenda, row), ...record });
+                    continue;
+                }
+                const last = saved.changes ? saved.changes[saved.changes.length - 1] : saved;
+                if (!sameWidgetRecord(last, record, asOf)) (saved.changes ??= []).push({ at: asOf, ...record });
+            }
+            // Once all slots are taken or skipped, later History entries cannot claim any of them.
+            if (agenda.every(row => row.status !== 'pending')) break;
+        }
+    }
+    return [...rows.values()];
+}
+
 export function widgetItems(
     mode: HRTMode,
     plan: PlanItem[],
@@ -113,42 +198,28 @@ export function widgetItems(
         if (!item.schedule) return [];
         const times = new Set<string>();
         const projectedDays = new Set(days);
+        const rules: PlanClockRule[] = [];
         item.schedule.forEach((revision, index, revisions) => {
             const end = revisions[index + 1]?.effectiveOn;
-            if (end && end <= today) return;
+            // A rule ending today can still have yesterday's final slot carried past midnight.
+            if (end && end < today) return;
             for (const series of planClockSeries(revision)) {
+                const rule = planClockRule(series, revision.effectiveOn, end);
+                if (!rule) continue;
+                rules.push(rule);
+                if (end === today) continue;
                 times.add(series.time);
                 // Keep the next long-interval dose available even when it falls beyond this week.
                 const next = nextClockSlot(series, revision.effectiveOn > after ? revision.effectiveOn : after);
                 if (!end || next.day < end) projectedDays.add(next.day);
             }
         });
-        if (!times.size) return [];
+        if (!rules.length) return [];
         const matching = recent.filter(event => event.route === item.route && event.ester === item.ester);
-        const rows: WidgetRow[] = [];
-        const seen = new Set<string>();
-        for (const day of [...projectedDays].sort()) {
-            const anchor = day === today ? now : new Date(day + 'T00:00:00').getTime();
-            const agenda = planAgenda(item, matching, anchor)?.today ?? [];
-            for (const row of agenda) {
-                if (seen.has(row.slot)) continue;
-                seen.add(row.slot);
-                const event = row.event ?? row.scheduledEvent;
-                rows.push({
-                    slot: row.slot,
-                    ms: row.ms,
-                    reviewAt: laterDoseTime(agenda, row),
-                    state: event && event.timeH > now / 3600000 ? 'scheduled' : row.status,
-                    ...(event
-                        ? {
-                              eventId: event.id,
-                              eventAt: Math.round(event.timeH * 3600000),
-                              undoable: !!widgetUndoIds(item, row, events),
-                          }
-                        : {}),
-                });
-            }
-        }
-        return [{ key: widgetKey(mode, item), label: label(item), times: [...times].sort(), rows }];
+        const rows = widgetRows(item, matching, events, projectedDays, today, now);
+        for (const row of rows) times.add(row.slot.slice(11));
+        return times.size
+            ? [{ key: widgetKey(mode, item), label: label(item), times: [...times].sort(), rules, rows }]
+            : [];
     });
 }

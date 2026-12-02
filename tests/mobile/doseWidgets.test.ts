@@ -79,6 +79,70 @@ describe('scheduled dose widgets', () => {
         expect(project(recordedAt)).toMatchObject({ ...expected, state: 'logged' });
     });
 
+    it('publishes unbounded local recurrences and retains distant skips and History entries', () => {
+        const skip = '2027-03-05T08:00';
+        const eveningTime = new Date('2027-03-05T20:45').getTime();
+        const item = { ...pill, outcomes: [{ slot: skip, eventId: null }] };
+        const event = planEvent(item, 'future-dose', eveningTime);
+        const [widget] = widgetItems('transfem', [item], [event], at('07:00'), () => 'Pill');
+        const firstDay = Date.parse(day + 'T00:00:00Z') / 86400000;
+        expect(widget).toMatchObject({
+            rules: [480, 1200].map(minuteOfDay => ({ firstDay, untilDay: null, intervalDays: 1, minuteOfDay })),
+        });
+        expect(widget.rows).toContainEqual(expect.objectContaining({ slot: skip, state: 'skipped' }));
+        expect(widget.rows).toContainEqual(
+            expect.objectContaining({ slot: '2027-03-05T20:00', state: 'scheduled', eventAt: eveningTime }),
+        );
+        expect(widget.rows.length).toBeLessThan(30);
+    });
+
+    it('keeps a distant early History entry unreserved until the live agenda counts it as taken', () => {
+        const early = new Date('2027-03-05T05:00').getTime();
+        const event = planEvent(pill, 'early-dose', early);
+        const [widget] = widgetItems('transfem', [pill], [event], at('07:00'), () => 'Pill');
+        expect(widget.rows.find(row => row.slot === '2027-03-05T08:00')).toMatchObject({
+            state: 'pending',
+            changes: [{ at: early, state: 'logged', eventId: event.id }],
+        });
+    });
+
+    it('keeps the carried time selectable and records its nominal ID after a revision at midnight in Nuuk', () => {
+        const zone = process.env.TZ;
+        process.env.TZ = 'America/Nuuk';
+        try {
+            const march28 = new Date('2026-03-28T07:00:00').getTime();
+            const now = new Date('2026-03-29T00:31:00').getTime();
+            const original = draftToItem(
+                { ...freshDraft(Route.oral, Ester.E2), freq: 'd1', clockTimes: ['23:30'] },
+                'clock-gap',
+                undefined,
+                march28,
+            )!;
+            const item = {
+                ...original,
+                schedule: [
+                    ...original.schedule!,
+                    {
+                        effectiveOn: '2026-03-29',
+                        firstDay: '2026-03-29',
+                        everyDays: 1,
+                        timesPerDay: 1,
+                        clockTimes: [],
+                    },
+                ],
+            };
+            const [widget] = widgetItems('transfem', [item], [], now, () => 'Pill');
+            expect(widget?.times).toContain('23:30');
+            const slot = '2026-03-28T23:30';
+            const saved = apply(context(item), { key: widgetKey('transfem', item), slot, kind: 'log' }, now);
+            expect(saved.result).toBe('saved');
+            expect(saved.data.plan[0].outcomes).toEqual([expect.objectContaining({ slot, eventId })]);
+        } finally {
+            if (zone === undefined) delete process.env.TZ;
+            else process.env.TZ = zone;
+        }
+    });
+
     it('keeps infrequent doses selectable between dose days and respects a schedule change taking effect tomorrow', () => {
         const monthly = draftToItem(
             {

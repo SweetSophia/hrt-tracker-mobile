@@ -1,11 +1,8 @@
+import type { PlanClockRule } from '../../utils/planOccurrences';
+
 /** Floating local times projected from plan revisions. No dose or medication payloads cross this port. */
-export interface DoseReminderRule {
+export interface DoseReminderRule extends PlanClockRule {
     planKey: string;
-    firstDay: number;
-    /** Exclusive civil day. Null means the current revision has no end. */
-    untilDay: number | null;
-    intervalDays: number;
-    minuteOfDay: number;
     excludedDays: number[];
 }
 

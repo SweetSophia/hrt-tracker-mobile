@@ -6,9 +6,7 @@ import android.content.ComponentName;
 import android.content.Context;
 import android.os.SystemClock;
 import android.view.ViewConfiguration;
-import java.text.SimpleDateFormat;
 import java.util.ArrayDeque;
-import java.util.Locale;
 import java.util.TimeZone;
 import java.util.UUID;
 import java.util.concurrent.ExecutorService;
@@ -96,15 +94,8 @@ final class DoseWidgetState {
                 return true;
         return false;
     }
-    static JSONObject row(JSONObject item, String time, long now) {
-        String day = new SimpleDateFormat("yyyy-MM-dd", Locale.ROOT).format(now);
-        JSONArray rows = array(item, "rows");
-        for (int i = 0; i < rows.length(); i++) {
-            JSONObject row = rows.optJSONObject(i);
-            if (row != null && (day + "T" + time).equals(row.optString("slot")))
-                return row;
-        }
-        return null;
+    static JSONObject row(JSONObject item, String time, long now) throws JSONException {
+        return DoseWidgetAgenda.select(item, time, now, TimeZone.getDefault());
     }
     static String primary(String state, long now, long due, long reviewAt, long eventAt) {
         if (eventAt > 0 && ("scheduled".equals(state) || "logged".equals(state)))

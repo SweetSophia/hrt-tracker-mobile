@@ -3,7 +3,7 @@ import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils.js';
 import type { DoseEvent, HRTMode } from '../domain/types';
 import type { DoseReminderRule, DoseReminderTarget } from '../platform/contracts/doseReminders';
 import type { PlanItem } from './plan';
-import { handledPlanSlots, localPlanDay, nextClockSlot, planAgenda, planClockSeries } from './planOccurrences';
+import { handledPlanSlots, localPlanDay, planAgenda, planClockRule, planClockSeries } from './planOccurrences';
 
 const DAY_MS = 86_400_000;
 const TIMEZONE_LOOKBACK_DAYS = 2;
@@ -28,11 +28,11 @@ export function scheduleDoseReminders(
         const handled = handledPlanSlots(item, events, nowMs, TIMEZONE_LOOKBACK_DAYS);
         return item.schedule.flatMap((revision, index, schedule) => {
             const next = schedule[index + 1];
-            const untilDay = next ? civilDay(next.effectiveOn) : null;
-            if (untilDay !== null && untilDay <= earliestDay) return [];
+            if (next && civilDay(next.effectiveOn) <= earliestDay) return [];
             return planClockSeries(revision).flatMap(series => {
-                const firstDay = civilDay(nextClockSlot(series, revision.effectiveOn).day);
-                if (untilDay !== null && firstDay >= untilDay) return [];
+                const rule = planClockRule(series, revision.effectiveOn, next?.effectiveOn);
+                if (!rule) return [];
+                const { firstDay, untilDay } = rule;
                 const excludedDays = handled
                     .filter(slot => slot.slice(11) === series.time)
                     .map(slot => civilDay(slot.slice(0, 10)))
@@ -45,10 +45,7 @@ export function scheduleDoseReminders(
                 return [
                     {
                         planKey: key,
-                        firstDay,
-                        untilDay,
-                        intervalDays: series.intervalDays,
-                        minuteOfDay: minuteOfDay(series.time),
+                        ...rule,
                         excludedDays: [...new Set(excludedDays)].sort((a, b) => a - b),
                     },
                 ];

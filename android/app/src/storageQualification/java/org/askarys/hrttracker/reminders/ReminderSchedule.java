@@ -6,7 +6,7 @@ import java.util.Set;
 import java.util.TimeZone;
 
 /**
- * Pure-Java recurrence helper for dose reminders.
+ * Local dose calendar shared by reminders and home-screen widgets.
  *
  * <p>Everything in this class works in "civil days": whole local calendar days counted from
  * 1970-01-01 in the caller's time zone. Day 0 is the local day that contains the epoch instant,
@@ -23,7 +23,7 @@ import java.util.TimeZone;
  *
  * <p>This class has no Android dependencies so it can run on any JVM and on API 24 devices.
  */
-final class ReminderSchedule {
+public final class ReminderSchedule {
 
     /** Length of one civil day in milliseconds. */
     static final long DAY_MS = 86400000L;
@@ -47,7 +47,7 @@ final class ReminderSchedule {
      * <p>The result is the local calendar day, so 2024-01-01T00:30 local is day 19723 in Berlin
      * even though the instant itself is still on 2023-12-31 in UTC.
      */
-    static int dayAt(long epochMs, TimeZone zone) {
+    public static int dayAt(long epochMs, TimeZone zone) {
         long wallMs = epochMs + zone.getOffset(epochMs);
         long day = Math.floorDiv(wallMs, DAY_MS);
         if (day < Integer.MIN_VALUE || day > Integer.MAX_VALUE) {
@@ -78,7 +78,7 @@ final class ReminderSchedule {
      * {@code minuteOfDay} counts minutes since local midnight and may exceed 1439 to address the
      * following day.
      */
-    static long atTime(int day, int minuteOfDay, TimeZone zone) {
+    public static long atTime(int day, int minuteOfDay, TimeZone zone) {
         long wallMs = (long) day * DAY_MS + (long) minuteOfDay * MINUTE_MS;
         return wallMs - offsetBefore(wallMs, zone);
     }
@@ -148,6 +148,10 @@ final class ReminderSchedule {
         return high;
     }
 
+    public static boolean occursOn(int day, int firstDay, int untilDay, int intervalDays) {
+        return intervalDays > 0 && day >= firstDay && day < untilDay && ((long) day - firstDay) % intervalDays == 0;
+    }
+
     /** A recurring reminder plan expressed in civil days. */
     static final class Rule {
         /** Identifier of the plan this rule belongs to. */
@@ -182,10 +186,7 @@ final class ReminderSchedule {
 
         /** Returns whether the rule fires on the given civil day. */
         boolean includes(int day) {
-            if (intervalDays < 1) return false;
-            if (day < firstDay || day >= untilDay) return false;
-            if (((long) day - (long) firstDay) % intervalDays != 0L) return false;
-            return !excludedDays.contains(day);
+            return occursOn(day, firstDay, untilDay, intervalDays) && !excludedDays.contains(day);
         }
 
         /**
