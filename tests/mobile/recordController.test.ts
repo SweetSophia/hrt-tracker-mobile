@@ -2,6 +2,8 @@ import { expect, it, vi } from 'vitest';
 import { RecordController } from '../../src/application/recordController';
 import { Ester, Route } from '../../src/domain/types';
 import { planEdit, planOccurrenceEdit } from '../../src/records/commands';
+import { planWidgetMutation } from '../../src/records/widgetCommands';
+import { widgetKey } from '../../src/utils/doseWidgets';
 import { draftToItem, freshDraft } from '../../src/utils/plan';
 import {
     StaleRevisionError,
@@ -83,6 +85,38 @@ it('deduplicates StrictMode activation and never writes before hydration finishe
     expect(store.read).toHaveBeenCalledTimes(2);
     expect(store.commit).not.toHaveBeenCalled();
     expect(weight(controller)).toBeUndefined();
+});
+
+it('serializes two launcher taps and an Overview tap against the same dated occurrence', async () => {
+    const store = new TestStore();
+    const controller = new RecordController(store);
+    await controller.activate(scope);
+    const now = new Date('2026-03-05T08:15:00').getTime();
+    const slot = '2026-03-05T08:00';
+    const item = draftToItem({ ...freshDraft(Route.oral, Ester.E2), clockTimes: ['08:00'] }, 'plan', undefined, now)!;
+    await controller.dispatch(ctx => planEdit(ctx, { kind: 'plan', action: 'upsert', records: [item] }, now));
+    const tap = { kind: 'log', key: widgetKey(scope.mode, item), slot } as const;
+    const [first, second, overview] = await Promise.all([
+        controller.dispatch(ctx => planWidgetMutation(ctx, tap, 'first-widget', now)),
+        controller.dispatch(ctx => planWidgetMutation(ctx, tap, 'second-widget', now)),
+        controller.dispatch(ctx =>
+            planOccurrenceEdit(
+                ctx,
+                item.id,
+                slot,
+                {
+                    kind: 'take',
+                    eventId: 'overview-event',
+                    removalId: 'removal',
+                },
+                now,
+            ),
+        ),
+    ]);
+    expect([first.result, second.result, overview.result]).toEqual(['saved', 'stale', null]);
+    const records = store.data.get(recordNamespace(scope))!.entries;
+    expect(JSON.parse(records['hrt-events']).map((event: { id: string }) => event.id)).toEqual(['first-widget']);
+    expect(JSON.parse(records['hrt-plan'])[0].outcomes).toHaveLength(1);
 });
 
 it.each(['initialize', 'read'] as const)(

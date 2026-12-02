@@ -47,6 +47,8 @@ export interface PlanOccurrenceOutcome {
     slot: string;
     /** Null is a skip. A recorded dose is identified by its existing event ID. */
     eventId: string | null;
+    /** Exact write receipt for the tile's Undo action, retained through process restarts. */
+    widgetUndo?: { savedAt: number; pairedRemoval: boolean };
 }
 
 export interface PlanOccurrence {
@@ -96,7 +98,7 @@ export function readPlanSchedule(value: unknown, expected: Rhythm): PlanSchedule
 
 export function readPlanOutcomes(value: unknown): PlanOccurrenceOutcome[] | undefined {
     if (!Array.isArray(value)) return undefined;
-    const outcomes = new Map<string, string | null>();
+    const outcomes = new Map<string, PlanOccurrenceOutcome>();
     const linkedEvents = new Set<string>();
     for (const raw of value as unknown[]) {
         if (!isObject(raw)) return undefined;
@@ -113,9 +115,21 @@ export function readPlanOutcomes(value: unknown): PlanOccurrenceOutcome[] | unde
         const linked = typeof eventId === 'string' && eventId ? eventId : null;
         if (eventId !== null && (!linked || linkedEvents.has(linked))) return undefined;
         if (linked) linkedEvents.add(linked);
-        outcomes.set(slot, linked);
+        const receipt = raw.widgetUndo;
+        const outcome: PlanOccurrenceOutcome = { slot, eventId: linked };
+        if (
+            linked &&
+            isObject(receipt) &&
+            typeof receipt.savedAt === 'number' &&
+            Number.isSafeInteger(receipt.savedAt) &&
+            receipt.savedAt > 0 &&
+            typeof receipt.pairedRemoval === 'boolean'
+        ) {
+            outcome.widgetUndo = { savedAt: receipt.savedAt, pairedRemoval: receipt.pairedRemoval };
+        }
+        outcomes.set(slot, outcome);
     }
-    return [...outcomes].map(([slot, eventId]) => ({ slot, eventId }));
+    return [...outcomes.values()];
 }
 
 export function canChooseFirstPlanDay(
