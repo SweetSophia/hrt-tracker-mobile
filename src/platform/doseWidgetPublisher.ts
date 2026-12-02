@@ -1,0 +1,106 @@
+import type { DoseWidgetAction } from './contracts/doseWidgets';
+
+export class DoseWidgetScopeError extends Error {
+    constructor() {
+        super('Dose widget scope changed');
+        this.name = 'DoseWidgetScopeError';
+    }
+}
+
+/** Publish in UI order, including language or clock changes that leave the record revision unchanged. */
+export function createDoseWidgetPublisher<T>(publish: (snapshot: T, scope: string) => Promise<void>) {
+    let queue = Promise.resolve();
+    let lastScope: string | undefined;
+    let lastSnapshot: string | undefined;
+    return {
+        submit(snapshot: T, scope: string): Promise<void> {
+            const signature = JSON.stringify(snapshot);
+            const next = queue.then(async () => {
+                if (scope === lastScope && signature === lastSnapshot) return;
+                await publish(snapshot, scope);
+                lastScope = scope;
+                lastSnapshot = signature;
+            });
+            queue = next.catch(() => undefined);
+            return next;
+        },
+    };
+}
+
+export function createDoseWidgetDrain(
+    takeAction: () => Promise<{ action: DoseWidgetAction | null }>,
+    handle: (action: DoseWidgetAction) => Promise<void>,
+    report: (error: unknown) => void,
+    abandon: (action: DoseWidgetAction) => Promise<void>,
+) {
+    let stopped = false;
+    let draining = false;
+    let requested = false;
+    const kick = () => {
+        requested = true;
+        if (stopped || draining) return;
+        draining = true;
+        void (async () => {
+            try {
+                while (requested && !stopped) {
+                    requested = false;
+                    const { action } = await takeAction();
+                    if (!action) continue;
+                    if (stopped) {
+                        await abandon(action);
+                        return;
+                    }
+                    requested = true;
+                    await handle(action);
+                }
+            } catch (error) {
+                report(error);
+            } finally {
+                draining = false;
+                if (requested && !stopped) kick();
+            }
+        })();
+    };
+    return {
+        kick,
+        stop() {
+            stopped = true;
+        },
+    };
+}
+
+export function attachDoseWidgetEvents(
+    port: {
+        listen(onSignal: () => void): Promise<() => Promise<void>>;
+        takeAction(): Promise<{ action: DoseWidgetAction | null }>;
+        finishAction(input: { token: string; returnToLauncher: boolean }): Promise<void>;
+    },
+    handle: (action: DoseWidgetAction) => Promise<void>,
+    report: (error: unknown) => void,
+) {
+    const drain = createDoseWidgetDrain(
+        () => port.takeAction(),
+        handle,
+        report,
+        action => port.finishAction({ token: action.token, returnToLauncher: false }),
+    );
+    let stopped = false;
+    let removeListener: (() => Promise<void>) | undefined;
+    void Promise.resolve()
+        .then(async () => {
+            if (stopped) return;
+            const remove = await port.listen(drain.kick);
+            if (stopped) await remove();
+            else {
+                removeListener = remove;
+                drain.kick();
+            }
+        })
+        .catch(report);
+    return () => {
+        if (stopped) return;
+        stopped = true;
+        drain.stop();
+        void removeListener?.().catch(report);
+    };
+}

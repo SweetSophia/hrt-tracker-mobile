@@ -1,0 +1,6 @@
+<resources>
+    <string name="widget_name">Приём по расписанию</string>
+    <string name="widget_choose">Выберите препарат и время</string>
+    <string name="widget_open">Открыть трекер</string>
+    <string name="widget_empty">Откройте трекер и задайте время приёма в плане.</string>
+</resources>

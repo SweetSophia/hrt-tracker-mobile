@@ -1,0 +1,6 @@
+<resources>
+    <string name="widget_name">计划用药</string>
+    <string name="widget_choose">选择药物和用药时间</string>
+    <string name="widget_open">打开应用</string>
+    <string name="widget_empty">请先打开应用，在用药方案中设置用药时间。</string>
+</resources>

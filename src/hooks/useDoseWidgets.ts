@@ -1,0 +1,178 @@
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useRecordController } from '../contexts/RecordsContext';
+import { useTranslation } from '../contexts/LanguageContext';
+import { readRecordState } from '../records/commands';
+import type { RecordScope } from '../records/scope';
+import { planItemLabel } from '../utils/regimenText';
+import { localPlanDay } from '../utils/planOccurrences';
+import { resolveWidgetSlot, widgetItems, type WidgetMutation } from '../utils/doseWidgets';
+import { doseWidgetLabels, type DoseWidgetSnapshot } from '../platform/contracts/doseWidgets';
+import { getDoseWidgetPort } from '../platform/doseWidgets';
+import {
+    DoseWidgetScopeError,
+    attachDoseWidgetEvents,
+    createDoseWidgetPublisher,
+} from '../platform/doseWidgetPublisher';
+import {
+    DoseWidgetSession,
+    type DoseWidgetNotice,
+    type DoseWidgetReviewModel,
+    type WidgetDescription,
+} from '../platform/doseWidgetSession';
+import { slotNeedsReview } from '../platform/doseWidgetTime';
+
+export interface DoseWidgetController {
+    review: DoseWidgetReviewModel | null;
+    notice: DoseWidgetNotice | null;
+    saving: boolean;
+    record: (time: string) => boolean;
+    skip: () => void;
+    close: () => void;
+}
+
+function scopeKey(scope: RecordScope) {
+    return `${scope.backend}\u0000${scope.owner}\u0000${scope.mode}`;
+}
+
+export function useDoseWidgets(input: {
+    isReady: () => boolean;
+    isBlocked: () => boolean;
+    openEdit: (eventId: string) => void;
+    changeWidgetDose: (mutation: WidgetMutation) => Promise<import('../utils/doseWidgets').WidgetResult>;
+    nowMs: number;
+}): DoseWidgetController | null {
+    const { t } = useTranslation();
+    const { nowMs } = input;
+    const { controller, state } = useRecordController();
+    const [port] = useState(getDoseWidgetPort);
+    const [review, setReview] = useState<DoseWidgetReviewModel | null>(null);
+    const [notice, setNotice] = useState<{ id: number; kind: DoseWidgetNotice } | null>(null);
+    const [saving, setSaving] = useState(false);
+    const noticeId = useRef(0);
+    const [publisher] = useState(() =>
+        createDoseWidgetPublisher((snapshot: DoseWidgetSnapshot, scope: string) => {
+            const current = controller.getState();
+            if (current.status !== 'ready' || scopeKey(current.scope) !== scope) throw new DoseWidgetScopeError();
+            if (!port) return Promise.resolve();
+            return port.publish({ snapshot }).then(() => {
+                const after = controller.getState();
+                if (after.status !== 'ready' || scopeKey(after.scope) !== scope) throw new DoseWidgetScopeError();
+            });
+        }),
+    );
+    const [session] = useState(() => (port ? new DoseWidgetSession() : null));
+
+    const showNotice = useCallback((kind: DoseWidgetNotice | null) => {
+        if (!kind) {
+            setNotice(null);
+            return;
+        }
+        noticeId.current += 1;
+        setNotice({ id: noticeId.current, kind });
+    }, []);
+
+    const readLive = useCallback(
+        (asOf: number) => {
+            const current = controller.getState();
+            if (current.status !== 'ready') return null;
+            const active = readRecordState(current);
+            const labels = doseWidgetLabels(t);
+            return {
+                snapshot: {
+                    mode: current.scope.mode,
+                    timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+                    labels,
+                    items: widgetItems(current.scope.mode, active.plan, active.events, asOf, item =>
+                        planItemLabel(item, active.plan, t),
+                    ),
+                } satisfies DoseWidgetSnapshot,
+                scope: scopeKey(current.scope),
+            };
+        },
+        [controller, t],
+    );
+
+    const describe = useCallback(
+        (target: { key: string; slot: string }): WidgetDescription | null => {
+            const current = controller.getState();
+            if (current.status !== 'ready') return null;
+            const active = readRecordState(current);
+            const now = Date.now();
+            const match = resolveWidgetSlot(current.scope.mode, active.plan, active.events, now, target);
+            if (!match) return null;
+            return {
+                name: planItemLabel(match.item, active.plan, t),
+                day: localPlanDay(match.row.ms),
+                scheduledTime: match.row.time,
+                needsReview: slotNeedsReview(match, now),
+                eventId: match.row.event?.id,
+            };
+        },
+        [controller, t],
+    );
+
+    useLayoutEffect(() => {
+        if (!port || !session) return;
+        const publishConfirmed = async () => {
+            const publication = readLive(Date.now());
+            if (!publication) throw new DoseWidgetScopeError();
+            await publisher.submit(publication.snapshot, publication.scope);
+        };
+        session.connect({
+            isReady: input.isReady,
+            isBlocked: input.isBlocked,
+            describe,
+            mutate: input.changeWidgetDose,
+            publishConfirmed,
+            openEdit: input.openEdit,
+            finish: (token, returnToLauncher) => port.finishAction({ token, returnToLauncher }),
+            onReview: setReview,
+            onNotice: showNotice,
+            onSaving: setSaving,
+        });
+    }, [port, session, input, describe, publisher, readLive, showNotice]);
+
+    useEffect(() => {
+        if (!port || !session) return;
+        session.restart();
+        const detach = attachDoseWidgetEvents(
+            port,
+            action => session.accept(action),
+            () => showNotice('unavailable'),
+        );
+        return () => {
+            detach();
+            session.stop();
+        };
+    }, [port, session, showNotice]);
+
+    const labelKey = JSON.stringify(doseWidgetLabels(t));
+    useEffect(() => {
+        if (!port || state.status !== 'ready') return;
+        const publication = readLive(Date.now());
+        if (!publication) return;
+        let stopped = false;
+        void publisher.submit(publication.snapshot, publication.scope).catch(error => {
+            if (stopped || error instanceof DoseWidgetScopeError) return;
+            showNotice('unavailable');
+        });
+        return () => {
+            stopped = true;
+        };
+    }, [port, publisher, state, nowMs, labelKey, readLive, showNotice]);
+
+    useEffect(() => {
+        if (!notice) return;
+        const id = notice.id;
+        const timeout = window.setTimeout(() => {
+            setNotice(current => (current?.id === id ? null : current));
+        }, 6000);
+        return () => window.clearTimeout(timeout);
+    }, [notice]);
+
+    const record = useCallback((time: string) => session?.record(time) ?? false, [session]);
+    const skip = useCallback(() => session?.skip(), [session]);
+    const close = useCallback(() => session?.close(), [session]);
+    if (!port || !session) return null;
+    return { review, notice: notice?.kind ?? null, saving, record, skip, close };
+}

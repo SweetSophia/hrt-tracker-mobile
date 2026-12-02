@@ -1,0 +1,6 @@
+<resources>
+    <string name="widget_name">定時用藥</string>
+    <string name="widget_choose">揀藥物同用藥時間</string>
+    <string name="widget_open">開啟程式</string>
+    <string name="widget_empty">請先開啟程式，喺用藥計劃設定時間。</string>
+</resources>
