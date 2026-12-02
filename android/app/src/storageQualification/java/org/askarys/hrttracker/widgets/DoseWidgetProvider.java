@@ -20,6 +20,7 @@ import java.util.Map;
 import java.util.TimeZone;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Function;
+import java.util.function.LongSupplier;
 import org.askarys.hrttracker.reminders.ReminderSchedule;
 import org.askarys.hrttracker.spike.MainActivity;
 import org.askarys.hrttracker.spike.R;
@@ -72,7 +73,7 @@ public final class DoseWidgetProvider extends AppWidgetProvider {
     static void refresh(Context context) throws Exception {
         AppWidgetManager manager = AppWidgetManager.getInstance(context);
         int[] ids = manager.getAppWidgetIds(new ComponentName(context, DoseWidgetProvider.class));
-        long next = renderWidgets(context, manager, ids, System.currentTimeMillis());
+        long next = renderWidgets(context, manager, ids, System::currentTimeMillis);
         AlarmManager alarms = (AlarmManager) context.getSystemService(Context.ALARM_SERVICE);
         if (alarms == null) return;
         PendingIntent boundary = PendingIntent.getBroadcast(
@@ -93,9 +94,10 @@ public final class DoseWidgetProvider extends AppWidgetProvider {
         alarms.set(AlarmManager.RTC, next, boundary);
     }
 
-    static long renderWidgets(Context context, AppWidgetManager manager, int[] ids, long now) throws Exception {
+    static long renderWidgets(Context context, AppWidgetManager manager, int[] ids, LongSupplier clock) throws Exception {
         DoseWidgetState state = new DoseWidgetState(context);
         JSONObject snap = ids.length == 0 ? new JSONObject() : state.snapshot();
+        long now = clock.getAsLong();
         TimeZone zone = TimeZone.getDefault();
         long next = ReminderSchedule.atTime(ReminderSchedule.dayAt(now, zone) + 1, 0, zone);
         for (int id : ids) {

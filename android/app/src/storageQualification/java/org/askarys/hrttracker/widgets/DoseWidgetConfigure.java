@@ -274,12 +274,14 @@ public final class DoseWidgetConfigure extends Activity {
             selectedTheme = DoseWidgetState.theme(existingBinding);
         String boundKey = existingBinding.optString("key");
         String boundTime = existingBinding.optString("time");
-        Choice selection = choseTime ? findChoice(selectedKey, selectedTime) : findChoice(boundKey, boundTime);
-        // A reconfiguration keeps the existing selection when possible. A different dose takes an explicit tap.
-        if (selection == null && !choseTime && boundKey.isEmpty() && !choices.isEmpty())
-            selection = choices.get(0);
-        selectedKey = selection == null ? null : selection.key;
-        selectedTime = selection == null ? null : selection.time;
+        if (!choseTime) {
+            Choice selection = findChoice(boundKey, boundTime);
+            // A reconfiguration keeps its existing pin where possible. New tiles can start with the first choice.
+            if (selection == null && boundKey.isEmpty() && !choices.isEmpty())
+                selection = choices.get(0);
+            selectedKey = selection == null ? null : selection.key;
+            selectedTime = selection == null ? null : selection.time;
+        }
 
         renderThemeGrid();
         renderMedicationList();
@@ -435,7 +437,7 @@ public final class DoseWidgetConfigure extends Activity {
         }
 
         footer.setVisibility(View.VISIBLE);
-        saveButton.setEnabled(selectedKey != null && selectedTime != null);
+        saveButton.setEnabled(findChoice(selectedKey, selectedTime) != null);
 
         for (int i = 0; i < choices.size(); i++) {
             Choice choice = choices.get(i);
@@ -520,7 +522,7 @@ public final class DoseWidgetConfigure extends Activity {
     }
 
     private void saveSelection() {
-        if (saving || selectedKey == null || selectedTime == null)
+        if (saving || findChoice(selectedKey, selectedTime) == null)
             return;
         final String key = selectedKey;
         final String time = selectedTime;
