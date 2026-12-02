@@ -24,6 +24,7 @@ import java.util.List;
 import org.askarys.hrttracker.spike.MainActivity;
 import org.askarys.hrttracker.spike.R;
 import org.json.JSONArray;
+import org.json.JSONException;
 import org.json.JSONObject;
 
 /** Each launcher instance has its own plan, local clock time, and background style. Back cancels without saving. */
@@ -31,7 +32,8 @@ public final class DoseWidgetConfigure extends Activity {
     private static final String STATE_KEY = "selected_key";
     private static final String STATE_TIME = "selected_time";
     private static final String STATE_THEME = "selected_theme";
-    private static final String STATE_TOUCHED = "user_touched";
+    private static final String STATE_CHOSE_TIME = "chose_time";
+    private static final String STATE_CHOSE_THEME = "chose_theme";
 
     private static final class Choice {
         final String key;
@@ -48,7 +50,8 @@ public final class DoseWidgetConfigure extends Activity {
     private int id;
     private boolean night;
     private boolean saving;
-    private boolean userTouched;
+    private boolean choseTime;
+    private boolean choseTheme;
     private String selectedKey;
     private String selectedTime;
     private String selectedTheme = DoseWidgetAppearance.LIGHT;
@@ -81,7 +84,8 @@ public final class DoseWidgetConfigure extends Activity {
             selectedKey = state.getString(STATE_KEY);
             selectedTime = state.getString(STATE_TIME);
             selectedTheme = DoseWidgetAppearance.normalizeTheme(state.getString(STATE_THEME));
-            userTouched = state.getBoolean(STATE_TOUCHED, false);
+            choseTime = state.getBoolean(STATE_CHOSE_TIME);
+            choseTheme = state.getBoolean(STATE_CHOSE_THEME);
         }
         night = (getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
             == Configuration.UI_MODE_NIGHT_YES;
@@ -95,7 +99,8 @@ public final class DoseWidgetConfigure extends Activity {
         outState.putString(STATE_KEY, selectedKey);
         outState.putString(STATE_TIME, selectedTime);
         outState.putString(STATE_THEME, selectedTheme);
-        outState.putBoolean(STATE_TOUCHED, userTouched);
+        outState.putBoolean(STATE_CHOSE_TIME, choseTime);
+        outState.putBoolean(STATE_CHOSE_THEME, choseTheme);
     }
 
     @Override
@@ -215,24 +220,31 @@ public final class DoseWidgetConfigure extends Activity {
         DoseWidgetState.IO.execute(() -> {
             JSONObject snapshot;
             JSONObject binding;
+            Choice retained = null;
             try {
                 DoseWidgetState state = new DoseWidgetState(this);
                 snapshot = state.snapshot();
                 binding = state.binding(id);
+                String key = binding.optString("key");
+                String time = binding.optString("time");
+                JSONObject item = key.isEmpty() ? null : DoseWidgetState.item(snapshot, key);
+                if (!DoseWidgetState.hasTime(item, time) && hasLocalOccurrence(item, time))
+                    retained = new Choice(key, item.optString("label"), time);
             } catch (Exception unavailable) {
                 snapshot = new JSONObject();
                 binding = new JSONObject();
             }
             final JSONObject snap = snapshot;
             final JSONObject existing = binding;
+            final Choice retainedPin = retained;
             runOnUiThread(() -> {
                 if (!isFinishing() && !isDestroyed() && !saving)
-                    show(snap, existing);
+                    show(snap, existing, retainedPin);
             });
         });
     }
 
-    private void show(JSONObject snapshot, JSONObject existingBinding) {
+    private void show(JSONObject snapshot, JSONObject existingBinding, Choice retainedPin) {
         currentSnapshot = snapshot;
         String title = DoseWidgetProvider.text(snapshot, "choose", getString(R.string.widget_choose));
         setTitle(title);
@@ -241,6 +253,8 @@ public final class DoseWidgetConfigure extends Activity {
         saveButton.setText(DoseWidgetProvider.text(snapshot, "save", getString(R.string.widget_save)));
 
         choices.clear();
+        if (retainedPin != null)
+            choices.add(retainedPin);
         JSONArray items = DoseWidgetState.array(snapshot, "items");
         for (int i = 0; i < items.length(); i++) {
             JSONObject item = items.optJSONObject(i);
@@ -256,24 +270,16 @@ public final class DoseWidgetConfigure extends Activity {
             }
         }
 
-        if (!userTouched && existingBinding != null) {
+        if (!choseTheme)
             selectedTheme = DoseWidgetState.theme(existingBinding);
-            String boundKey = existingBinding.optString("key");
-            String boundTime = existingBinding.optString("time");
-            if (findChoice(boundKey, boundTime) != null) {
-                selectedKey = boundKey;
-                selectedTime = boundTime;
-            }
-        }
-        if (findChoice(selectedKey, selectedTime) == null) {
-            if (!choices.isEmpty()) {
-                selectedKey = choices.get(0).key;
-                selectedTime = choices.get(0).time;
-            } else {
-                selectedKey = null;
-                selectedTime = null;
-            }
-        }
+        String boundKey = existingBinding.optString("key");
+        String boundTime = existingBinding.optString("time");
+        Choice selection = choseTime ? findChoice(selectedKey, selectedTime) : findChoice(boundKey, boundTime);
+        // A reconfiguration keeps the existing selection when possible. A different dose takes an explicit tap.
+        if (selection == null && !choseTime && boundKey.isEmpty() && !choices.isEmpty())
+            selection = choices.get(0);
+        selectedKey = selection == null ? null : selection.key;
+        selectedTime = selection == null ? null : selection.time;
 
         renderThemeGrid();
         renderMedicationList();
@@ -288,6 +294,14 @@ public final class DoseWidgetConfigure extends Activity {
                 return c;
         }
         return null;
+    }
+
+    private static boolean hasLocalOccurrence(JSONObject item, String time) {
+        try {
+            return item != null && !time.isEmpty() && DoseWidgetState.row(item, time, System.currentTimeMillis()) != null;
+        } catch (JSONException unavailable) {
+            return false;
+        }
     }
 
     private void renderPreview() {
@@ -390,7 +404,7 @@ public final class DoseWidgetConfigure extends Activity {
         card.addView(check, new LinearLayout.LayoutParams(dp(18), ViewGroup.LayoutParams.WRAP_CONTENT));
 
         card.setOnClickListener(v -> {
-            userTouched = true;
+            choseTheme = true;
             selectedTheme = themeId;
             renderThemeGrid();
             renderPreview();
@@ -469,7 +483,7 @@ public final class DoseWidgetConfigure extends Activity {
             row.addView(mark, new LinearLayout.LayoutParams(dp(22), ViewGroup.LayoutParams.WRAP_CONTENT));
 
             row.setOnClickListener(v -> {
-                userTouched = true;
+                choseTime = true;
                 selectedKey = choice.key;
                 selectedTime = choice.time;
                 renderMedicationList();
@@ -511,13 +525,21 @@ public final class DoseWidgetConfigure extends Activity {
         final String key = selectedKey;
         final String time = selectedTime;
         final String theme = DoseWidgetAppearance.normalizeTheme(selectedTheme);
+        final boolean selectedByUser = choseTime;
         saving = true;
         saveButton.setEnabled(false);
         DoseWidgetState.IO.execute(() -> {
             try {
                 DoseWidgetState state = new DoseWidgetState(this);
-                if (!DoseWidgetState.owns(this, id)
-                    || !DoseWidgetState.hasTime(DoseWidgetState.item(state.snapshot(), key), time))
+                if (!DoseWidgetState.owns(this, id))
+                    throw new IllegalStateException();
+                JSONObject binding = state.binding(id);
+                String boundKey = binding.optString("key");
+                boolean keepsBinding = key.equals(boundKey) && time.equals(binding.optString("time"));
+                if (!selectedByUser && !boundKey.isEmpty() && !keepsBinding)
+                    throw new IllegalStateException();
+                JSONObject item = DoseWidgetState.item(state.snapshot(), key);
+                if (!DoseWidgetState.hasTime(item, time) && !(keepsBinding && hasLocalOccurrence(item, time)))
                     throw new IllegalStateException();
                 state.bind(id, key, time, theme);
                 DoseWidgetProvider.refresh(this);
@@ -528,7 +550,6 @@ public final class DoseWidgetConfigure extends Activity {
             } catch (Exception unavailable) {
                 runOnUiThread(() -> {
                     saving = false;
-                    saveButton.setEnabled(true);
                     loadChoices();
                 });
             }

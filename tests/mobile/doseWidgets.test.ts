@@ -89,17 +89,20 @@ describe('scheduled dose widgets', () => {
             const revision = { ...pill.schedule![0], effectiveOn: '2026-03-01', firstDay: '2026-03-01' };
             const item = {
                 ...pill,
+                timesPerDay: 1,
                 outcomes: [{ slot: skip, eventId: null }],
                 schedule: [
                     revision,
                     { ...revision, effectiveOn: day, firstDay: day, timesPerDay: 1, clockTimes: ['08:00'] },
                 ],
             };
-            const [widget] = widgetItems('transfem', [item], [], now, () => 'Pill');
+            const { plan } = readRecordState(context(item));
+            const [widget] = widgetItems('transfem', plan, [], now, () => 'Pill');
             expect(widget.times).toEqual(['08:00']);
             expect(widget.rows).toContainEqual(expect.objectContaining({ slot: skip, state: 'skipped' }));
             const untimed = { ...item, schedule: [revision, { ...item.schedule[1], clockTimes: [] }] };
-            const [existingOnly] = widgetItems('transfem', [untimed], [], now, () => 'Pill');
+            const untimedState = readRecordState(context(untimed));
+            const [existingOnly] = widgetItems('transfem', untimedState.plan, [], now, () => 'Pill');
             expect(existingOnly?.times).toEqual([]);
             expect(existingOnly?.rows).toContainEqual(expect.objectContaining({ slot: skip, state: 'skipped' }));
             expect(existingOnly?.rules.map(rule => rule.minuteOfDay)).toEqual([480, 1200]);
@@ -110,7 +113,7 @@ describe('scheduled dose widgets', () => {
                     .filter(rule => rule.firstDay <= arrival && (rule.untilDay === null || arrival < rule.untilDay))
                     .map(rule => rule.minuteOfDay),
             ).toEqual([480, 1200]);
-            expect(planAgenda(item, [], now)?.today.map(row => [row.time, row.status])).toEqual([
+            expect(planAgenda(plan[0], [], now)?.today.map(row => [row.time, row.status])).toEqual([
                 ['08:00', 'pending'],
                 ['20:00', 'skipped'],
             ]);

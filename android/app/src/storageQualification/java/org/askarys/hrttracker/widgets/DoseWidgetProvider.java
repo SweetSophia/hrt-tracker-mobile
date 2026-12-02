@@ -72,23 +72,7 @@ public final class DoseWidgetProvider extends AppWidgetProvider {
     static void refresh(Context context) throws Exception {
         AppWidgetManager manager = AppWidgetManager.getInstance(context);
         int[] ids = manager.getAppWidgetIds(new ComponentName(context, DoseWidgetProvider.class));
-        DoseWidgetState state = new DoseWidgetState(context);
-        JSONObject snap = ids.length == 0 ? new JSONObject() : state.snapshot();
-        long now = System.currentTimeMillis();
-        TimeZone zone = TimeZone.getDefault();
-        long next = ReminderSchedule.atTime(ReminderSchedule.dayAt(now, zone) + 1, 0, zone);
-        for (int id : ids) {
-            JSONObject binding = state.binding(id);
-            JSONObject item = DoseWidgetState.item(snap, binding.optString("key"));
-            String time = binding.optString("time");
-            // After travel, a pinned time can have a local occurrence even after leaving the picker.
-            JSONObject row = item == null ? null : DoseWidgetState.row(item, time, now);
-            boolean configured = row != null || DoseWidgetState.hasTime(item, time);
-            DoseWidgetAppearance.Style style = DoseWidgetAppearance.styleOf(context, DoseWidgetState.theme(binding));
-            updateWidget(context, manager, id, binding, item, time, configured, row, snap, now, style);
-            if (row != null)
-                next = nextRefreshAt(row, now, next);
-        }
+        long next = renderWidgets(context, manager, ids, System.currentTimeMillis());
         AlarmManager alarms = (AlarmManager) context.getSystemService(Context.ALARM_SERVICE);
         if (alarms == null) return;
         PendingIntent boundary = PendingIntent.getBroadcast(
@@ -107,6 +91,26 @@ public final class DoseWidgetProvider extends AppWidgetProvider {
             }
         }
         alarms.set(AlarmManager.RTC, next, boundary);
+    }
+
+    static long renderWidgets(Context context, AppWidgetManager manager, int[] ids, long now) throws Exception {
+        DoseWidgetState state = new DoseWidgetState(context);
+        JSONObject snap = ids.length == 0 ? new JSONObject() : state.snapshot();
+        TimeZone zone = TimeZone.getDefault();
+        long next = ReminderSchedule.atTime(ReminderSchedule.dayAt(now, zone) + 1, 0, zone);
+        for (int id : ids) {
+            JSONObject binding = state.binding(id);
+            JSONObject item = DoseWidgetState.item(snap, binding.optString("key"));
+            String time = binding.optString("time");
+            // After travel, a pinned time can have a local occurrence even after leaving the picker.
+            JSONObject row = item == null ? null : DoseWidgetState.row(item, time, now);
+            boolean configured = row != null || DoseWidgetState.hasTime(item, time);
+            DoseWidgetAppearance.Style style = DoseWidgetAppearance.styleOf(context, DoseWidgetState.theme(binding));
+            updateWidget(context, manager, id, binding, item, time, configured, row, snap, now, style);
+            if (row != null)
+                next = nextRefreshAt(row, now, next);
+        }
+        return next;
     }
 
     static long nextRefreshAt(JSONObject row, long now, long next) {
