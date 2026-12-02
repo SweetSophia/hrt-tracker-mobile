@@ -4,6 +4,8 @@ import static org.junit.Assert.*;
 
 import android.appwidget.AppWidgetHostView;
 import android.appwidget.AppWidgetManager;
+import android.appwidget.AppWidgetProviderInfo;
+import android.content.ComponentName;
 import android.content.Context;
 import android.content.res.Configuration;
 import android.graphics.Rect;
@@ -20,6 +22,22 @@ import org.json.JSONObject;
 import org.junit.Test;
 
 public class DoseWidgetLauncherTest {
+    @Test
+    @SdkSuppress(minSdkVersion = 36)
+    public void installedDoseWidgetAllowsHomeScreenAndOptsOutOfKeyguard() {
+        Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
+        ComponentName provider = new ComponentName(context, DoseWidgetProvider.class);
+        AppWidgetProviderInfo info = AppWidgetManager.getInstance(context).getInstalledProviders().stream()
+            .filter(widget -> provider.equals(widget.provider))
+            .findFirst().orElseThrow(() -> new AssertionError("Dose widget provider is missing"));
+
+        assertTrue("The dose widget must be available on the home screen",
+            (info.widgetCategory & AppWidgetProviderInfo.WIDGET_CATEGORY_HOME_SCREEN) != 0);
+        assertEquals(0, info.widgetCategory & AppWidgetProviderInfo.WIDGET_CATEGORY_KEYGUARD);
+        assertTrue("The dose widget must explicitly opt out of the lock screen",
+            (info.widgetCategory & AppWidgetProviderInfo.WIDGET_CATEGORY_NOT_KEYGUARD) != 0);
+    }
+
     @Test
     public void cachedFutureHistoryEntryBecomesEditableAtItsRecordedTime() throws Exception {
         JSONObject row = new JSONObject().put("state", "scheduled").put("ms", 80).put("reviewAt", 140)

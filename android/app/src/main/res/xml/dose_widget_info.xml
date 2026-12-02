@@ -7,7 +7,7 @@
     android:targetCellHeight="1"
     android:updatePeriodMillis="1800000"
     android:resizeMode="horizontal|vertical"
-    android:widgetCategory="home_screen"
+    android:widgetCategory="home_screen|not_keyguard"
     android:widgetFeatures="reconfigurable"
     android:initialLayout="@layout/dose_widget_compact"
     android:previewLayout="@layout/dose_widget_preview"
