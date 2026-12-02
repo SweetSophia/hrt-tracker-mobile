@@ -1,4 +1,6 @@
 import { APPEARANCE_COPY } from '../appearanceCopy';
+import { HELP_COPY } from '../helpCopy';
+import { DOSE_WIDGET_COPY } from '../doseWidgetCopy';
 import { MOBILE_CREDITS } from '../mobileCredits';
 import { REGIMEN_FORMS } from '../regimenForms';
 import { REPORT_COPY } from '../reportCopy';
@@ -203,6 +205,10 @@ export const EN_BASE = {
     'androidUpdate.automaticDescription':
         'When you open the app, it checks GitHub for public release information at most once a day.',
     'androidUpdate.view': 'View release',
+    'androidUpdate.download': 'Download',
+    'androidUpdate.downloadError': 'Couldn’t download the update. Try again.',
+    'androidUpdate.downloadStarted':
+        'Download started for HRT Tracker {version}. Open the file from your notifications to install it.',
     'nav.history': 'History',
     'nav.lab': 'Labs',
     'nav.settings': 'Settings',
@@ -1558,5 +1564,7 @@ export const EN = {
     ...APPEARANCE_COPY.en,
     ...REGIMEN_FORMS.en,
     ...REPORT_COPY.en,
+    ...HELP_COPY.en,
+    ...DOSE_WIDGET_COPY.en,
     'app.title': 'HRT Tracker',
 } as const;

@@ -206,6 +206,10 @@ export const RU = {
     'androidUpdate.automaticDescription':
         'При открытии приложения проверяет публичную информацию о релизах на GitHub не чаще одного раза в сутки.',
     'androidUpdate.view': 'Открыть релиз',
+    'androidUpdate.download': 'Скачать',
+    'androidUpdate.downloadError': 'Не удалось скачать обновление. Попробуйте ещё раз.',
+    'androidUpdate.downloadStarted':
+        'Загрузка HRT Tracker {version} началась. Чтобы установить, откройте файл из уведомлений.',
     'nav.history': 'История',
     'nav.lab': 'Анализы',
     'nav.settings': 'Настройки',

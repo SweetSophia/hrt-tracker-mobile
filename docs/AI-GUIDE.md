@@ -63,6 +63,8 @@ both bundles can import them.
 
 Android dose reminders derive civil-date recurrence rules from `src/utils/planOccurrences.ts` in `src/utils/doseReminders.ts`. The Capacitor port sends the schedules and generic text to the Android alarm receiver. Overview resolves a tapped reminder against the current records before offering confirmation.
 
+Android home-screen dose widgets use the same local agenda. `src/utils/doseWidgets.ts` projects each medication and clock time for the launcher. Every widget action resolves the dated slot against the current records. `src/records/widgetCommands.ts` applies a log, late-dose review, skip, or undo through the record controller. A patch replacement and its undo each commit together with the corresponding plan outcome.
+
 Important product constraints:
 
 - **Local-first.** Dose, lab, weight, and supply records live in the browser by

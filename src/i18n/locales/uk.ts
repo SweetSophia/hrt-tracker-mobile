@@ -205,6 +205,10 @@ export const UK = {
     'androidUpdate.automaticDescription':
         'Під час відкриття застосунку перевіряє публічну інформацію про релізи на GitHub не частіше одного разу на добу.',
     'androidUpdate.view': 'Відкрити реліз',
+    'androidUpdate.download': 'Завантажити',
+    'androidUpdate.downloadError': 'Не вдалося завантажити оновлення. Спробуйте ще раз.',
+    'androidUpdate.downloadStarted':
+        'Завантаження HRT Tracker {version} почалося. Щоб установити, відкрийте файл зі сповіщень.',
     'nav.history': 'Історія',
     'nav.lab': 'Аналізи',
     'nav.settings': 'Параметри',

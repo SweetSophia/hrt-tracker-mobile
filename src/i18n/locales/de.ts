@@ -207,6 +207,10 @@ export const DE = {
     'androidUpdate.automaticDescription':
         'Beim Öffnen prüft die App höchstens einmal am Tag auf GitHub, ob es öffentliche Release-Informationen gibt.',
     'androidUpdate.view': 'Release ansehen',
+    'androidUpdate.download': 'Herunterladen',
+    'androidUpdate.downloadError': 'Das Update konnte nicht heruntergeladen werden. Versuche es erneut.',
+    'androidUpdate.downloadStarted':
+        'Der Download von HRT Tracker {version} hat begonnen. Öffne die Datei in den Benachrichtigungen, um sie zu installieren.',
     'nav.history': 'Verlauf',
     'nav.lab': 'Laborwerte',
     'nav.settings': 'Einstellungen',
