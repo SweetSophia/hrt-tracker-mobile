@@ -2,6 +2,7 @@ package org.askarys.hrttracker.widgets;
 
 import static androidx.test.espresso.Espresso.onView;
 import static androidx.test.espresso.action.ViewActions.click;
+import static androidx.test.espresso.action.ViewActions.scrollTo;
 import static androidx.test.espresso.assertion.ViewAssertions.matches;
 import static androidx.test.espresso.matcher.ViewMatchers.isEnabled;
 import static androidx.test.espresso.matcher.ViewMatchers.withText;
@@ -154,7 +155,7 @@ public class DoseWidgetLauncherTest {
             try (ActivityScenario<DoseWidgetConfigure> activity =
                      ActivityScenario.launchActivityForResult(tile.configureIntent())) {
                 waitForWidgetIo();
-                onView(withText("Evening test medication")).perform(click());
+                onView(withText("Evening test medication")).perform(scrollTo(), click());
                 activity.moveToState(Lifecycle.State.CREATED);
                 tile.publish(configurationSnapshot(new JSONArray().put(morning)));
                 activity.moveToState(Lifecycle.State.RESUMED);
