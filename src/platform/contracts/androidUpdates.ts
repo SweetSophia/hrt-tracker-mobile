@@ -18,5 +18,6 @@ export interface AndroidUpdatePort {
     checkOnOpen(): Promise<AndroidCheckResult>;
     dismiss(version: string): Promise<AndroidUpdateState>;
     openRelease(version: string): Promise<void>;
+    downloadRelease(version: string): Promise<void>;
     listenForForeground(listener: () => void): () => void;
 }

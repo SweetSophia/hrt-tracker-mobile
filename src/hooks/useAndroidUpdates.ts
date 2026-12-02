@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { AndroidUpdatePort, AndroidUpdateState } from '../platform/contracts/androidUpdates';
 
-type LocalAction = 'toggle' | 'dismiss' | 'openInAbout' | 'openInNotice';
+type LocalAction = 'toggle' | 'dismiss' | 'openInAbout' | 'openInNotice' | 'downloadInAbout' | 'downloadInNotice';
 type CheckFeedback = 'checked' | 'noRelease' | 'catalogTooLarge' | 'failed';
+type UpdateSurface = 'about' | 'notice';
 
 export function useAndroidUpdates(port: AndroidUpdatePort | undefined) {
     const [state, setState] = useState<AndroidUpdateState | null>(null);
@@ -10,6 +11,7 @@ export function useAndroidUpdates(port: AndroidUpdatePort | undefined) {
     const [checkFeedback, setCheckFeedback] = useState<CheckFeedback | null>(null);
     const [pending, setPending] = useState<LocalAction | null>(null);
     const [failure, setFailure] = useState<LocalAction | null>(null);
+    const [downloadStarted, setDownloadStarted] = useState<UpdateSurface | null>(null);
     const latestState = useRef<AndroidUpdateState | null>(null);
     const checkBusy = useRef(false);
     const localBusy = useRef(false);
@@ -26,6 +28,7 @@ export function useAndroidUpdates(port: AndroidUpdatePort | undefined) {
             if (!port || checkBusy.current || (automatic && latestState.current?.automatic === false)) return;
             checkBusy.current = true;
             setChecking(true);
+            if (!automatic) setDownloadStarted(null);
             try {
                 const result = await (automatic ? port.checkOnOpen() : port.checkNow());
                 publish(result.state);
@@ -71,6 +74,7 @@ export function useAndroidUpdates(port: AndroidUpdatePort | undefined) {
         localBusy.current = true;
         setPending(action);
         setFailure(null);
+        setDownloadStarted(null);
         try {
             await task();
         } catch {
@@ -96,6 +100,12 @@ export function useAndroidUpdates(port: AndroidUpdatePort | undefined) {
         dismiss: (version: string) => runLocal('dismiss', async () => publish(await port.dismiss(version))),
         openRelease: (version: string, from: 'about' | 'notice') =>
             runLocal(from === 'about' ? 'openInAbout' : 'openInNotice', () => port.openRelease(version)),
+        downloadRelease: (version: string, from: UpdateSurface) =>
+            runLocal(from === 'about' ? 'downloadInAbout' : 'downloadInNotice', async () => {
+                await port.downloadRelease(version);
+                setDownloadStarted(from);
+            }),
+        downloadStarted,
     };
 }
 

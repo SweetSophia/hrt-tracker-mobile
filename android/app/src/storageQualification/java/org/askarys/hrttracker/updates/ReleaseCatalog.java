@@ -42,6 +42,13 @@ final class ReleaseCatalog {
         return isVersion(version) ? "https://github.com/SweetSophia/hrt-tracker-mobile/releases/tag/" + TAG_PREFIX + version : null;
     }
 
+    /** Canonical browser URL of the uploaded hrt-tracker-VERSION.apk asset. */
+    static String downloadUrl(String version) {
+        if (!isVersion(version)) return null;
+        return "https://github.com/SweetSophia/hrt-tracker-mobile/releases/download/" + TAG_PREFIX + version + "/"
+            + APK_PREFIX + version + APK_SUFFIX;
+    }
+
     private static String readRelease(JsonReader json) throws IOException {
         if (json.peek() != JsonToken.BEGIN_OBJECT) {
             json.skipValue();
@@ -81,11 +88,13 @@ final class ReleaseCatalog {
             }
             String name = null;
             String state = null;
+            String assetUrl = null;
             json.beginObject();
             while (json.hasNext()) {
                 switch (json.nextName()) {
                     case "name": name = readString(json); break;
                     case "state": state = readString(json); break;
+                    case "browser_download_url": assetUrl = readString(json); break;
                     default: json.skipValue();
                 }
             }
@@ -93,7 +102,8 @@ final class ReleaseCatalog {
             if (!"uploaded".equals(state) || name == null || !name.startsWith(APK_PREFIX) || !name.endsWith(APK_SUFFIX))
                 continue;
             String version = name.substring(APK_PREFIX.length(), name.length() - APK_SUFFIX.length());
-            if (isVersion(version)) versions.add(version);
+            // The name and the published asset URL have to name the same official file.
+            if (isVersion(version) && assetUrl != null && assetUrl.equals(downloadUrl(version))) versions.add(version);
         }
         json.endArray();
         return versions;

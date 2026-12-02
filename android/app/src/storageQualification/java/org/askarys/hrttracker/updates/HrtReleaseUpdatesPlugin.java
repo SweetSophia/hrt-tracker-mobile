@@ -36,7 +36,8 @@ public final class HrtReleaseUpdatesPlugin extends Plugin {
             && !bridge.getConfig().isUsingLegacyBridge() && bridge.getServerUrl() == null
             && bridge.getAllowedOriginRules().equals(Collections.singleton("https://localhost"));
         engine = new ReleaseUpdateEngine(new AndroidReleasePreferences(getContext(), PREFS),
-            System::currentTimeMillis, new GitHubReleaseFetcher(), installedVersion(getContext()));
+            System::currentTimeMillis, new GitHubReleaseFetcher(), installedVersion(getContext()),
+            new ReleaseApkDownloads(getContext()));
     }
 
     private boolean allowed() {
@@ -79,6 +80,14 @@ public final class HrtReleaseUpdatesPlugin extends Plugin {
             String url = engine.canOpen(version) ? ReleaseCatalog.releaseUrl(version) : null;
             if (url == null) { reject(call, "RELEASE_PAGE_UNAVAILABLE"); return; }
             bridge.executeOnMainThread(() -> launchReleasePage(call, url));
+        });
+    }
+
+    @PluginMethod public void downloadRelease(PluginCall call) {
+        String version = call.getString("version");
+        onIo(call, () -> {
+            if (engine.download(version)) call.resolve();
+            else reject(call, "UPDATE_DOWNLOAD_UNAVAILABLE");
         });
     }
 

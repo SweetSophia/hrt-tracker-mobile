@@ -3,11 +3,17 @@ package org.askarys.hrttracker.updates;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
+import static org.junit.Assume.assumeTrue;
+
+import android.app.DownloadManager;
 import android.content.Context;
+import android.content.ContextWrapper;
+import android.net.Uri;
 import android.os.Build;
 import androidx.test.platform.app.InstrumentationRegistry;
 import java.io.ByteArrayInputStream;
@@ -91,8 +97,20 @@ public final class ReleaseUpdatesTest {
 
     private static JSONObject release(String tag, boolean draft, boolean prerelease, String assetName, String assetState) throws Exception {
         JSONArray assets = new JSONArray();
-        if (assetName != null) assets.put(new JSONObject().put("name", assetName).put("state", assetState));
+        if (assetName != null) {
+            JSONObject asset = new JSONObject().put("name", assetName).put("state", assetState);
+            String url = ReleaseCatalog.downloadUrl(assetVersion(assetName));
+            if (url != null) asset.put("browser_download_url", url);
+            assets.put(asset);
+        }
         return new JSONObject().put("tag_name", tag).put("draft", draft).put("prerelease", prerelease).put("assets", assets);
+    }
+
+    private static String assetVersion(String assetName) {
+        String prefix = "hrt-tracker-";
+        String suffix = ".apk";
+        if (assetName == null || !assetName.startsWith(prefix) || !assetName.endsWith(suffix)) return null;
+        return assetName.substring(prefix.length(), assetName.length() - suffix.length());
     }
 
     private static String body(JSONObject... releases) throws Exception {
@@ -113,7 +131,8 @@ public final class ReleaseUpdatesTest {
 
     static ByteArrayInputStream catalogWithChangelog(int bytes) {
         byte[] prefix = "[{\"body\":\"".getBytes(StandardCharsets.UTF_8);
-        byte[] suffix = ("\",\"assets\":[{\"state\":\"uploaded\",\"name\":\"hrt-tracker-1.2.0.apk\"}],"
+        byte[] suffix = ("\",\"assets\":[{\"state\":\"uploaded\",\"name\":\"hrt-tracker-1.2.0.apk\","
+            + "\"browser_download_url\":\"https://github.com/SweetSophia/hrt-tracker-mobile/releases/download/android-v1.2.0/hrt-tracker-1.2.0.apk\"}],"
             + "\"prerelease\":false,\"tag_name\":\"android-v1.2.0\",\"draft\":false}]").getBytes(StandardCharsets.UTF_8);
         byte[] catalog = new byte[bytes];
         Arrays.fill(catalog, (byte) 'x');
@@ -522,6 +541,101 @@ public final class ReleaseUpdatesTest {
                 context.deleteSharedPreferences(name);
             }
         }
+    }
+
+
+    @Test public void exactOfficialApkAssetIsRequired() throws Exception {
+        assertNull(selectLatest(assetRelease("1.4.0", null)));
+        assertNull(selectLatest(assetRelease("1.4.0", "http://github.com/SweetSophia/hrt-tracker-mobile/releases/download/android-v1.4.0/hrt-tracker-1.4.0.apk")));
+        assertNull(selectLatest(assetRelease("1.4.0", ReleaseCatalog.downloadUrl("1.4.0") + "?download=1")));
+        assertNull(selectLatest(assetRelease("1.4.0", "https://example.com/hrt-tracker-1.4.0.apk")));
+        assertEquals("1.4.0", selectLatest(assetRelease("1.4.0", ReleaseCatalog.downloadUrl("1.4.0"))));
+        assertNull(ReleaseCatalog.downloadUrl("1.4"));
+        assertNull(ReleaseCatalog.downloadUrl("../1.4.0"));
+    }
+
+    @Test public void explicitDownloadUsesTheConfirmedOfficialAssetAndChecksDoNot() throws Exception {
+        FakePrefs prefs = new FakePrefs();
+        FakeFetcher fetcher = new FakeFetcher(prefs);
+        List<String> queued = new ArrayList<>();
+        ReleaseUpdateEngine engine = new ReleaseUpdateEngine(prefs, () -> 1_000L, fetcher, "1.1.0", (version, url) -> {
+            queued.add(version + "|" + url);
+            return true;
+        });
+        fetcher.script.add(available("1.2.0"));
+        assertEquals("1.2.0", engine.checkNow().state.availableVersion);
+        assertTrue(queued.isEmpty());
+        assertFalse(engine.download("1.3.0"));
+        assertFalse(engine.download(null));
+        assertTrue(queued.isEmpty());
+        assertTrue(engine.download("1.2.0"));
+        assertEquals("1.2.0|" + ReleaseCatalog.downloadUrl("1.2.0"), queued.get(0));
+        engine.retire();
+        assertFalse(engine.download("1.2.0"));
+        assertEquals(1, queued.size());
+    }
+
+    @Test public void aRejectedDownloadIsReportedOnce() throws Exception {
+        FakePrefs prefs = new FakePrefs();
+        FakeFetcher fetcher = new FakeFetcher(prefs);
+        int[] calls = {0};
+        ReleaseUpdateEngine engine = new ReleaseUpdateEngine(prefs, () -> 1_000L, fetcher, "1.1.0", (version, url) -> {
+            calls[0]++;
+            return false;
+        });
+        fetcher.script.add(available("1.2.0"));
+        assertEquals("1.2.0", engine.checkNow().state.availableVersion);
+        assertFalse(engine.download("1.2.0"));
+        assertEquals(1, calls[0]);
+    }
+
+    @Test public void downloadRequestIsVisibleAndDoesNotChooseAnInstallAction() throws Exception {
+        Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
+        assertFalse(ReleaseApkDownloads.reusableStatus(DownloadManager.STATUS_FAILED));
+        assertTrue(ReleaseApkDownloads.reusableStatus(DownloadManager.STATUS_SUCCESSFUL));
+        assertTrue(ReleaseApkDownloads.reusableStatus(DownloadManager.STATUS_PENDING));
+        assertTrue(ReleaseApkDownloads.reusableStatus(DownloadManager.STATUS_RUNNING));
+        assertTrue(ReleaseApkDownloads.reusableStatus(DownloadManager.STATUS_PAUSED));
+        assertEquals("hrt-tracker-1.2.0-1000-1.apk", ReleaseApkDownloads.publicName("1.2.0", 1000, 1));
+        assertFalse(ReleaseApkDownloads.publicName("1.2.0", 1000, 1).equals(ReleaseApkDownloads.publicName("1.2.0", 1000, 2)));
+        assertFalse(ReleaseApkDownloads.publicName("1.2.0", 1000, 1).equals("hrt-tracker-1.2.0.apk"));
+        assertNull(ReleaseApkDownloads.publicName("1.2.0", -1, 1));
+        assertNull(ReleaseApkDownloads.publicName("1.2", 1000, 1));
+
+        DownloadManager.Request legacy = ReleaseApkDownloads.request(context, "1.2.0", 24, 1000, 1);
+        assertEquals(Uri.parse(ReleaseCatalog.downloadUrl("1.2.0")), requestField(legacy, "mUri"));
+        assertNull(ReleaseApkDownloads.request(context, "../1.2.0", 24, 1000, 1));
+
+        assumeTrue(Build.VERSION.SDK_INT >= 29);
+        DownloadManager.Request modern = ReleaseApkDownloads.request(context, "1.2.0", 29, 1000, 7);
+        assertEquals(Uri.parse(ReleaseCatalog.downloadUrl("1.2.0")), requestField(modern, "mUri"));
+        assertNotEquals(ReleaseApkDownloads.publicName("1.2.0", 1000, 7), ReleaseApkDownloads.publicName("1.2.0", 1000, 8));
+    }
+
+    @Test public void missingDownloadManagerDoesNotStartADownload() {
+        Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
+        Context hidden = new ContextWrapper(context) {
+            @Override public Object getSystemService(String name) {
+                if (Context.DOWNLOAD_SERVICE.equals(name)) return null;
+                return super.getSystemService(name);
+            }
+        };
+        ReleaseApkDownloads downloads = new ReleaseApkDownloads(hidden);
+        assertFalse(downloads.enqueue("1.2.0", "https://example.com/hrt-tracker-1.2.0.apk"));
+        assertFalse(downloads.enqueue("1.2.0", ReleaseCatalog.downloadUrl("1.2.0")));
+    }
+
+    private static String assetRelease(String version, String url) throws Exception {
+        JSONObject asset = new JSONObject().put("name", "hrt-tracker-" + version + ".apk").put("state", "uploaded");
+        if (url != null) asset.put("browser_download_url", url);
+        return body(new JSONObject().put("tag_name", "android-v" + version).put("draft", false).put("prerelease", false)
+            .put("assets", new JSONArray().put(asset)));
+    }
+
+    private static Object requestField(DownloadManager.Request request, String name) throws Exception {
+        Field field = DownloadManager.Request.class.getDeclaredField(name);
+        field.setAccessible(true);
+        return field.get(request);
     }
 
 }

@@ -5,7 +5,7 @@ import { headerAction, headerActionAccent, PAGE_COLUMN } from './PageHeader';
 
 export default function AndroidUpdateNotice({ updates }: { updates: AndroidUpdates }) {
     const { t } = useTranslation();
-    const { noticeVersion, pending, failure } = updates;
+    const { noticeVersion, pending, failure, downloadStarted } = updates;
     if (!noticeVersion) return null;
 
     return (
@@ -18,8 +18,16 @@ export default function AndroidUpdateNotice({ updates }: { updates: AndroidUpdat
                     <button
                         type="button"
                         disabled={!!pending}
-                        onClick={() => updates.openRelease(noticeVersion, 'notice')}
+                        onClick={() => updates.downloadRelease(noticeVersion, 'notice')}
                         className={`${headerActionAccent} min-h-11 disabled:opacity-60`}
+                    >
+                        {t('androidUpdate.download')}
+                    </button>
+                    <button
+                        type="button"
+                        disabled={!!pending}
+                        onClick={() => updates.openRelease(noticeVersion, 'notice')}
+                        className={`${headerAction} min-h-11 disabled:opacity-60`}
                     >
                         {t('androidUpdate.view')}
                     </button>
@@ -34,8 +42,10 @@ export default function AndroidUpdateNotice({ updates }: { updates: AndroidUpdat
                 </div>
             </div>
             <p aria-live="polite" className="text-[var(--text-muted)]">
+                {failure === 'downloadInNotice' && t('androidUpdate.downloadError')}
                 {failure === 'openInNotice' && t('androidUpdate.openError')}
                 {failure === 'dismiss' && t('androidUpdate.dismissError')}
+                {downloadStarted === 'notice' && fill(t('androidUpdate.downloadStarted'), { version: noticeVersion })}
             </p>
         </div>
     );

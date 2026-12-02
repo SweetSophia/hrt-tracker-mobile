@@ -8,6 +8,7 @@ type UpdateBridge = Pick<AndroidUpdatePort, 'getState' | 'checkNow' | 'checkOnOp
     setAutomatic(options: { enabled: boolean }): Promise<AndroidUpdateState>;
     dismiss(options: { version: string }): Promise<AndroidUpdateState>;
     openRelease(options: { version: string }): Promise<void>;
+    downloadRelease(options: { version: string }): Promise<void>;
 };
 
 export function createAndroidUpdates(): AndroidUpdatePort | undefined {
@@ -22,6 +23,7 @@ export function createAndroidUpdates(): AndroidUpdatePort | undefined {
         checkOnOpen: () => bridge.checkOnOpen(),
         dismiss: version => bridge.dismiss({ version }),
         openRelease: version => bridge.openRelease({ version }),
+        downloadRelease: version => bridge.downloadRelease({ version }),
         listenForForeground(listener) {
             let disposed = false;
             const onState = ({ isActive }: AppState) => {

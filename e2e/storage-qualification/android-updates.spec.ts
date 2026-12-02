@@ -5,10 +5,12 @@ type CheckPhase = 'fetch' | 'reply';
 interface UpdateFixture {
     attempts: number;
     opened: string[];
+    downloads: string[];
     foreground: () => void;
     setRelease: (version: string | null) => void;
     failCheck: (code?: string) => void;
     failDismiss: () => void;
+    failDownload: () => void;
     holdNextCheck: (phase: CheckPhase) => void;
     finishCheck: () => void;
 }
@@ -33,6 +35,7 @@ test.beforeEach(async ({ page }) => {
         let release: string | null | undefined;
         let checkFailure: string | null = null;
         let dismissFailure = false;
+        let downloadFailure = false;
         let checkGate: { phase: CheckPhase; wait: Promise<void> } | undefined;
         let releaseGate: (() => void) | undefined;
         const state = {
@@ -62,10 +65,12 @@ test.beforeEach(async ({ page }) => {
         const fixture: UpdateFixture = {
             attempts: 0,
             opened: [],
+            downloads: [],
             foreground: () => foregroundListeners.forEach(listener => listener()),
             setRelease: version => (release = version),
             failCheck: (code = 'UPDATE_CHECK_UNAVAILABLE') => (checkFailure = code),
             failDismiss: () => (dismissFailure = true),
+            failDownload: () => (downloadFailure = true),
             holdNextCheck: phase => {
                 const wait = new Promise<void>(resolve => {
                     releaseGate = resolve;
@@ -99,6 +104,7 @@ test.beforeEach(async ({ page }) => {
                         'checkOnOpen',
                         'dismiss',
                         'openRelease',
+                        'downloadRelease',
                     ]),
                 ],
                 nativeCallback: (
@@ -187,6 +193,13 @@ test.beforeEach(async ({ page }) => {
                         case 'openRelease':
                             if (options.version !== state.availableVersion) throw new Error('Synthetic open failure');
                             fixture.opened.push(options.version);
+                            return;
+                        case 'downloadRelease':
+                            if (options.version !== state.availableVersion || downloadFailure) {
+                                downloadFailure = false;
+                                throw new Error('Synthetic download failure');
+                            }
+                            fixture.downloads.push(options.version);
                             return;
                         case 'getState':
                             break;
@@ -385,4 +398,38 @@ test('a settled foreground check supersedes the previous manual result', async (
     await expect(page.getByText('No stable Android release found.')).toBeVisible();
     await openForeground(page, '1.2.0');
     await expect(page.getByText('HRT Tracker 1.2.0 is available.')).toHaveCount(2);
+});
+
+test('download starts only from the button and leaves release notes optional', async ({ page }) => {
+    await page.goto('/');
+    await about(page);
+    await page.evaluate(() =>
+        (window as unknown as { updateFixture: UpdateFixture }).updateFixture.setRelease('1.2.0'),
+    );
+    await page.getByRole('button', { name: 'Check for updates', exact: true }).click();
+    await expect(page.getByText('HRT Tracker 1.2.0 is available.')).toBeVisible();
+    await page.evaluate(() => {
+        const { updateFixture } = window as unknown as { updateFixture: UpdateFixture };
+        if (updateFixture.downloads.length !== 0) throw new Error('A check started a download');
+    });
+    await page.getByRole('button', { name: 'Download', exact: true }).click();
+    await expect
+        .poll(() =>
+            page.evaluate(() => (window as unknown as { updateFixture: UpdateFixture }).updateFixture.downloads),
+        )
+        .toEqual(['1.2.0']);
+    await expect(
+        page.getByText('Download started for HRT Tracker 1.2.0. Open the file from your notifications to install it.'),
+    ).toBeVisible();
+    await page.evaluate(() => {
+        const { updateFixture } = window as unknown as { updateFixture: UpdateFixture };
+        if (updateFixture.opened.length !== 0) throw new Error('Download opened the release notes');
+    });
+    await page.getByRole('button', { name: 'View release', exact: true }).click();
+    await expect
+        .poll(() => page.evaluate(() => (window as unknown as { updateFixture: UpdateFixture }).updateFixture.opened))
+        .toEqual(['1.2.0']);
+    await page.evaluate(() => (window as unknown as { updateFixture: UpdateFixture }).updateFixture.failDownload());
+    await page.getByRole('button', { name: 'Download', exact: true }).click();
+    await expect(page.getByText('Couldn’t download the update. Try again.')).toBeVisible();
 });
