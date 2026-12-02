@@ -8,20 +8,34 @@ import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.util.SizeF;
 import android.view.View;
 import android.widget.RemoteViews;
 import java.util.Calendar;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.concurrent.atomic.AtomicBoolean;
 import org.askarys.hrttracker.spike.MainActivity;
 import org.askarys.hrttracker.spike.R;
 import org.json.JSONObject;
 
 public final class DoseWidgetProvider extends AppWidgetProvider {
     static final String BOUNDARY = "org.askarys.hrttracker.WIDGET_BOUNDARY";
+    static final String ACTION_TAP = "org.askarys.hrttracker.WIDGET_TAP";
     static final int FLAGS = PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT;
+
     static String text(JSONObject snapshot, String key, String fallback) {
         JSONObject labels = snapshot.optJSONObject("labels");
-        return labels == null ? fallback : labels.optString(key, fallback);
+        if (labels == null)
+            return fallback;
+        String value = labels.optString(key, "");
+        return value.isEmpty() ? fallback : value;
     }
+
     @Override
     public void onReceive(Context context, Intent intent) {
         String action = intent.getAction();
@@ -31,6 +45,10 @@ public final class DoseWidgetProvider extends AppWidgetProvider {
             return;
         PendingResult result = goAsync();
         DoseWidgetState.IO.execute(() -> {
+            if (ACTION_TAP.equals(action)) {
+                handleSilentTap(context, intent, result);
+                return;
+            }
             try {
                 if (AppWidgetManager.ACTION_APPWIDGET_DELETED.equals(action)) {
                     DoseWidgetState state = new DoseWidgetState(context);
@@ -48,6 +66,7 @@ public final class DoseWidgetProvider extends AppWidgetProvider {
             }
         });
     }
+
     static void refresh(Context context) throws Exception {
         AppWidgetManager manager = AppWidgetManager.getInstance(context);
         int[] ids = manager.getAppWidgetIds(new ComponentName(context, DoseWidgetProvider.class));
@@ -68,27 +87,8 @@ public final class DoseWidgetProvider extends AppWidgetProvider {
             String time = binding.optString("time");
             boolean configured = DoseWidgetState.hasTime(item, time);
             JSONObject row = configured ? DoseWidgetState.row(item, time, now) : null;
-            RemoteViews view = new RemoteViews(context.getPackageName(), R.layout.dose_widget);
-            view.setTextViewText(
-                R.id.widget_name, configured ? item.optString("label") : context.getString(R.string.widget_name));
-            view.setTextViewText(R.id.widget_time, configured ? time : "");
-            String primary = row != null ? DoseWidgetState.primary(row, now) : configured ? "open" : "configure";
-            view.setTextViewText(R.id.widget_primary,
-                text(snap, primary,
-                    context.getString("configure".equals(primary) ? R.string.widget_choose : R.string.widget_open)));
-            view.setOnClickPendingIntent(R.id.widget_primary, null);
-            view.setOnClickPendingIntent(R.id.widget_name, configure(context, id));
-            if ("configure".equals(primary))
-                view.setOnClickPendingIntent(R.id.widget_primary, configure(context, id));
-            else if ("open".equals(primary) || "upcoming".equals(primary))
-                view.setOnClickPendingIntent(R.id.widget_primary, open(context));
-            else if ("log".equals(primary) || "review".equals(primary))
-                view.setOnClickPendingIntent(R.id.widget_primary, tap(context, id, binding, row, primary));
-            boolean logged = "logged".equals(primary);
-            secondary(
-                context, view, id, binding, row, snap, R.id.widget_undo, "undo", logged && row.optBoolean("undoable"));
-            secondary(context, view, id, binding, row, snap, R.id.widget_edit, "edit", logged);
-            manager.updateAppWidget(id, view);
+            DoseWidgetAppearance.Style style = DoseWidgetAppearance.styleOf(DoseWidgetState.theme(binding));
+            updateWidget(context, manager, id, binding, item, time, configured, row, snap, now, style);
             if (row != null) {
                 for (String field : new String[] {"ms", "reviewAt"}) {
                     long edge = row.optLong(field);
@@ -107,21 +107,206 @@ public final class DoseWidgetProvider extends AppWidgetProvider {
                 alarms.set(AlarmManager.RTC, next, boundary);
         }
     }
+
+    private static void updateWidget(Context context, AppWidgetManager manager, int id, JSONObject binding,
+        JSONObject item, String time, boolean configured, JSONObject row, JSONObject snap, long now,
+        DoseWidgetAppearance.Style style) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            RemoteViews compact = render(
+                context, id, binding, item, time, configured, row, snap, now, style, DoseWidgetAppearance.LayoutMode.COMPACT);
+            RemoteViews wide = render(
+                context, id, binding, item, time, configured, row, snap, now, style, DoseWidgetAppearance.LayoutMode.WIDE);
+            RemoteViews tall = render(
+                context, id, binding, item, time, configured, row, snap, now, style, DoseWidgetAppearance.LayoutMode.TALL);
+            Map<SizeF, RemoteViews> layouts = new LinkedHashMap<>();
+            layouts.put(new SizeF(110f, 56f), compact);
+            layouts.put(new SizeF(DoseWidgetAppearance.WIDE_MIN_WIDTH_DP, 56f), wide);
+            layouts.put(new SizeF(110f, DoseWidgetAppearance.TALL_MIN_HEIGHT_DP), tall);
+            layouts.put(new SizeF(DoseWidgetAppearance.WIDE_MIN_WIDTH_DP, DoseWidgetAppearance.TALL_MIN_HEIGHT_DP), tall);
+            manager.updateAppWidget(id, new RemoteViews(layouts));
+            return;
+        }
+        Bundle options = manager.getAppWidgetOptions(id);
+        int minWidth = options == null ? 0 : options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 0);
+        int minHeight = options == null ? 0 : options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 0);
+        DoseWidgetAppearance.LayoutMode mode = DoseWidgetAppearance.layoutModeForSize(minWidth, minHeight);
+        manager.updateAppWidget(id, render(context, id, binding, item, time, configured, row, snap, now, style, mode));
+    }
+
+    private static RemoteViews render(Context context, int id, JSONObject binding, JSONObject item, String time,
+        boolean configured, JSONObject row, JSONObject snap, long now, DoseWidgetAppearance.Style style,
+        DoseWidgetAppearance.LayoutMode mode) {
+        RemoteViews view = new RemoteViews(context.getPackageName(), DoseWidgetAppearance.layoutResource(mode));
+        view.setInt(R.id.widget_root, "setBackgroundResource", style.backgroundRes);
+
+        String name = configured ? item.optString("label") : context.getString(R.string.widget_name);
+        view.setTextViewText(R.id.widget_name, name);
+        view.setTextColor(R.id.widget_name, style.nameColor);
+
+        PendingIntent reconfigure = configure(context, id);
+        view.setOnClickPendingIntent(R.id.widget_name, reconfigure);
+
+        String primary = row != null ? DoseWidgetState.primary(row, now) : configured ? "open" : "configure";
+        boolean logged = "logged".equals(primary);
+        boolean undoable = logged && row != null && row.optBoolean("undoable");
+        boolean actionable = "log".equals(primary) || "review".equals(primary) || "configure".equals(primary);
+        String primaryLabel = text(snap, primary,
+            context.getString("configure".equals(primary) ? R.string.widget_choose : R.string.widget_open));
+
+        if (!configured) {
+            view.setViewVisibility(R.id.widget_time, View.GONE);
+        } else {
+            view.setViewVisibility(R.id.widget_time, View.VISIBLE);
+            boolean compactDone = mode == DoseWidgetAppearance.LayoutMode.COMPACT && logged;
+            view.setTextViewText(R.id.widget_time, compactDone ? "\u2713 " + time : time);
+            view.setTextColor(R.id.widget_time, compactDone ? style.loggedTextColor : style.timeColor);
+            if (mode == DoseWidgetAppearance.LayoutMode.TALL) {
+                view.setInt(R.id.widget_time, "setBackgroundResource", style.mutedBgRes);
+            }
+        }
+
+        if (logged) {
+            view.setViewVisibility(R.id.widget_primary, View.GONE);
+            view.setOnClickPendingIntent(R.id.widget_primary, null);
+            view.setViewVisibility(R.id.widget_actions, View.VISIBLE);
+
+            boolean showInlineStatus = mode != DoseWidgetAppearance.LayoutMode.COMPACT || !undoable;
+            view.setViewVisibility(R.id.widget_status_inline, showInlineStatus ? View.VISIBLE : View.GONE);
+            if (showInlineStatus) {
+                view.setTextViewText(R.id.widget_status_inline, "\u2713 " + primaryLabel);
+                view.setTextColor(R.id.widget_status_inline, style.loggedTextColor);
+                if (mode == DoseWidgetAppearance.LayoutMode.TALL) {
+                    view.setInt(R.id.widget_status_inline, "setBackgroundResource", style.loggedBgRes);
+                }
+            }
+            secondary(context, view, id, binding, row, snap, style, R.id.widget_undo, "undo", undoable);
+            secondary(context, view, id, binding, row, snap, style, R.id.widget_edit, "edit", true);
+        } else {
+            view.setViewVisibility(R.id.widget_actions, View.GONE);
+            view.setViewVisibility(R.id.widget_status_inline, View.GONE);
+            view.setOnClickPendingIntent(R.id.widget_undo, null);
+            view.setOnClickPendingIntent(R.id.widget_edit, null);
+
+            view.setViewVisibility(R.id.widget_primary, View.VISIBLE);
+            view.setTextViewText(R.id.widget_primary, primaryLabel);
+            view.setInt(R.id.widget_primary, "setBackgroundResource", actionable ? style.ctaBgRes : style.mutedBgRes);
+            view.setTextColor(R.id.widget_primary, actionable ? style.ctaTextColor : style.mutedTextColor);
+
+            view.setOnClickPendingIntent(R.id.widget_primary, null);
+            if ("configure".equals(primary))
+                view.setOnClickPendingIntent(R.id.widget_primary, reconfigure);
+            else if ("open".equals(primary) || "upcoming".equals(primary))
+                view.setOnClickPendingIntent(R.id.widget_primary, open(context));
+            else if ("log".equals(primary) || "review".equals(primary))
+                view.setOnClickPendingIntent(R.id.widget_primary, tap(context, id, binding, row, primary));
+        }
+        return view;
+    }
+
     private static void secondary(Context c, RemoteViews v, int id, JSONObject binding, JSONObject row, JSONObject snap,
-        int target, String kind, boolean visible) {
+        DoseWidgetAppearance.Style style, int target, String kind, boolean visible) {
         v.setViewVisibility(target, visible ? View.VISIBLE : View.GONE);
         v.setTextViewText(target, text(snap, kind, ""));
+        v.setInt(target, "setBackgroundResource", style.secondaryBgRes);
+        v.setTextColor(target, style.secondaryTextColor);
         v.setOnClickPendingIntent(target, visible ? tap(c, id, binding, row, kind) : null);
     }
+
     static PendingIntent configure(Context c, int id) {
         Intent intent = new Intent(c, DoseWidgetConfigure.class)
                             .setAction(AppWidgetManager.ACTION_APPWIDGET_CONFIGURE)
-                            .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id);
+                            .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id)
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
         return PendingIntent.getActivity(c, id, intent, FLAGS);
     }
+
     private static PendingIntent open(Context c) {
         return PendingIntent.getActivity(c, 0, new Intent(c, MainActivity.class).setAction(Intent.ACTION_MAIN), FLAGS);
     }
+
+    private static void handleSilentTap(Context context, Intent intent, PendingResult result) {
+        String token = null;
+        String resolvedAction = null;
+        try {
+            int id = intent.getIntExtra("id", -1);
+            if (DoseWidgetState.owns(context, id)) {
+                DoseWidgetState state = new DoseWidgetState(context);
+                JSONObject binding = state.binding(id);
+                String key = binding.getString("key");
+                JSONObject item = DoseWidgetState.item(state.snapshot(), key);
+                long now = System.currentTimeMillis();
+                JSONObject row = item == null ? null : DoseWidgetState.row(item, binding.getString("time"), now);
+                if (binding.getString("generation").equals(intent.getStringExtra("generation")) && row != null
+                    && row.getString("slot").equals(intent.getStringExtra("slot"))) {
+                    String event = row.optString("eventId", null);
+                    String action =
+                        DoseWidgetState.action(intent.getStringExtra("kind"), DoseWidgetState.primary(row, now),
+                            row.optBoolean("undoable"), intent.getStringExtra("eventId"), event);
+                    if (action != null) {
+                        resolvedAction = action;
+                        token = DoseWidgetState.enqueue(key, row.getString("slot"), action, event);
+                    }
+                }
+            }
+            if (token == null) {
+                refresh(context);
+                result.finish();
+                return;
+            }
+            if (("log".equals(resolvedAction) || "undo".equals(resolvedAction))
+                && HrtDoseWidgetsPlugin.isReadyForSilent()) {
+                final String openToken = token;
+                final Context appContext = context.getApplicationContext();
+                final Handler main = new Handler(Looper.getMainLooper());
+                final AtomicBoolean settled = new AtomicBoolean(false);
+                final Runnable fallback = () -> {
+                    if (settled.compareAndSet(false, true)) {
+                        HrtDoseWidgetsPlugin.cancelSilent(openToken);
+                        fallbackToActivity(appContext, openToken, result);
+                    }
+                };
+                boolean dispatched = HrtDoseWidgetsPlugin.dispatchSilent(openToken, returnToLauncher -> {
+                    if (settled.compareAndSet(false, true)) {
+                        main.removeCallbacks(fallback);
+                        if (Boolean.TRUE.equals(returnToLauncher))
+                            result.finish();
+                        else
+                            fallbackToActivity(appContext, openToken, result);
+                    }
+                });
+                if (dispatched) {
+                    main.postDelayed(fallback, 1200L);
+                    return;
+                }
+            }
+            fallbackToActivity(context.getApplicationContext(), token, result);
+        } catch (Exception unavailable) {
+            try {
+                refresh(context);
+            } catch (Exception ignored) { /* Another system update can retry an unavailable Keystore. */
+            } finally {
+                result.finish();
+            }
+        }
+    }
+
+    private static void fallbackToActivity(Context context, String token, PendingResult result) {
+        DoseWidgetState.IO.execute(() -> {
+            try {
+                refresh(context);
+            } catch (Exception ignored) { /* Another system update can retry an unavailable Keystore. */
+            }
+            try {
+                context.startActivity(new Intent(context, MainActivity.class)
+                        .putExtra(DoseWidgetTap.OPEN_TOKEN, token)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP));
+            } catch (Exception ignored) { /* Background launch may be restricted; widget now uses DoseWidgetTap. */
+            } finally {
+                result.finish();
+            }
+        });
+    }
+
     private static PendingIntent tap(Context c, int id, JSONObject binding, JSONObject row, String kind) {
         String slot = row.optString("slot"), event = row.optString("eventId", null);
         Uri uri = new Uri.Builder()
@@ -133,6 +318,19 @@ public final class DoseWidgetProvider extends AppWidgetProvider {
                       .appendPath(kind)
                       .appendPath(event == null ? "" : event)
                       .build();
+        boolean silentBroadcast =
+            ("log".equals(kind) || "undo".equals(kind)) && HrtDoseWidgetsPlugin.isReadyForSilent();
+        if (silentBroadcast) {
+            Intent intent = new Intent(c, DoseWidgetProvider.class)
+                                .setAction(ACTION_TAP)
+                                .setData(uri)
+                                .putExtra("id", id)
+                                .putExtra("generation", binding.optString("generation"))
+                                .putExtra("slot", slot)
+                                .putExtra("kind", kind)
+                                .putExtra("eventId", event);
+            return PendingIntent.getBroadcast(c, id, intent, FLAGS);
+        }
         Intent intent = new Intent(c, DoseWidgetTap.class)
                             .setData(uri)
                             .putExtra("id", id)

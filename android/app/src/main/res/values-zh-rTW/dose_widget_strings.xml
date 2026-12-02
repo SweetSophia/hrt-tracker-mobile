@@ -3,4 +3,11 @@
     <string name="widget_choose">選擇藥物和用藥時間</string>
     <string name="widget_open">開啟應用程式</string>
     <string name="widget_empty">請先開啟應用程式，在用藥計畫中設定用藥時間。</string>
+    <string name="widget_background">背景</string>
+    <string name="widget_theme_light">淺色</string>
+    <string name="widget_theme_dark">深色</string>
+    <string name="widget_theme_glass_light">半透明白</string>
+    <string name="widget_theme_glass_dark">半透明黑</string>
+    <string name="widget_save">儲存</string>
+    <string name="widget_preview_action">記錄用藥</string>
 </resources>

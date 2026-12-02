@@ -18,4 +18,27 @@ public class DoseWidgetStateTest {
         assertNull(DoseWidgetState.action("undo", "logged", false, "new", "new"));
         assertEquals("edit", DoseWidgetState.action("edit", "logged", false, "new", "new"));
     }
+
+    @Test
+    public void normalizesTileThemesAndDefaultsLegacyBindingsToLight() {
+        assertEquals(DoseWidgetAppearance.LIGHT, DoseWidgetAppearance.normalizeTheme(null));
+        assertEquals(DoseWidgetAppearance.LIGHT, DoseWidgetAppearance.normalizeTheme(""));
+        assertEquals(DoseWidgetAppearance.LIGHT, DoseWidgetAppearance.normalizeTheme("unknown"));
+        assertEquals(DoseWidgetAppearance.DARK, DoseWidgetAppearance.normalizeTheme("dark"));
+        assertEquals(DoseWidgetAppearance.GLASS_LIGHT, DoseWidgetAppearance.normalizeTheme("glass_light"));
+        assertEquals(DoseWidgetAppearance.GLASS_DARK, DoseWidgetAppearance.normalizeTheme("glass_dark"));
+        assertTrue(DoseWidgetAppearance.isTranslucent("glass_light"));
+        assertTrue(DoseWidgetAppearance.isTranslucent("glass_dark"));
+        assertFalse(DoseWidgetAppearance.isTranslucent("light"));
+        assertFalse(DoseWidgetAppearance.isTranslucent("dark"));
+        assertEquals(DoseWidgetAppearance.LIGHT, DoseWidgetState.theme(null));
+    }
+
+    @Test
+    public void choosesResponsiveLayoutModeFromWidgetDimensions() {
+        assertEquals(DoseWidgetAppearance.LayoutMode.COMPACT, DoseWidgetAppearance.layoutModeForSize(150, 76));
+        assertEquals(DoseWidgetAppearance.LayoutMode.WIDE, DoseWidgetAppearance.layoutModeForSize(240, 76));
+        assertEquals(DoseWidgetAppearance.LayoutMode.TALL, DoseWidgetAppearance.layoutModeForSize(150, 140));
+        assertEquals(DoseWidgetAppearance.LayoutMode.TALL, DoseWidgetAppearance.layoutModeForSize(260, 140));
+    }
 }

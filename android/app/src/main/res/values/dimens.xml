@@ -1,0 +1,4 @@
+<resources>
+    <dimen name="dose_widget_radius">20dp</dimen>
+    <dimen name="dose_widget_inner_radius">14dp</dimen>
+</resources>

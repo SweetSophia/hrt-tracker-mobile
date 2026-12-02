@@ -3,4 +3,11 @@
     <string name="widget_choose">İlaç ve saat seç</string>
     <string name="widget_open">Uygulamayı aç</string>
     <string name="widget_empty">Uygulamayı açıp ilaç planında bir saat belirleyin.</string>
+    <string name="widget_background">Arka plan</string>
+    <string name="widget_theme_light">Açık</string>
+    <string name="widget_theme_dark">Koyu</string>
+    <string name="widget_theme_glass_light">Yarı saydam beyaz</string>
+    <string name="widget_theme_glass_dark">Yarı saydam siyah</string>
+    <string name="widget_save">Kaydet</string>
+    <string name="widget_preview_action">Dozu kaydet</string>
 </resources>

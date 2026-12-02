@@ -3,4 +3,11 @@
     <string name="widget_choose">Виберіть препарат і час</string>
     <string name="widget_open">Відкрити трекер</string>
     <string name="widget_empty">Відкрийте трекер і вкажіть час прийому в плані.</string>
+    <string name="widget_background">Тло</string>
+    <string name="widget_theme_light">Світле</string>
+    <string name="widget_theme_dark">Темне</string>
+    <string name="widget_theme_glass_light">Напівпрозоре біле</string>
+    <string name="widget_theme_glass_dark">Напівпрозоре чорне</string>
+    <string name="widget_save">Зберегти</string>
+    <string name="widget_preview_action">Записати прийом</string>
 </resources>

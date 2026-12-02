@@ -5,11 +5,13 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <application>
         <activity android:name="org.askarys.hrttracker.widgets.DoseWidgetConfigure"
-            android:exported="true" android:label="@string/widget_name" android:theme="@android:style/Theme.Material.Light.NoActionBar">
+            android:exported="true" android:excludeFromRecents="true" android:taskAffinity=""
+            android:label="@string/widget_name" android:theme="@android:style/Theme.Material.Light.NoActionBar">
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" /></intent-filter>
         </activity>
         <activity android:name="org.askarys.hrttracker.widgets.DoseWidgetTap" android:exported="false"
-            android:excludeFromRecents="true" android:taskAffinity="" android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+            android:excludeFromRecents="true" android:noHistory="true" android:taskAffinity=""
+            android:theme="@style/DoseWidgetTapTheme" />
         <receiver android:name="org.askarys.hrttracker.widgets.DoseWidgetProvider" android:exported="false"
             android:label="@string/widget_name">
             <intent-filter>

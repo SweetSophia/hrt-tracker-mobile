@@ -18,6 +18,12 @@ export interface DoseWidgetLabels {
     configure: string;
     empty: string;
     choose: string;
+    background: string;
+    themeLight: string;
+    themeDark: string;
+    themeGlassLight: string;
+    themeGlassDark: string;
+    save: string;
 }
 
 export interface DoseWidgetSnapshot {
@@ -48,6 +54,12 @@ export function doseWidgetLabels(t: (key: string) => string): DoseWidgetLabels {
         configure: t('doseWidget.configure'),
         empty: t('plan.empty'),
         choose: t('doseWidget.choose'),
+        background: t('doseWidget.background'),
+        themeLight: t('doseWidget.theme_light'),
+        themeDark: t('doseWidget.theme_dark'),
+        themeGlassLight: t('doseWidget.theme_glass_light'),
+        themeGlassDark: t('doseWidget.theme_glass_dark'),
+        save: t('doseWidget.save'),
     };
 }
 

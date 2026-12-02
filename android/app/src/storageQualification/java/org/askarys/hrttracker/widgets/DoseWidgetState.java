@@ -48,12 +48,19 @@ final class DoseWidgetState {
         return value == null ? new JSONObject() : new JSONObject(value);
     }
     void bind(int id, String key, String time) throws Exception {
+        bind(id, key, time, DoseWidgetAppearance.LIGHT);
+    }
+    void bind(int id, String key, String time, String theme) throws Exception {
         files.set("tile-" + id,
             new JSONObject()
                 .put("key", key)
                 .put("time", time)
+                .put("theme", DoseWidgetAppearance.normalizeTheme(theme))
                 .put("generation", UUID.randomUUID().toString())
                 .toString());
+    }
+    static String theme(JSONObject binding) {
+        return DoseWidgetAppearance.normalizeTheme(binding == null ? null : binding.optString("theme"));
     }
     void remove(int id) throws Exception {
         files.remove("tile-" + id);

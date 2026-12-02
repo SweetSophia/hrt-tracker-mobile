@@ -3,4 +3,11 @@
     <string name="widget_choose">薬と時刻を選択</string>
     <string name="widget_open">アプリを開く</string>
     <string name="widget_empty">アプリを開き、服薬プランに時刻を設定してください。</string>
+    <string name="widget_background">背景</string>
+    <string name="widget_theme_light">ライト</string>
+    <string name="widget_theme_dark">ダーク</string>
+    <string name="widget_theme_glass_light">半透明（白）</string>
+    <string name="widget_theme_glass_dark">半透明（黒）</string>
+    <string name="widget_save">保存</string>
+    <string name="widget_preview_action">服薬を記録</string>
 </resources>
