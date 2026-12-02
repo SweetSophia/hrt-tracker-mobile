@@ -29,6 +29,8 @@ export function useAndroidUpdates(port: AndroidUpdatePort | undefined) {
             if (!port || checkBusy.current || (automatic && latestState.current?.automatic === false)) return;
             checkBusy.current = true;
             setChecking(true);
+            // Returning from Android’s save picker can trigger an automatic foreground check.
+            if (!automatic) setDownload(current => (current?.status === 'saved' ? null : current));
             try {
                 const result = await (automatic ? port.checkOnOpen() : port.checkNow());
                 publish(result.state);

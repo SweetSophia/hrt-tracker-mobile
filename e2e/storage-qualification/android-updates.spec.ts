@@ -438,6 +438,8 @@ test('download starts only from the button and leaves release notes optional', a
         const { updateFixture } = window as unknown as { updateFixture: UpdateFixture };
         if (updateFixture.opened.length !== 0) throw new Error('Download opened the release notes');
     });
+    await page.getByRole('button', { name: 'Check for updates', exact: true }).click();
+    await expect(page.getByText(/1\.2\.0 was saved/)).toHaveCount(0);
     await page.getByRole('button', { name: 'View release', exact: true }).click();
     await expect
         .poll(() => page.evaluate(() => (window as unknown as { updateFixture: UpdateFixture }).updateFixture.opened))
@@ -455,6 +457,10 @@ test('download feedback follows the requested version across a foreground check 
     await page.evaluate(() => (window as unknown as { updateFixture: UpdateFixture }).updateFixture.holdDownload());
     const noticeDownload = page.getByRole('button', { name: 'Download', exact: true }).first();
     await noticeDownload.click();
+    await expect(page.getByText('Downloading HRT Tracker 1.2.0…')).toBeVisible();
+    const check = page.getByRole('button', { name: 'Check for updates', exact: true });
+    await check.click();
+    await expect(check).toBeEnabled();
     await expect(page.getByText('Downloading HRT Tracker 1.2.0…')).toBeVisible();
     await openForeground(page, '1.3.0');
     await expect(page.getByText('HRT Tracker 1.3.0 is available.')).toHaveCount(2);
