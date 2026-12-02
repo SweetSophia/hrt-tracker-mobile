@@ -52,7 +52,7 @@ public final class DoseWidgetTap extends Activity {
                                 row.optBoolean("undoable"), intent.getStringExtra("eventId"), event);
                         if (action != null) {
                             resolvedAction = action;
-                            token = DoseWidgetState.enqueue(key, row.getString("slot"), action, event);
+                            token = DoseWidgetState.enqueue(id, key, row.getString("slot"), action, event);
                         }
                     }
                 }

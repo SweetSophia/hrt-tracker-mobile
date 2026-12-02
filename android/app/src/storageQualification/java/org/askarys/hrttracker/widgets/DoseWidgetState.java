@@ -4,6 +4,8 @@ import android.appwidget.AppWidgetManager;
 import android.appwidget.AppWidgetProviderInfo;
 import android.content.ComponentName;
 import android.content.Context;
+import android.os.SystemClock;
+import android.view.ViewConfiguration;
 import java.text.SimpleDateFormat;
 import java.util.ArrayDeque;
 import java.util.Locale;
@@ -22,6 +24,9 @@ final class DoseWidgetState {
     private final NativeSecretStore files;
     private static final ArrayDeque<JSONObject> opens = new ArrayDeque<>();
     private static String claimed;
+    private static int lastQuickTile = AppWidgetManager.INVALID_APPWIDGET_ID;
+    private static String lastQuickSlot;
+    private static long lastQuickTap;
 
     DoseWidgetState(Context context) {
         files = new NativeSecretStore(context, "dose-widgets");
@@ -126,12 +131,21 @@ final class DoseWidgetState {
         return null;
     }
     // A cold tap creates the process before it launches the WebView. No externally supplied URL or Intent is a command.
-    static synchronized String enqueue(String key, String slot, String kind, String eventId) throws JSONException {
+    static synchronized String enqueue(int tileId, String key, String slot, String kind, String eventId) throws JSONException {
+        long now = SystemClock.elapsedRealtime();
+        // Log and Undo occupy the same space. A fast second tap can reach the freshly painted button.
+        if (tileId == lastQuickTile && slot.equals(lastQuickSlot) && now - lastQuickTap <= ViewConfiguration.getDoubleTapTimeout())
+            return null;
         for (JSONObject entry : opens) {
             if (key.equals(entry.getString("key")) && slot.equals(entry.getString("slot"))
                 && kind.equals(entry.getString("kind"))
                 && java.util.Objects.equals(eventId, entry.optString("eventId", null)))
-                return entry.getString("token");
+                return null;
+        }
+        if ("log".equals(kind) || "undo".equals(kind)) {
+            lastQuickTile = tileId;
+            lastQuickSlot = slot;
+            lastQuickTap = now;
         }
         String token = UUID.randomUUID().toString();
         opens.add(new JSONObject()

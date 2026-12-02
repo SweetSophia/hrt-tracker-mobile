@@ -19,6 +19,7 @@ import java.util.Calendar;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Function;
 import org.askarys.hrttracker.spike.MainActivity;
 import org.askarys.hrttracker.spike.R;
 import org.json.JSONObject;
@@ -111,26 +112,39 @@ public final class DoseWidgetProvider extends AppWidgetProvider {
     private static void updateWidget(Context context, AppWidgetManager manager, int id, JSONObject binding,
         JSONObject item, String time, boolean configured, JSONObject row, JSONObject snap, long now,
         DoseWidgetAppearance.Style style) {
+        Function<DoseWidgetAppearance.LayoutMode, RemoteViews> viewFor = mode ->
+            render(context, id, binding, item, time, configured, row, snap, now, style, mode);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            RemoteViews compact = render(
-                context, id, binding, item, time, configured, row, snap, now, style, DoseWidgetAppearance.LayoutMode.COMPACT);
-            RemoteViews wide = render(
-                context, id, binding, item, time, configured, row, snap, now, style, DoseWidgetAppearance.LayoutMode.WIDE);
-            RemoteViews tall = render(
-                context, id, binding, item, time, configured, row, snap, now, style, DoseWidgetAppearance.LayoutMode.TALL);
-            Map<SizeF, RemoteViews> layouts = new LinkedHashMap<>();
-            layouts.put(new SizeF(110f, 56f), compact);
-            layouts.put(new SizeF(DoseWidgetAppearance.WIDE_MIN_WIDTH_DP, 56f), wide);
-            layouts.put(new SizeF(110f, DoseWidgetAppearance.TALL_MIN_HEIGHT_DP), tall);
-            layouts.put(new SizeF(DoseWidgetAppearance.WIDE_MIN_WIDTH_DP, DoseWidgetAppearance.TALL_MIN_HEIGHT_DP), tall);
-            manager.updateAppWidget(id, new RemoteViews(layouts));
-            return;
+            manager.updateAppWidget(id, responsiveLayouts(viewFor.apply(DoseWidgetAppearance.LayoutMode.COMPACT),
+                viewFor.apply(DoseWidgetAppearance.LayoutMode.WIDE), viewFor.apply(DoseWidgetAppearance.LayoutMode.TALL)));
+        } else {
+            manager.updateAppWidget(id, legacyLayouts(manager.getAppWidgetOptions(id), viewFor));
         }
-        Bundle options = manager.getAppWidgetOptions(id);
-        int minWidth = options == null ? 0 : options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 0);
-        int minHeight = options == null ? 0 : options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 0);
-        DoseWidgetAppearance.LayoutMode mode = DoseWidgetAppearance.layoutModeForSize(minWidth, minHeight);
-        manager.updateAppWidget(id, render(context, id, binding, item, time, configured, row, snap, now, style, mode));
+    }
+
+    static RemoteViews legacyLayouts(Bundle options, Function<DoseWidgetAppearance.LayoutMode, RemoteViews> viewFor) {
+        Bundle bounds = options == null ? Bundle.EMPTY : options;
+        int minWidth = bounds.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH);
+        int minHeight = bounds.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT);
+        int maxWidth = bounds.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH, minWidth);
+        int maxHeight = bounds.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, minHeight);
+        // Older launchers provide separate range endpoints for portrait and landscape.
+        var portrait = DoseWidgetAppearance.layoutModeForSize(minWidth, maxHeight);
+        var landscape = DoseWidgetAppearance.layoutModeForSize(maxWidth, minHeight);
+        RemoteViews portraitView = viewFor.apply(portrait);
+        return portrait == landscape ? portraitView : new RemoteViews(viewFor.apply(landscape), portraitView);
+    }
+
+    @android.annotation.TargetApi(Build.VERSION_CODES.S)
+    static RemoteViews responsiveLayouts(RemoteViews compact, RemoteViews wide, RemoteViews tall) {
+        Map<SizeF, RemoteViews> layouts = new LinkedHashMap<>();
+        layouts.put(new SizeF(110f, 56f), compact);
+        layouts.put(new SizeF(DoseWidgetAppearance.WIDE_MIN_WIDTH_DP, 56f), wide);
+        layouts.put(new SizeF(110f, DoseWidgetAppearance.TALL_MIN_HEIGHT_DP), tall);
+        // Android stores each map key on the RemoteViews instance during construction.
+        layouts.put(new SizeF(DoseWidgetAppearance.WIDE_MIN_WIDTH_DP, DoseWidgetAppearance.TALL_MIN_HEIGHT_DP),
+            new RemoteViews(tall));
+        return new RemoteViews(layouts);
     }
 
     private static RemoteViews render(Context context, int id, JSONObject binding, JSONObject item, String time,
@@ -244,7 +258,7 @@ public final class DoseWidgetProvider extends AppWidgetProvider {
                             row.optBoolean("undoable"), intent.getStringExtra("eventId"), event);
                     if (action != null) {
                         resolvedAction = action;
-                        token = DoseWidgetState.enqueue(key, row.getString("slot"), action, event);
+                        token = DoseWidgetState.enqueue(id, key, row.getString("slot"), action, event);
                     }
                 }
             }

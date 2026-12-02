@@ -1,0 +1,105 @@
+package org.askarys.hrttracker.widgets;
+
+import static org.junit.Assert.*;
+
+import android.appwidget.AppWidgetHostView;
+import android.appwidget.AppWidgetManager;
+import android.content.Context;
+import android.content.res.Configuration;
+import android.graphics.Rect;
+import android.os.Bundle;
+import android.os.SystemClock;
+import android.view.View;
+import android.view.ViewConfiguration;
+import android.widget.LinearLayout;
+import android.widget.RemoteViews;
+import androidx.test.filters.SdkSuppress;
+import androidx.test.platform.app.InstrumentationRegistry;
+import org.askarys.hrttracker.spike.R;
+import org.junit.Test;
+
+public class DoseWidgetLauncherTest {
+    @Test
+    @SdkSuppress(minSdkVersion = 31)
+    public void launcherPicksCompactWideAndBothTallSizes() {
+        var instrumentation = InstrumentationRegistry.getInstrumentation();
+        var context = instrumentation.getTargetContext();
+        instrumentation.runOnMainSync(() -> {
+            String pkg = context.getPackageName();
+            RemoteViews variants = DoseWidgetProvider.responsiveLayouts(
+                new RemoteViews(pkg, R.layout.dose_widget_compact),
+                new RemoteViews(pkg, R.layout.dose_widget_wide),
+                new RemoteViews(pkg, R.layout.dose_widget));
+            AppWidgetHostView host = new AppWidgetHostView(context);
+            host.setPadding(0, 0, 0, 0);
+            host.updateAppWidget(variants);
+            resize(context, host, 110, 56);
+            View primary = host.findViewById(R.id.widget_primary);
+            Rect button = new Rect();
+            primary.getDrawingRect(button);
+            host.offsetDescendantRectToMyCoords(primary, button);
+            assertTrue("The whole button must fit the declared minimum height", button.bottom <= host.getHeight());
+            resize(context, host, 150, 76);
+            assertEquals(LinearLayout.VERTICAL, root(host).getOrientation());
+            assertNotSame(root(host), host.findViewById(R.id.widget_status_inline).getParent());
+            resize(context, host, 245, 76);
+            assertEquals(LinearLayout.HORIZONTAL, root(host).getOrientation());
+            resize(context, host, 150, 145);
+            assertSame("Narrow/tall must expose the separate status row", root(host),
+                host.findViewById(R.id.widget_status_inline).getParent());
+            resize(context, host, 245, 145);
+            assertSame(root(host), host.findViewById(R.id.widget_status_inline).getParent());
+        });
+    }
+
+    @Test
+    public void legacyHostUsesTheAvailableSpaceInEachOrientation() {
+        var instrumentation = InstrumentationRegistry.getInstrumentation();
+        var context = instrumentation.getTargetContext();
+        instrumentation.runOnMainSync(() -> {
+            Bundle bounds = new Bundle();
+            bounds.putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 150);
+            bounds.putInt(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH, 245);
+            bounds.putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 76);
+            bounds.putInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 145);
+            RemoteViews variants = DoseWidgetProvider.legacyLayouts(bounds, mode ->
+                new RemoteViews(context.getPackageName(), DoseWidgetAppearance.layoutResource(mode)));
+            var orientation = new Configuration(context.getResources().getConfiguration());
+            orientation.orientation = Configuration.ORIENTATION_PORTRAIT;
+            View portrait = variants.apply(context.createConfigurationContext(orientation), null);
+            assertSame(portrait, portrait.findViewById(R.id.widget_status_inline).getParent());
+            orientation.orientation = Configuration.ORIENTATION_LANDSCAPE;
+            var landscape = (LinearLayout) variants.apply(context.createConfigurationContext(orientation), null);
+            assertEquals(LinearLayout.HORIZONTAL, landscape.getOrientation());
+        });
+    }
+
+    @Test
+    public void repeatedTapCannotUndoJustLoggedDoseOrClaimTheSameCommandTwice() throws Exception {
+        String slot = "2026-12-02T08:00";
+        String token = DoseWidgetState.enqueue(11, "example", slot, "log", null);
+        assertNotNull(token);
+        assertNull("Duplicate tiles must share one pending command",
+            DoseWidgetState.enqueue(12, "example", slot, "log", null));
+        assertEquals(token, DoseWidgetState.take().getString("token"));
+        assertTrue(DoseWidgetState.finish(token));
+        assertNull(DoseWidgetState.enqueue(11, "example", slot, "undo", "saved"));
+        assertNull(DoseWidgetState.enqueue(11, "example", slot, "edit", "saved"));
+        SystemClock.sleep(ViewConfiguration.getDoubleTapTimeout() + 10);
+        assertNotNull("A deliberate later Undo still works", DoseWidgetState.enqueue(11, "example", slot, "undo", "saved"));
+        assertTrue(DoseWidgetState.finish(DoseWidgetState.take().getString("token")));
+    }
+
+    private static LinearLayout root(AppWidgetHostView host) {
+        return host.findViewById(R.id.widget_root);
+    }
+
+    private static void resize(Context context, AppWidgetHostView host, int widthDp, int heightDp) {
+        float density = context.getResources().getDisplayMetrics().density;
+        int w = Math.round(widthDp * density);
+        int h = Math.round(heightDp * density);
+        host.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY));
+        host.layout(0, 0, w, h);
+    }
+}
