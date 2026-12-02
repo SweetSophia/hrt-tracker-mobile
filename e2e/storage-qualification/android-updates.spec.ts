@@ -431,7 +431,9 @@ test('download starts only from the button and leaves release notes optional', a
             page.evaluate(() => (window as unknown as { updateFixture: UpdateFixture }).updateFixture.downloads),
         )
         .toEqual(['1.2.0']);
-    await expect(page.getByText('HRT Tracker 1.2.0 was saved. Open the APK from Files to install it.')).toBeVisible();
+    await expect(
+        page.getByText('HRT Tracker 1.2.0 was saved. Open the APK in your file manager to install it.'),
+    ).toBeVisible();
     await page.evaluate(() => {
         const { updateFixture } = window as unknown as { updateFixture: UpdateFixture };
         if (updateFixture.opened.length !== 0) throw new Error('Download opened the release notes');
@@ -459,7 +461,9 @@ test('download feedback follows the requested version across a foreground check 
     await page.evaluate(() =>
         (window as unknown as { updateFixture: UpdateFixture }).updateFixture.finishDownload('saved'),
     );
-    await expect(page.getByText('HRT Tracker 1.2.0 was saved. Open the APK from Files to install it.')).toBeVisible();
+    await expect(
+        page.getByText('HRT Tracker 1.2.0 was saved. Open the APK in your file manager to install it.'),
+    ).toBeVisible();
     await page.evaluate(() => (window as unknown as { updateFixture: UpdateFixture }).updateFixture.holdDownload());
     await noticeDownload.click();
     await expect(page.getByText('Downloading HRT Tracker 1.3.0…')).toBeVisible();
@@ -476,5 +480,7 @@ test('download feedback follows the requested version across a foreground check 
     await page.evaluate(() =>
         (window as unknown as { updateFixture: UpdateFixture }).updateFixture.finishDownload('saved'),
     );
-    await expect(page.getByText('HRT Tracker 1.3.0 was saved. Open the APK from Files to install it.')).toBeVisible();
+    await expect(
+        page.getByText('HRT Tracker 1.3.0 was saved. Open the APK in your file manager to install it.'),
+    ).toBeVisible();
 });

@@ -6,6 +6,10 @@ import android.content.Intent;
 import android.content.res.AssetFileDescriptor;
 import android.net.Uri;
 import android.os.CancellationSignal;
+import android.os.ParcelFileDescriptor;
+import android.system.ErrnoException;
+import android.system.Os;
+import android.text.TextUtils;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
@@ -85,7 +89,8 @@ final class ReleaseApkDownloads {
         }
 
         void save(ContentResolver resolver, Uri uri) throws IOException {
-            if (uri == null || !ContentResolver.SCHEME_CONTENT.equals(uri.getScheme())) {
+            if (uri == null || !ContentResolver.SCHEME_CONTENT.equals(uri.getScheme())
+                || TextUtils.isEmpty(uri.getAuthority())) {
                 throw new IOException("No writable document was selected.");
             }
             File file;
@@ -96,16 +101,55 @@ final class ReleaseApkDownloads {
                 asset = stagedAsset;
                 if (file == null) throw new IOException("No verified release is staged.");
             }
-            try (InputStream input = new FileInputStream(file);
-                 AssetFileDescriptor document = openDocument(resolver, uri, "wt")) {
-                try (OutputStream output = document.createOutputStream()) {
-                    copyAndVerify(input, output, asset);
+            boolean wroteApk = false;
+            try {
+                try (InputStream input = new FileInputStream(file);
+                     AssetFileDescriptor document = openDocument(resolver, uri, "wt");
+                     OutputStream output = document.createOutputStream()) {
+                    try {
+                        copyAndVerify(input, output, asset);
+                        requireOpen(); // Retirement during the final write still has access to this handle.
+                        wroteApk = true;
+                    } catch (IOException | RuntimeException failure) {
+                        abortOpenWriter(document, failure);
+                        throw failure;
+                    }
                 }
+                // Some document providers accept a write and then expose incomplete or different bytes.
+                try (AssetFileDescriptor document = openDocument(resolver, uri, "r");
+                     InputStream input = document.createInputStream()) {
+                    copyAndVerify(input, null, asset);
+                }
+            } catch (IOException | RuntimeException failure) {
+                if (wroteApk && !closed) {
+                    // Reopen only our completed overwrite. A failed writer may have left an existing file intact.
+                    try {
+                        openDocument(resolver, uri, "wt").close();
+                    } catch (IOException | RuntimeException cleanupFailure) {
+                        suppress(failure, cleanupFailure);
+                    }
+                }
+                throw failure;
             }
-            // Some document providers accept a write and then expose incomplete or different bytes.
-            try (AssetFileDescriptor document = openDocument(resolver, uri, "r");
-                 InputStream input = document.createInputStream()) {
-                copyAndVerify(input, null, asset);
+        }
+
+        /** Runs on the writing thread before closing the original handle, including during bridge teardown. */
+        private void abortOpenWriter(AssetFileDescriptor document, Throwable failure) {
+            ParcelFileDescriptor fd = document.getParcelFileDescriptor();
+            try {
+                // A bounded asset can be a slice of a larger file. Truncate only a whole, file-backed descriptor.
+                if (document.getDeclaredLength() == AssetFileDescriptor.UNKNOWN_LENGTH && fd.getStatSize() >= 0) {
+                    Os.ftruncate(fd.getFileDescriptor(), 0);
+                }
+            } catch (ErrnoException | RuntimeException cleanupFailure) {
+                suppress(failure, cleanupFailure);
+            }
+            try {
+                if (fd.canDetectErrors()) {
+                    fd.closeWithError("APK save failed.");
+                }
+            } catch (IOException | RuntimeException cleanupFailure) {
+                suppress(failure, cleanupFailure);
             }
         }
 
@@ -190,6 +234,10 @@ final class ReleaseApkDownloads {
             documentCancellation.cancel();
             if (file != null) file.delete();
         }
+    }
+
+    private static void suppress(Throwable failure, Throwable cleanupFailure) {
+        if (failure != cleanupFailure) failure.addSuppressed(cleanupFailure);
     }
 
     private static boolean isReleaseCdn(HttpUrl url) {

@@ -1,9 +1,9 @@
 import { expect, test, type BrowserContext, type Page } from '@playwright/test';
 import { Ester, Route } from '../../src/domain/types';
+import type { DoseWidgetSnapshot } from '../../src/platform/contracts/doseWidgets';
 import { widgetKey, type DoseWidgetAction } from '../../src/utils/doseWidgets';
 import type { PlanItem } from '../../src/utils/plan';
-import { REPLACE_JOURNAL_KEY } from '../../src/utils/replaceJournal';
-import { baseStorage, seedStorage } from '../helpers';
+import { baseStorage, readStorage, seedStorage } from '../helpers';
 
 test.use({ timezoneId: 'UTC', viewport: { width: 390, height: 844 } });
 
@@ -27,7 +27,8 @@ const firstReview: DoseWidgetAction = {
 
 interface WidgetHarness {
     enqueue(action: DoseWidgetAction): void;
-    failNextRecordTransaction(): void;
+    publications: number;
+    unexpectedCalls: string[];
     taken: string[];
     finished: { token: string; returnToLauncher: boolean }[];
 }
@@ -38,23 +39,14 @@ declare global {
     }
 }
 
-function installBridge({ startup, journalKey }: { startup: DoseWidgetAction[]; journalKey: string }) {
+function installBridge(startup: DoseWidgetAction[]) {
     const queue = [...startup];
-    const listeners = new Map<string, { event: string; notify: (data: object) => void }>();
+    let claimed: string | null = null;
+    const listeners = new Map<string, { plugin: string; event: string; notify: (data: object) => void }>();
     let nextListener = 0;
-    let rejectTransaction = false;
-    const getItem = Storage.prototype.getItem;
-    Storage.prototype.getItem = function (key) {
-        if (key === journalKey && rejectTransaction) {
-            rejectTransaction = false;
-            throw new DOMException('Synthetic record storage failure', 'AbortError');
-        }
-        return getItem.call(this, key);
-    };
     const harness: WidgetHarness = {
-        failNextRecordTransaction() {
-            rejectTransaction = true;
-        },
+        publications: 0,
+        unexpectedCalls: [],
         taken: [],
         finished: [],
         enqueue(action) {
@@ -63,6 +55,10 @@ function installBridge({ startup, journalKey }: { startup: DoseWidgetAction[]; j
                 if (event === 'widgetAction') notify({});
             }
         },
+    };
+    const unexpected = (call: string): never => {
+        harness.unexpectedCalls.push(call);
+        throw new Error(`Unexpected bridge call ${call}`);
     };
     const listenerMethods = [
         { name: 'addListener', rtype: 'callback' },
@@ -73,7 +69,14 @@ function installBridge({ startup, journalKey }: { startup: DoseWidgetAction[]; j
         __widgetHarness: harness,
         Capacitor: {
             PluginHeaders: [
-                { name: 'App', methods: listenerMethods },
+                {
+                    name: 'App',
+                    methods: [
+                        ...listenerMethods,
+                        { name: 'getState', rtype: 'promise' },
+                        { name: 'minimizeApp', rtype: 'promise' },
+                    ],
+                },
                 {
                     name: 'HrtDoseWidgets',
                     methods: [
@@ -83,28 +86,66 @@ function installBridge({ startup, journalKey }: { startup: DoseWidgetAction[]; j
                 },
             ],
             nativeCallback: (
-                _plugin: string,
-                _method: string,
+                plugin: string,
+                method: string,
                 { eventName }: { eventName: string },
                 notify: (data: object) => void,
             ) => {
+                const eventAllowed =
+                    (plugin === 'App' && ['backButton', 'appStateChange', 'appUrlOpen'].includes(eventName)) ||
+                    (plugin === 'HrtDoseWidgets' && eventName === 'widgetAction');
+                if (method !== 'addListener' || !eventAllowed) unexpected(`${plugin}.${method}(${eventName})`);
                 const id = String(++nextListener);
-                listeners.set(id, { event: eventName, notify });
+                listeners.set(id, { plugin, event: eventName, notify });
                 return id;
             },
             nativePromise: async (
-                _plugin: string,
+                plugin: string,
                 method: string,
-                input: { callbackId: string; token: string; returnToLauncher: boolean },
+                input: {
+                    callbackId: string;
+                    eventName: string;
+                    token: string;
+                    returnToLauncher: boolean;
+                    snapshot?: DoseWidgetSnapshot;
+                },
             ) => {
-                if (method === 'removeListener') listeners.delete(input.callbackId);
-                if (method === 'takeAction') {
-                    const action = queue.shift() ?? null;
-                    if (action) harness.taken.push(action.token);
-                    return { action };
-                }
-                if (method === 'finishAction') {
-                    harness.finished.push({ token: input.token, returnToLauncher: input.returnToLauncher });
+                const call = `${plugin}.${method}`;
+                switch (call) {
+                    case 'App.removeListener':
+                    case 'HrtDoseWidgets.removeListener': {
+                        const listener = listeners.get(input.callbackId);
+                        if (listener?.plugin !== plugin || listener.event !== input.eventName) unexpected(call);
+                        listeners.delete(input.callbackId);
+                        return;
+                    }
+                    case 'App.getState':
+                        return { isActive: true };
+                    case 'App.minimizeApp':
+                        return;
+                    case 'HrtDoseWidgets.publish':
+                        if (!Array.isArray(input.snapshot?.items) || !input.snapshot.labels) unexpected(call);
+                        harness.publications++;
+                        return;
+                    case 'HrtDoseWidgets.takeAction': {
+                        const action = claimed === null ? (queue[0] ?? null) : null;
+                        if (action) {
+                            claimed = action.token;
+                            harness.taken.push(action.token);
+                        }
+                        return { action };
+                    }
+                    case 'HrtDoseWidgets.finishAction':
+                        if (typeof input.token !== 'string' || typeof input.returnToLauncher !== 'boolean')
+                            unexpected(call);
+                        if (input.token === claimed) {
+                            queue.shift();
+                            claimed = null;
+                        }
+                        harness.finished.push({ token: input.token, returnToLauncher: input.returnToLauncher });
+                        return;
+                    default:
+                        return unexpected(call);
                 }
             },
         },
@@ -117,9 +158,14 @@ async function start(page: Page, context: BrowserContext, startup: DoseWidgetAct
         context,
         baseStorage({ 'hrt-mode': 'transfem', 'hrt-plan': JSON.stringify([plan]), 'app-onboarded': String(onboarded) }),
     );
-    await context.addInitScript(installBridge, { startup, journalKey: REPLACE_JOURNAL_KEY });
+    await context.addInitScript(installBridge, startup);
     await page.goto('/');
+    await expect.poll(() => page.evaluate(() => window.__widgetHarness.publications)).toBeGreaterThan(0);
 }
+
+test.afterEach(async ({ page }) => {
+    expect(await page.evaluate(() => window.__widgetHarness.unexpectedCalls)).toEqual([]);
+});
 
 const review = (page: Page) => page.getByRole('region', { name: 'Review dose', exact: true });
 const enqueue = (page: Page, action: DoseWidgetAction) =>
@@ -200,7 +246,10 @@ test('a widget transaction failure updates an alert region that was present befo
     await start(page, context, [firstReview]);
     await expect(review(page)).toBeFocused();
     const emptyAlertRegions = await page.getByRole('alert').filter({ hasText: /^$/ }).elementHandles();
-    await page.evaluate(() => window.__widgetHarness.failNextRecordTransaction());
+    // This valid concurrent edit changes the expected revision only the commit checks.
+    const editedPlan = [{ ...plan, doseMG: 3 }];
+    expect(await readStorage(page, 'hrt-plan')).toEqual([plan]);
+    await page.evaluate(items => localStorage.setItem('hrt-plan', JSON.stringify(items)), editedPlan);
     await review(page).getByRole('button', { name: 'Log dose', exact: true }).click();
 
     await expect.poll(() => finished(page)).toEqual([{ token: firstReview.token, returnToLauncher: false }]);
@@ -209,4 +258,24 @@ test('a widget transaction failure updates an alert region that was present befo
         .toContain(
             'Changes could not be saved. The last confirmed records are still shown. Refresh records and try again.',
         );
+    expect(await readStorage(page, 'hrt-plan')).toEqual(editedPlan);
+    expect((await readStorage<unknown[]>(page, 'hrt-events')) ?? []).toEqual([]);
+});
+
+test('a rejected time focuses the input and updates its existing error region', async ({ page, context }) => {
+    await start(page, context, [firstReview]);
+    const form = review(page);
+    await expect(form).toBeFocused();
+    const time = form.getByLabel('Time you took it');
+    const error = form.getByRole('alert', { includeHidden: true });
+    const original = await error.elementHandle({ timeout: 2_000 });
+    await time.fill('');
+    await form.getByRole('button', { name: 'Log dose', exact: true }).click();
+    await expect(time).toBeFocused();
+    await expect(time).toHaveAttribute('aria-invalid', 'true');
+    await expect(time).toHaveAccessibleDescription(/Enter a time/);
+    expect(await original.textContent()).toMatch(/Enter a time/);
+    await time.fill('09:17');
+    await expect(error).toBeEmpty();
+    expect(await finished(page)).toEqual([]);
 });

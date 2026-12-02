@@ -129,6 +129,8 @@ function widgetRows(
     matching: DoseEvent[],
     allEvents: DoseEvent[],
     days: Set<string>,
+    links: ReadonlyMap<string, string | null>,
+    firstTravelDay: string,
     today: string,
     now: number,
 ) {
@@ -140,13 +142,16 @@ function widgetRows(
         if (group) group.push(event);
         else eventsByDay.set(day, [event]);
     }
-    for (const outcome of item.outcomes ?? []) {
-        const day = outcome.slot.slice(0, 10);
-        if (day >= today) days.add(day);
+    for (const slot of links.keys()) {
+        const day = slot.slice(0, 10);
+        if (day >= firstTravelDay) days.add(day);
     }
     const rows = new Map<string, WidgetRow>();
     for (const day of [...days].sort()) {
-        const anchor = day === today ? now : new Date(day + 'T00:00:00').getTime();
+        const historical = day < today;
+        let anchor = now;
+        if (historical) anchor = new Date(followingPlanDay(day) + 'T00:00:00').getTime() - 1;
+        else if (day > today) anchor = new Date(day + 'T00:00:00').getTime();
         const previous = previousPlanDay(day);
         const nearby = [previousPlanDay(previous), previous, day, followingPlanDay(day)].flatMap(
             d => eventsByDay.get(d) ?? [],
@@ -160,6 +165,15 @@ function widgetRows(
         for (const asOf of [...instants].sort((a, b) => a - b)) {
             const agenda = planAgenda(item, nearby, asOf)?.today ?? [];
             for (const row of agenda) {
+                // Travel can revisit an earlier civil date. Keep its explicit outcomes. A carried slot
+                // that still occurs today gets its normal live projection below.
+                if (
+                    historical &&
+                    (row.day !== day ||
+                        localPlanDay(row.ms) >= today ||
+                        (row.status !== 'skipped' && (!row.event || row.event.id !== links.get(row.slot))))
+                )
+                    continue;
                 const record = widgetRecord(item, row, allEvents, asOf);
                 const saved = rows.get(row.slot);
                 if (!saved) {
@@ -184,9 +198,9 @@ export function widgetItems(
     label: (item: PlanItem) => string,
 ) {
     const today = localPlanDay(now);
-    // Calendar matching can carry a slot over a clock gap. Older history cannot be assigned to these rows.
-    const earliest = new Date(today + 'T00:00:00');
-    earliest.setDate(earliest.getDate() - 2);
+    // At opposite UTC offsets the same instant can be two civil dates earlier.
+    const firstTravelDay = previousPlanDay(previousPlanDay(today));
+    const earliest = new Date(firstTravelDay + 'T00:00:00');
     const recent = events.filter(event => event.timeH >= earliest.getTime() / 3600000);
     const days: string[] = [];
     let after = today;
@@ -201,13 +215,12 @@ export function widgetItems(
         const rules: PlanClockRule[] = [];
         item.schedule.forEach((revision, index, revisions) => {
             const end = revisions[index + 1]?.effectiveOn;
-            // A rule ending today can still have yesterday's final slot carried past midnight.
-            if (end && end < today) return;
+            if (end && end < firstTravelDay) return;
             for (const series of planClockSeries(revision)) {
                 const rule = planClockRule(series, revision.effectiveOn, end);
                 if (!rule) continue;
                 rules.push(rule);
-                if (end === today) continue;
+                if (end && end <= today) continue;
                 times.add(series.time);
                 // Keep the next long-interval dose available even when it falls beyond this week.
                 const next = nextClockSlot(series, revision.effectiveOn > after ? revision.effectiveOn : after);
@@ -216,13 +229,18 @@ export function widgetItems(
         });
         if (!rules.length) return [];
         const matching = recent.filter(event => event.route === item.route && event.ester === item.ester);
-        const rows = widgetRows(item, matching, events, projectedDays, today, now);
-        for (const row of rows) times.add(row.slot.slice(11));
-        if (!times.size) return [];
-        // Manual History assignments depend on local dates. After travel the native tile
-        // defers those days to the live matcher, while explicit links can still be displayed.
         const linked = new Map(item.outcomes?.map(outcome => [outcome.slot, outcome.eventId]));
+        const rows = widgetRows(item, matching, events, projectedDays, linked, firstTravelDay, today, now);
+        for (const row of rows) {
+            if (localPlanDay(row.ms) >= today) times.add(row.slot.slice(11));
+        }
+        if (!times.size) return [];
+        // An explicit link can become valid in the destination zone even if it missed the source row.
+        const linkedIds = new Set(linked.values());
         const historyAt = matching.map(event => Math.round(event.timeH * 3600000));
+        const unlinkedFutureAt = matching
+            .filter(event => event.timeH > now / 3600000 && !linkedIds.has(event.id))
+            .map(event => Math.round(event.timeH * 3600000));
         const linkedRows = rows.map(row =>
             row.eventId && row.eventId === linked.get(row.slot) ? { ...row, linked: true } : row,
         );
@@ -234,6 +252,7 @@ export function widgetItems(
                 rules,
                 rows: linkedRows,
                 historyAt,
+                unlinkedFutureAt,
             },
         ];
     });

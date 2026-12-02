@@ -124,7 +124,7 @@ export function useDoseWidgets(input: {
             if (!publication) throw new DoseWidgetScopeError();
             await publisher.submit(publication.snapshot, publication.scope);
         };
-        // Reconnecting on readiness changes wakes actions waiting for the app.
+        // isReady changes after onboarding and each record-scope activation, including a same-account refresh.
         session.connect({
             isReady,
             isBlocked: () => latest.current.isBlocked(),
@@ -145,28 +145,28 @@ export function useDoseWidgets(input: {
         const detach = attachDoseWidgetEvents(
             port,
             action => session.accept(action),
-            () => showNotice('unavailable'),
+            () => session.reportUnavailable(),
         );
         return () => {
             detach();
             session.stop();
         };
-    }, [port, session, showNotice]);
+    }, [port, session]);
 
     const labelKey = JSON.stringify(doseWidgetLabels(t));
     useEffect(() => {
-        if (!port || state.status !== 'ready') return;
+        if (!session || state.status !== 'ready') return;
         const publication = readLive(Date.now());
         if (!publication) return;
         let stopped = false;
         void publisher.submit(publication.snapshot, publication.scope).catch(error => {
             if (stopped || error instanceof DoseWidgetScopeError) return;
-            showNotice('unavailable');
+            session.reportUnavailable();
         });
         return () => {
             stopped = true;
         };
-    }, [port, publisher, state, nowMs, labelKey, readLive, showNotice]);
+    }, [session, publisher, state, nowMs, labelKey, readLive]);
 
     useEffect(() => {
         if (!notice) return;

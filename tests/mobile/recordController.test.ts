@@ -1,4 +1,4 @@
-import { expect, it, vi } from 'vitest';
+import { assert, expect, it, vi } from 'vitest';
 import { RecordController } from '../../src/application/recordController';
 import { Ester, Route } from '../../src/domain/types';
 import { planEdit, planOccurrenceEdit } from '../../src/records/commands';
@@ -85,6 +85,20 @@ it('deduplicates StrictMode activation and never writes before hydration finishe
     expect(store.read).toHaveBeenCalledTimes(2);
     expect(store.commit).not.toHaveBeenCalled();
     expect(weight(controller)).toBeUndefined();
+});
+
+it('gives a refreshed record scope a new identity even when the owner and mode stay the same', async () => {
+    const controller = new RecordController(new TestStore());
+    await controller.activate(scope);
+    const first = controller.getState();
+    assert(first.status === 'ready');
+    const refresh = controller.refresh();
+    expect(controller.getState().status).toBe('loading');
+    await refresh;
+    const second = controller.getState();
+    assert(second.status === 'ready');
+    expect(second.scope).toEqual(first.scope);
+    expect(second.scope).not.toBe(first.scope);
 });
 
 it('serializes two launcher taps and an Overview tap against the same dated occurrence', async () => {

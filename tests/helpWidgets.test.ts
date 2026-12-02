@@ -80,6 +80,8 @@ describe('widget help', () => {
         expect(parseHelpAssetPath('src/assets/help/widgets.en.png')).toEqual({ topic: 'widgets', lang: 'en' });
         expect(parseHelpAssetPath('src/assets/help/widgets.zh-CN.png')).toEqual({ topic: 'widgets', lang: 'zh' });
         expect(parseHelpAssetPath('src/assets/help/widgets.zh-TW.png')).toEqual({ topic: 'widgets', lang: 'zh-TW' });
+        expect(parseHelpAssetPath('guide.widgets.zh-CN.png')).toEqual({ topic: 'guide.widgets', lang: 'zh' });
+        expect(parseHelpAssetPath('.zh-CN.png')).toBeNull();
         expect(parseHelpAssetPath('src/assets/help/widgets.png')).toBeNull();
         expect(selectHelpScreenshot(assets, 'widgets', 'en')).toBe('widgets.en.png');
         expect(selectHelpScreenshot(assets, 'widgets', 'zh')).toBe('widgets.zh.png');

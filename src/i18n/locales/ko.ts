@@ -207,7 +207,7 @@ export const KO = {
     'androidUpdate.download': '다운로드',
     'androidUpdate.downloadError': '업데이트를 다운로드할 수 없어요. 다시 시도해 주세요.',
     'androidUpdate.downloading': 'HRT Tracker {version} 다운로드 중…',
-    'androidUpdate.saved': 'HRT Tracker {version}을 저장했어요. 파일 앱에서 APK를 열어 설치하세요.',
+    'androidUpdate.saved': 'HRT Tracker {version}을 저장했어요. 파일 관리 앱에서 APK를 열어 설치하세요.',
     'nav.history': '기록',
     'nav.lab': '검사',
     'nav.settings': '설정',

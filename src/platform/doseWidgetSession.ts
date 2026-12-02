@@ -1,4 +1,5 @@
 import type { DoseWidgetAction, WidgetMutation, WidgetResult } from '../utils/doseWidgets';
+import { DoseWidgetAcknowledgementError } from './doseWidgetPublisher';
 import { widgetTakenAt } from './doseWidgetTime';
 
 export type DoseWidgetNotice = 'blocked' | 'stale' | 'failed' | 'refresh' | 'unavailable';
@@ -35,7 +36,13 @@ export interface DoseWidgetBridge {
 }
 
 type Decision = { type: 'close' } | { type: 'stale' } | { type: 'skip' } | { type: 'record'; takenAt: number };
-type Completion = { token: string; returnToLauncher: boolean; acknowledged: boolean };
+type Completion = {
+    token: string;
+    returnToLauncher: boolean;
+    acknowledgement: 'pending' | 'retry' | 'done';
+    /** A retry can update the notice only until a separate outcome or publication replaces it. */
+    ownsNotice: boolean;
+};
 
 /** Turns a drained widget action into one mutation, the history editor, or a review. */
 export class DoseWidgetSession {
@@ -66,6 +73,10 @@ export class DoseWidgetSession {
         this.stopped = true;
         this.ready();
         this.decide?.({ type: 'close' });
+    }
+
+    reportUnavailable() {
+        this.replaceNotice('unavailable');
     }
 
     record(time: string): DoseWidgetRecordResult {
@@ -102,7 +113,7 @@ export class DoseWidgetSession {
 
     async accept(action: DoseWidgetAction) {
         if (this.completion?.token === action.token) {
-            if (!this.completion.acknowledged) await this.acknowledge(this.completion);
+            await this.acknowledge(this.completion);
             return;
         }
         try {
@@ -148,7 +159,7 @@ export class DoseWidgetSession {
             }
             await this.commit(action, { key: action.key, slot: action.slot, kind: 'log' });
         } catch (error) {
-            if (this.completion?.token === action.token) throw error;
+            if (error instanceof DoseWidgetAcknowledgementError || this.completion?.token === action.token) throw error;
             await this.finish(action.token, false, 'failed');
         }
     }
@@ -157,6 +168,11 @@ export class DoseWidgetSession {
         const decide = this.decide;
         this.decide = null;
         decide?.(decision);
+    }
+
+    private replaceNotice(notice: DoseWidgetNotice | null) {
+        if (this.completion) this.completion.ownsNotice = false;
+        this.current.onNotice(notice);
     }
 
     private async untilReady() {
@@ -188,7 +204,7 @@ export class DoseWidgetSession {
                     : '',
         };
         this.review = review;
-        this.current.onNotice(null);
+        this.replaceNotice(null);
         this.current.onReview(review);
         const decision = await new Promise<Decision>(resolve => {
             this.decide = resolve;
@@ -262,7 +278,7 @@ export class DoseWidgetSession {
     }
 
     private async finish(token: string, returnToLauncher: boolean, notice?: DoseWidgetNotice) {
-        const completion = { token, returnToLauncher, acknowledged: false };
+        const completion: Completion = { token, returnToLauncher, acknowledgement: 'pending', ownsNotice: !notice };
         this.completion = completion;
         if (this.review?.token === token) {
             this.review = null;
@@ -273,12 +289,19 @@ export class DoseWidgetSession {
     }
 
     private async acknowledge(completion: Completion) {
+        if (completion.acknowledgement === 'done') return;
         try {
             await this.current.finish(completion.token, completion.returnToLauncher);
-            completion.acknowledged = true;
-        } catch (error) {
-            this.current.onNotice(completion.returnToLauncher ? 'refresh' : 'unavailable');
-            throw error;
+        } catch (cause) {
+            if (completion.acknowledgement === 'pending') {
+                completion.acknowledgement = 'retry';
+                if (this.completion === completion && completion.ownsNotice)
+                    this.current.onNotice(completion.returnToLauncher ? 'refresh' : 'unavailable');
+            }
+            throw new DoseWidgetAcknowledgementError(completion.token, () => this.acknowledge(completion), cause);
         }
+        if (completion.acknowledgement === 'retry' && this.completion === completion && completion.ownsNotice)
+            this.replaceNotice(null);
+        completion.acknowledgement = 'done';
     }
 }

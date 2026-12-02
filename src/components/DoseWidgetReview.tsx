@@ -52,6 +52,7 @@ function DoseWidgetReviewForm({
     const { t, lang } = useTranslation();
     const fieldId = useId();
     const section = useRef<HTMLElement>(null);
+    const timeInput = useRef<HTMLInputElement>(null);
     useEffect(() => {
         section.current?.focus();
     }, [review.token]);
@@ -62,7 +63,10 @@ function DoseWidgetReviewForm({
 
     const day = createDayLabelFormatter(lang)(localDay(review.day));
     const submit = () => {
-        if (onRecord(time) === 'invalid') setInvalid(true);
+        if (onRecord(time) === 'invalid') {
+            setInvalid(true);
+            timeInput.current?.focus();
+        }
     };
     return (
         <section
@@ -84,6 +88,7 @@ function DoseWidgetReviewForm({
                     <span className="field-label">{t('doseWidget.time')}</span>
                     <input
                         id={fieldId}
+                        ref={timeInput}
                         type="time"
                         step={60}
                         value={time}
@@ -98,11 +103,9 @@ function DoseWidgetReviewForm({
                         }}
                     />
                 </label>
-                {invalid && (
-                    <p id={`${fieldId}-error`} className="field-hint is-error" role="alert">
-                        {fill(t('doseWidget.time_invalid'), { day })}
-                    </p>
-                )}
+                <div id={`${fieldId}-error`} role="alert" aria-atomic="true">
+                    {invalid && <p className="field-hint is-error">{fill(t('doseWidget.time_invalid'), { day })}</p>}
+                </div>
                 <div className="mt-3 flex flex-wrap gap-2">
                     <button
                         type="submit"

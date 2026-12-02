@@ -27,7 +27,19 @@ export function createDoseWidgetPublisher<T>(publish: (snapshot: T, scope: strin
     };
 }
 
-const unacknowledged = new WeakMap<object, DoseWidgetAction>();
+/** The session can retry this token's original finish without repeating its handler. */
+export class DoseWidgetAcknowledgementError extends Error {
+    constructor(
+        readonly token: string,
+        readonly retry: () => Promise<void>,
+        cause: unknown,
+    ) {
+        super('Widget action acknowledgement failed', { cause });
+        this.name = 'DoseWidgetAcknowledgementError';
+    }
+}
+
+const unacknowledged = new WeakMap<object, () => Promise<void>>();
 
 export function createDoseWidgetDrain(
     takeAction: () => Promise<{ action: DoseWidgetAction | null }>,
@@ -39,9 +51,9 @@ export function createDoseWidgetDrain(
     let stopped = false;
     let draining = false;
     let requested = false;
-    const release = async (action: DoseWidgetAction) => {
-        await abandon(action);
-        if (unacknowledged.get(owner) === action) unacknowledged.delete(owner);
+    const release = async (finish: () => Promise<void>) => {
+        await finish();
+        if (unacknowledged.get(owner) === finish) unacknowledged.delete(owner);
     };
     const kick = () => {
         requested = true;
@@ -56,23 +68,27 @@ export function createDoseWidgetDrain(
                     if (stopped) return;
                     const { action } = await takeAction();
                     if (!action) continue;
+                    let finish = () => abandon(action);
                     if (!stopped) {
                         try {
                             await handle(action);
                             requested = true;
                             continue;
                         } catch (error) {
-                            report(error);
+                            if (error instanceof DoseWidgetAcknowledgementError && error.token === action.token)
+                                finish = error.retry;
+                            else report(error);
                         }
                     }
                     // Retry the acknowledgement on the next signal if the bridge is unavailable.
                     // The save or edit may already have completed, so never replay the handler.
-                    unacknowledged.set(owner, action);
-                    await release(action);
+                    unacknowledged.set(owner, finish);
+                    await release(finish);
                     requested = true;
                 }
             } catch (error) {
-                report(error);
+                // The session has already reported the outcome of an acknowledgement failure.
+                if (!(error instanceof DoseWidgetAcknowledgementError)) report(error);
             } finally {
                 draining = false;
                 if (requested && !stopped) kick();

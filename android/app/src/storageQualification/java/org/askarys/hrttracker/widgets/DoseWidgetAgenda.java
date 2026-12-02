@@ -83,15 +83,46 @@ final class DoseWidgetAgenda {
                 agenda.put(slot, new JSONObject().put("state", "pending").put("slot", slot).put("ms", due));
             }
         }
-        if (moved) restoreTravelOutcomes(agenda, outcomes, item.optJSONArray("historyAt"), todayPrefix, today, zone);
+        if (moved) restoreTravelOutcomes(agenda, outcomes, item, todayPrefix, today, zone);
         return agenda;
     }
 
+    private static JSONObject closestOrdinarySlot(Map<String, JSONObject> agenda, long at, String todayPrefix,
+        int today, TimeZone zone) throws JSONException {
+        JSONObject closest = null;
+        long best = Long.MAX_VALUE;
+        for (JSONObject row : agenda.values()) {
+            long due = row.getLong("ms");
+            // Carried slots can also receive records from the neighboring day's agenda.
+            if (!row.getString("slot").startsWith(todayPrefix) || ReminderSchedule.dayAt(due, zone) != today)
+                return null;
+            if (!"pending".equals(row.getString("state"))) continue;
+            long distance = Math.abs(at - due);
+            if (distance < best) {
+                best = distance;
+                closest = row;
+            } else if (distance == best) {
+                closest = null;
+            }
+        }
+        return closest;
+    }
+
     private static void restoreTravelOutcomes(Map<String, JSONObject> agenda, Map<String, JSONObject> outcomes,
-        JSONArray history, String todayPrefix, int today, TimeZone zone) throws JSONException {
+        JSONObject item, String todayPrefix, int today, TimeZone zone) throws JSONException {
+        JSONArray history = item.optJSONArray("historyAt");
         Map<Long, Integer> unmatched = new HashMap<>();
+        int recordsToday = 0;
+        long recordedAt = 0;
         if (history != null) {
-            for (int i = 0; i < history.length(); i++) unmatched.merge(history.getLong(i), 1, Integer::sum);
+            for (int i = 0; i < history.length(); i++) {
+                long at = history.getLong(i);
+                unmatched.merge(at, 1, Integer::sum);
+                if (ReminderSchedule.dayAt(at, zone) == today) {
+                    recordsToday++;
+                    recordedAt = at;
+                }
+            }
         }
         for (JSONObject entry : agenda.values()) {
             String slot = entry.getString("slot");
@@ -108,6 +139,20 @@ final class DoseWidgetAgenda {
             if (eventDay != nominalDay && eventDay != ReminderSchedule.dayAt(entry.getLong("ms"), zone)) continue;
             for (String key : new String[] {"state", "eventAt", "eventId", "undoable"}) entry.put(key, outcome.opt(key));
             unmatched.computeIfPresent(at, (key, count) -> count == 1 ? null : count - 1);
+        }
+        if (recordsToday == 1 && unmatched.containsKey(recordedAt)) {
+            JSONArray future = DoseWidgetState.array(item, "unlinkedFutureAt");
+            for (int i = 0; i < future.length(); i++) {
+                if (future.getLong(i) != recordedAt) continue;
+                // A lone unlinked entry can reserve its closest free slot or none. Beyond the midpoint
+                // a farther slot fails the app's future match. Once recorded, the closest free slot wins.
+                JSONObject closest = closestOrdinarySlot(agenda, recordedAt, todayPrefix, today, zone);
+                if (closest != null) {
+                    closest.put("state", "open");
+                    return;
+                }
+                break;
+            }
         }
         Set<Integer> ambiguousDays = new HashSet<>();
         for (long at : unmatched.keySet()) ambiguousDays.add(ReminderSchedule.dayAt(at, zone));

@@ -93,7 +93,7 @@ Important product constraints:
 | `src/hooks/`             | App data, cloud sync, navigation, live-share sync, and small UI hooks.                                               |
 | `src/services/`          | API client and client-side auth, backup, sharing, crypto, export, F2F, HRT, and admin calls.                         |
 | `src/utils/`             | Shared helpers: backup import/export/merge, plan/regimen, crypto compatibility, units, formatting, and UI utilities. |
-| `src/i18n/`              | Locale packs, `helpCopy.ts`, and `doseWidgetCopy.ts` are assembled by `translations.ts`.                             |
+| `src/i18n/`              | Locale packs and shared copy. `locale.ts` tracks the app locale. `share.ts` supplies share-page text.                |
 | `src/data/developers.ts` | Credits data for the developer wall.                                                                                 |
 | `src/constants.ts`       | Shared UI constants.                                                                                                 |
 | `logic.ts`               | Pharmacokinetic model, dose/lab types, simulation, calibration, and model validation. Shared with tests.             |
@@ -208,8 +208,9 @@ The share key must never be sent to the server. It belongs in the URL fragment
   `TRANSLATIONS`. Add new base keys to `ZH` (`src/i18n/locales/zh.ts`) and
   `EN_BASE` (`src/i18n/locales/en.ts`). Edit the matching module for each
   additional language. `tests/translations.test.ts` checks parity. Author shared
-  feature keys in the module that owns them. Widget Help (`help.*`) belongs in
-  `helpCopy.ts` and widget actions (`doseWidget.*`) in `doseWidgetCopy.ts`.
+  feature keys in the module that owns them. `helpCopy.ts` holds Settings Help
+  (`help.*`), including the widget articles (`help.widgets.*`). Widget actions
+  (`doseWidget.*`) belong in `doseWidgetCopy.ts`.
   Other shared modules include `appearanceCopy.ts`, `mobileCredits.ts`,
   `regimenForms.ts`, `reportCopy.ts`, and `trCalibrationRoutes.ts`.
   Share-page copy is in `src/i18n/share.ts`.

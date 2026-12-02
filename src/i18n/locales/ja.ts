@@ -209,7 +209,8 @@ export const JA = {
     'androidUpdate.download': 'ダウンロード',
     'androidUpdate.downloadError': '更新をダウンロードできませんでした。もう一度お試しください。',
     'androidUpdate.downloading': 'HRT Tracker {version} をダウンロード中…',
-    'androidUpdate.saved': 'HRT Tracker {version} を保存しました。ファイルアプリで APK を開いてインストールできます。',
+    'androidUpdate.saved':
+        'HRT Tracker {version} を保存しました。ファイル管理アプリで APK を開いてインストールできます。',
     'app.title': 'HRT Tracker',
     'nav.history': '記録',
     'nav.lab': '検査',

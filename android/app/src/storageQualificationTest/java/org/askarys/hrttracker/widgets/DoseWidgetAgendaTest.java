@@ -111,6 +111,52 @@ public class DoseWidgetAgendaTest {
         assertEquals(due - 5 * 60 * MINUTE, at(DoseWidgetState.item(DoseWidgetState.readSnapshot(stored), "med"), "08:00", due).getLong("ms"));
     }
 
+    @Test public void crossingTheDateLineKeepsASkipOnItsNominalDateInBothDirections() throws Exception {
+        int march5 = 20517;
+        long due = march5 * DAY + 18 * 60 * MINUTE;
+        long now = due + 60 * MINUTE; // 09:00 on March 5 in Honolulu and March 6 in Kiritimati.
+        String[] zones = {"Pacific/Honolulu", "Pacific/Kiritimati"};
+        for (int origin = 0; origin < zones.length; origin++) {
+            long skippedAt = origin == 0 ? due : due - DAY;
+            JSONObject item = new JSONObject().put("rules", new JSONArray().put(rule(march5 - 1, 1, 480)))
+                .put("historyAt", new JSONArray())
+                .put("rows", new JSONArray().put(pending("2026-03-05T08:00", skippedAt).put("state", "skipped")));
+            String stored = new JSONObject().put("zone", zones[origin]).put("items", new JSONArray().put(item)).toString();
+            TimeZone.setDefault(TimeZone.getTimeZone(zones[1 - origin]));
+            JSONObject moved = DoseWidgetState.readSnapshot(stored).getJSONArray("items").getJSONObject(0);
+            JSONObject row = at(moved, "08:00", now);
+            assertEquals(due, row.getLong("ms"));
+            assertEquals(origin == 0 ? "2026-03-06T08:00" : "2026-03-05T08:00", row.getString("slot"));
+            assertEquals(origin == 0 ? "log" : "skipped", DoseWidgetState.primary(row, now));
+        }
+    }
+
+    @Test public void aFutureManualEveningEntryLeavesTheMorningAvailableAfterTravel() throws Exception {
+        int march5 = 20517;
+        long morning = march5 * DAY + 19 * 60 * MINUTE;
+        long eventAt = (march5 + 1L) * DAY + (6 * 60 + 10) * MINUTE;
+        JSONObject item = new JSONObject().put("zoneChanged", true)
+            .put("rules", new JSONArray().put(rule(march5, 1, 480)).put(rule(march5, 1, 1200)))
+            .put("historyAt", new JSONArray().put(eventAt)).put("unlinkedFutureAt", new JSONArray().put(eventAt));
+        TimeZone.setDefault(TimeZone.getTimeZone("Pacific/Honolulu"));
+        assertEquals("log", DoseWidgetState.primary(at(item, "08:00", morning), morning));
+        for (long now : new long[]{morning, eventAt - 1, eventAt, eventAt + MINUTE})
+            assertEquals("open", DoseWidgetState.primary(at(item, "20:00", now), now));
+        assertEquals("review", DoseWidgetState.primary(at(item, "08:00", eventAt), eventAt));
+        assertEquals("log", DoseWidgetState.primary(at(item, "08:00", morning + DAY), morning + DAY));
+
+        // A link to the morning can become valid on arrival even if the source agenda did not match it.
+        item.put("unlinkedFutureAt", new JSONArray());
+        assertEquals("open", DoseWidgetState.primary(at(item, "08:00", morning), morning));
+        item.remove("unlinkedFutureAt");
+        assertEquals("open", DoseWidgetState.primary(at(item, "08:00", eventAt), eventAt));
+
+        // Two entries at the same instant can claim both slots once they are in the past.
+        item.put("unlinkedFutureAt", new JSONArray().put(eventAt).put(eventAt));
+        item.getJSONArray("historyAt").put(eventAt);
+        assertEquals("open", DoseWidgetState.primary(at(item, "08:00", eventAt), eventAt));
+    }
+
     @Test public void offlineTileRefreshesWhenHistoryChangesWhichSlotIsCovered() throws Exception {
         TimeZone.setDefault(TimeZone.getTimeZone("UTC"));
         long due = 20549L * DAY + 8 * 60 * MINUTE;

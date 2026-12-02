@@ -96,7 +96,7 @@ public final class DoseWidgetProvider extends AppWidgetProvider {
             alarms.cancel(boundary);
             return;
         }
-        // A launcher refresh stays non-waking, even with exact alarm access.
+        // RTC defers delivery until the device is awake. Exact access controls the timing within that limit.
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || alarms.canScheduleExactAlarms()) {
             try {
                 alarms.setExactAndAllowWhileIdle(AlarmManager.RTC, next, boundary);

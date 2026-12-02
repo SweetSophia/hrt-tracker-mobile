@@ -1,11 +1,17 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { RecordController } from '../../src/application/recordController';
+import { Ester, Route } from '../../src/domain/types';
 import { attachDoseWidgetEvents, createDoseWidgetPublisher } from '../../src/platform/doseWidgetPublisher';
 import {
     DoseWidgetSession,
     type DoseWidgetBridge,
     type DoseWidgetReviewModel,
 } from '../../src/platform/doseWidgetSession';
-import type { DoseWidgetAction } from '../../src/utils/doseWidgets';
+import { WebRecordStore } from '../../src/platform/web/recordStore';
+import { planWidgetMutation } from '../../src/records/widgetCommands';
+import { widgetKey, type DoseWidgetAction } from '../../src/utils/doseWidgets';
+import { draftToItem, freshDraft } from '../../src/utils/plan';
+import { MemoryStorage } from '../memoryStorage';
 
 const action: DoseWidgetAction = { token: 'tile-tap', key: 'medication', slot: '2026-03-10T08:00', kind: 'log' };
 
@@ -60,16 +66,63 @@ describe('launcher dose actions', () => {
 
     it('can acknowledge a reclaimed token without writing the committed dose again', async () => {
         const { session, bridge } = setup();
-        bridge.finish.mockRejectedValueOnce(new Error('activity paused'));
-        await expect(session.accept(action)).rejects.toThrow('activity paused');
+        const cause = new Error('activity paused');
+        bridge.finish.mockRejectedValueOnce(cause);
+        await expect(session.accept(action)).rejects.toMatchObject({ token: action.token, cause });
+        expect(bridge.onNotice).toHaveBeenLastCalledWith('refresh');
         await session.accept(action);
         await session.accept(action);
+        expect(bridge.onNotice.mock.calls).toEqual([[null], ['refresh'], [null]]);
         expect(bridge.mutate).toHaveBeenCalledTimes(1);
         expect(bridge.publishConfirmed).toHaveBeenCalledTimes(1);
         expect(bridge.finish.mock.calls).toEqual([
             [action.token, true],
             [action.token, true],
         ]);
+    });
+
+    it.each(['stale token', 'background publication'] as const)(
+        'preserves a newer notice from a %s when an earlier acknowledgement succeeds',
+        async source => {
+            const { session, bridge } = setup();
+            const retry = Promise.withResolvers<void>();
+            bridge.finish.mockRejectedValueOnce(new Error('activity paused')).mockReturnValueOnce(retry.promise);
+            await expect(session.accept(action)).rejects.toThrow();
+            const pending = session.accept(action);
+            if (source === 'stale token') {
+                bridge.mutate.mockResolvedValueOnce('stale');
+                await session.accept({ ...action, token: 'second' });
+            } else {
+                session.reportUnavailable();
+            }
+            const notices = [...bridge.onNotice.mock.calls];
+            expect(notices.at(-1)).toEqual([source === 'stale token' ? 'stale' : 'unavailable']);
+            retry.resolve();
+            await pending;
+            expect(bridge.onNotice.mock.calls).toEqual(notices);
+        },
+    );
+
+    it('keeps the newer completion when an older native reply rejects late', async () => {
+        const { session, bridge } = setup();
+        const firstReply = Promise.withResolvers<void>();
+        bridge.finish.mockReturnValueOnce(firstReply.promise);
+        const first = session.accept(action);
+        await vi.waitFor(() => expect(bridge.finish).toHaveBeenCalledWith(action.token, true));
+
+        const next = { ...action, token: 'next' };
+        bridge.mutate.mockResolvedValueOnce('stale');
+        await session.accept(next);
+        const cause = new Error('old bridge reply lost');
+        firstReply.reject(cause);
+        await expect(first).rejects.toMatchObject({ token: action.token, cause });
+        await session.accept(next);
+        expect(bridge.onNotice.mock.calls).toEqual([[null], ['stale']]);
+        expect(bridge.finish.mock.calls).toEqual([
+            [action.token, true],
+            [next.token, false],
+        ]);
+        expect(bridge.mutate).toHaveBeenCalledTimes(2);
     });
 
     it('reviews a log that became overdue and records the actual earlier time for that slot', async () => {
@@ -169,22 +222,43 @@ describe('launcher dose actions', () => {
         ]);
     });
 
-    it('retries only the acknowledgement after a saved dose loses its bridge reply', async () => {
-        const { session, bridge } = setup();
-        bridge.finish.mockRejectedValueOnce(new Error('bridge paused'));
-        let claimed = false;
-        const next = { ...action, token: 'second' };
-        const actions = [action, next];
-        const takeAction = async () => {
-            if (claimed || !actions.length) return { action: null };
-            claimed = true;
-            return { action: actions[0] };
-        };
-        const finishAction = vi.fn(async () => {
-            if (finishAction.mock.calls.length === 1) throw new Error('still paused');
-            claimed = false;
-            actions.shift();
+    it.each([
+        { published: true, returnToLauncher: true },
+        { published: false, returnToLauncher: false },
+    ])('drains a saved dose exactly once with published=$published', async ({ published, returnToLauncher }) => {
+        const now = new Date('2026-03-10T08:05').getTime();
+        const item = draftToItem(
+            { ...freshDraft(Route.oral, Ester.E2), clockTimes: ['08:00'] },
+            'plan',
+            undefined,
+            now,
+        )!;
+        const tap = { ...action, key: widgetKey('transfem', item) };
+        const storage = new MemoryStorage();
+        storage.setItem('hrt-plan', JSON.stringify([item]));
+        const records = new RecordController(new WebRecordStore(storage, 'offline'));
+        await records.activate({ backend: 'offline', owner: 'local', mode: 'transfem' });
+        const eventId = 'c4e3bfec-abcf-41fe-be82-ea90baa49b1e';
+
+        let queued: DoseWidgetAction | null = tap;
+        let claimed: string | null = null;
+        const finishAction = vi
+            .fn(async ({ token }: { token: string; returnToLauncher: boolean }) => {
+                expect(token).toBe(claimed);
+                queued = null;
+                claimed = null;
+            })
+            .mockRejectedValueOnce(new Error('bridge paused'))
+            .mockRejectedValueOnce(new Error('still paused'));
+        const { session, bridge } = setup({
+            finish: (token, returnToLauncher) => finishAction({ token, returnToLauncher }),
         });
+        bridge.mutate.mockImplementation(async mutation => {
+            const receipt = await records.dispatch(ctx => planWidgetMutation(ctx, mutation, eventId, now));
+            return receipt.result;
+        });
+        if (!published) bridge.publishConfirmed.mockRejectedValueOnce(new Error('snapshot unavailable'));
+        const handle = vi.fn((entry: DoseWidgetAction) => session.accept(entry));
         const report = vi.fn();
         let signal!: () => void;
         const detach = attachDoseWidgetEvents(
@@ -193,21 +267,66 @@ describe('launcher dose actions', () => {
                     signal = callback;
                     return async () => {};
                 },
-                takeAction,
+                takeAction: async () => {
+                    if (claimed || !queued) return { action: null };
+                    claimed = queued.token;
+                    return { action: queued };
+                },
                 finishAction,
             },
-            async entry => {
-                await session.accept(entry);
-                claimed = false;
-                actions.shift();
-            },
+            handle,
             report,
         );
-        await vi.waitFor(() => expect(report).toHaveBeenCalled());
-        signal();
-        await vi.waitFor(() => expect(actions).toHaveLength(0));
-        expect(bridge.mutate).toHaveBeenCalledTimes(2);
-        expect(bridge.finish.mock.calls.map(call => call[0])).toEqual([action.token, next.token]);
-        detach();
+        try {
+            await vi.waitFor(() => expect(finishAction).toHaveBeenCalledTimes(2));
+            expect(claimed).toBe(tap.token);
+            expect(bridge.onNotice).toHaveBeenLastCalledWith('refresh');
+            signal();
+            await vi.waitFor(() => expect(queued).toBeNull());
+            expect(finishAction.mock.calls.map(([input]) => input)).toEqual(
+                Array(3).fill({ token: tap.token, returnToLauncher }),
+            );
+            expect(handle).toHaveBeenCalledExactlyOnceWith(tap);
+            expect(bridge.mutate).toHaveBeenCalledExactlyOnceWith({ kind: 'log', key: tap.key, slot: tap.slot });
+            expect(JSON.parse(storage.getItem('hrt-events')!)).toMatchObject([{ id: eventId }]);
+            expect(JSON.parse(storage.getItem('hrt-plan')!)[0].outcomes).toMatchObject([{ slot: tap.slot, eventId }]);
+            expect(bridge.publishConfirmed).toHaveBeenCalledOnce();
+            expect(bridge.onNotice.mock.calls).toEqual(published ? [[null], ['refresh'], [null]] : [['refresh']]);
+            expect(report).not.toHaveBeenCalled();
+        } finally {
+            detach();
+        }
+    });
+
+    it('releases an unrelated handler failure in the app and drains the next action', async () => {
+        const next = { ...action, token: 'second' };
+        const takeAction = vi
+            .fn()
+            .mockResolvedValueOnce({ action })
+            .mockResolvedValueOnce({ action: next })
+            .mockResolvedValue({ action: null });
+        const finishAction = vi.fn(async (_input: { token: string; returnToLauncher: boolean }) => {});
+        const { session, bridge } = setup({
+            finish: (token, returnToLauncher) => finishAction({ token, returnToLauncher }),
+        });
+        const error = new Error('unexpected handler failure');
+        const handle = vi.fn((entry: DoseWidgetAction) => session.accept(entry)).mockRejectedValueOnce(error);
+        const report = vi.fn();
+        const detach = attachDoseWidgetEvents(
+            { listen: async () => async () => {}, takeAction, finishAction },
+            handle,
+            report,
+        );
+        try {
+            await vi.waitFor(() => expect(takeAction).toHaveBeenCalledTimes(3));
+            expect(report).toHaveBeenCalledExactlyOnceWith(error);
+            expect(finishAction.mock.calls).toEqual([
+                [{ token: action.token, returnToLauncher: false }],
+                [{ token: next.token, returnToLauncher: true }],
+            ]);
+            expect(bridge.mutate).toHaveBeenCalledOnce();
+        } finally {
+            detach();
+        }
     });
 });
