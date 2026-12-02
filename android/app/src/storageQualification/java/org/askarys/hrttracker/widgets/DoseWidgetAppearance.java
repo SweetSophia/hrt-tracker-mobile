@@ -1,5 +1,6 @@
 package org.askarys.hrttracker.widgets;
 
+import android.content.Context;
 import org.askarys.hrttracker.spike.R;
 
 /** Surface themes and responsive breakpoints shared by the widget renderer and config activity. */
@@ -33,21 +34,21 @@ final class DoseWidgetAppearance {
         final int secondaryBgRes;
         final int secondaryTextColor;
 
-        private Style(String id, int backgroundRes, int nameColor, int timeColor, int ctaBgRes, int ctaTextColor,
-            int loggedBgRes, int loggedTextColor, int mutedBgRes, int mutedTextColor, int secondaryBgRes,
-            int secondaryTextColor) {
+        private Style(Context context, String id, int backgroundRes, int nameColorRes, int timeColorRes, int ctaBgRes,
+            int ctaTextColorRes, int loggedBgRes, int loggedTextColorRes, int mutedBgRes, int mutedTextColorRes,
+            int secondaryBgRes, int secondaryTextColorRes) {
             this.id = id;
             this.backgroundRes = backgroundRes;
-            this.nameColor = nameColor;
-            this.timeColor = timeColor;
+            this.nameColor = context.getColor(nameColorRes);
+            this.timeColor = context.getColor(timeColorRes);
             this.ctaBgRes = ctaBgRes;
-            this.ctaTextColor = ctaTextColor;
+            this.ctaTextColor = context.getColor(ctaTextColorRes);
             this.loggedBgRes = loggedBgRes;
-            this.loggedTextColor = loggedTextColor;
+            this.loggedTextColor = context.getColor(loggedTextColorRes);
             this.mutedBgRes = mutedBgRes;
-            this.mutedTextColor = mutedTextColor;
+            this.mutedTextColor = context.getColor(mutedTextColorRes);
             this.secondaryBgRes = secondaryBgRes;
-            this.secondaryTextColor = secondaryTextColor;
+            this.secondaryTextColor = context.getColor(secondaryTextColorRes);
         }
     }
 
@@ -79,28 +80,37 @@ final class DoseWidgetAppearance {
         return R.layout.dose_widget_compact;
     }
 
-    static Style styleOf(String rawTheme) {
+    static Style styleOf(Context context, String rawTheme) {
         String theme = normalizeTheme(rawTheme);
         if (DARK.equals(theme)) {
-            return new Style(DARK, R.drawable.dose_widget_bg_dark, 0xFFF5EFEA, 0xFFB0A69F,
-                R.drawable.dose_widget_cta_dark, 0xFFFFFFFF, R.drawable.dose_widget_status_logged_dark, 0xFF84D3B1,
-                R.drawable.dose_widget_status_muted_dark, 0xFFB5ABA4, R.drawable.dose_widget_secondary_dark,
-                0xFFE6AC9B);
+            return new Style(context, DARK, R.drawable.dose_widget_bg_dark,
+                R.color.dose_widget_dark_name, R.color.dose_widget_dark_time,
+                R.drawable.dose_widget_cta_dark, R.color.dose_widget_cta_text,
+                R.drawable.dose_widget_status_logged_dark, R.color.dose_widget_dark_logged,
+                R.drawable.dose_widget_status_muted_dark, R.color.dose_widget_dark_muted,
+                R.drawable.dose_widget_secondary_dark, R.color.dose_widget_dark_secondary);
         }
         if (GLASS_LIGHT.equals(theme)) {
-            return new Style(GLASS_LIGHT, R.drawable.dose_widget_bg_glass_light, 0xFF1B1715, 0xFF3E3530,
-                R.drawable.dose_widget_cta_light, 0xFFFFFFFF, R.drawable.dose_widget_status_logged_glass_light,
-                0xFF1D5D46, R.drawable.dose_widget_status_muted_glass_light, 0xFF3E3530,
-                R.drawable.dose_widget_secondary_glass_light, 0xFF723425);
+            return new Style(context, GLASS_LIGHT, R.drawable.dose_widget_bg_glass_light,
+                R.color.dose_widget_glass_light_name, R.color.dose_widget_glass_light_time,
+                R.drawable.dose_widget_cta_light, R.color.dose_widget_cta_text,
+                R.drawable.dose_widget_status_logged_glass_light, R.color.dose_widget_glass_light_logged,
+                R.drawable.dose_widget_status_muted_glass_light, R.color.dose_widget_glass_light_muted,
+                R.drawable.dose_widget_secondary_glass_light, R.color.dose_widget_glass_light_secondary);
         }
         if (GLASS_DARK.equals(theme)) {
-            return new Style(GLASS_DARK, R.drawable.dose_widget_bg_glass_dark, 0xFFFFFFFF, 0xFFD9D2CD,
-                R.drawable.dose_widget_cta_dark, 0xFFFFFFFF, R.drawable.dose_widget_status_logged_glass_dark,
-                0xFF9BE4C4, R.drawable.dose_widget_status_muted_glass_dark, 0xFFE6DFDA,
-                R.drawable.dose_widget_secondary_glass_dark, 0xFFFFFFFF);
+            return new Style(context, GLASS_DARK, R.drawable.dose_widget_bg_glass_dark,
+                R.color.dose_widget_glass_dark_name, R.color.dose_widget_glass_dark_time,
+                R.drawable.dose_widget_cta_dark, R.color.dose_widget_cta_text,
+                R.drawable.dose_widget_status_logged_glass_dark, R.color.dose_widget_glass_dark_logged,
+                R.drawable.dose_widget_status_muted_glass_dark, R.color.dose_widget_glass_dark_muted,
+                R.drawable.dose_widget_secondary_glass_dark, R.color.dose_widget_glass_dark_secondary);
         }
-        return new Style(LIGHT, R.drawable.dose_widget_bg_light, 0xFF2B231E, 0xFF6E5F57,
-            R.drawable.dose_widget_cta_light, 0xFFFFFFFF, R.drawable.dose_widget_status_logged_light, 0xFF266B53,
-            R.drawable.dose_widget_status_muted_light, 0xFF5F5149, R.drawable.dose_widget_secondary_light, 0xFF7F3D2D);
+        return new Style(context, LIGHT, R.drawable.dose_widget_bg_light,
+            R.color.dose_widget_light_name, R.color.dose_widget_light_time,
+            R.drawable.dose_widget_cta_light, R.color.dose_widget_cta_text,
+            R.drawable.dose_widget_status_logged_light, R.color.dose_widget_light_logged,
+            R.drawable.dose_widget_status_muted_light, R.color.dose_widget_light_muted,
+            R.drawable.dose_widget_secondary_light, R.color.dose_widget_light_secondary);
     }
 }

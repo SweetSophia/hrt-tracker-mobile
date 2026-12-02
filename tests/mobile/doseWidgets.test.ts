@@ -47,6 +47,18 @@ function apply(before: RecordContext, mutation: WidgetMutation, now = at('20:05'
 }
 
 describe('scheduled dose widgets', () => {
+    it('distinguishes explicit outcomes from a manual History match before a time-zone change', () => {
+        const recorded = at('08:01');
+        const event = planEvent(pill, eventId, recorded);
+        const project = (item: PlanItem) => widgetItems('transfem', [item], [event], recorded, () => 'Example')[0];
+        expect(project(pill).historyAt).toEqual([recorded]);
+        expect(project(pill).rows[0]).not.toHaveProperty('linked');
+        expect(project({ ...pill, outcomes: [{ slot: morning, eventId }] }).rows[0]).toMatchObject({
+            slot: morning,
+            eventId,
+            linked: true,
+        });
+    });
     it('keeps each medication and time independent and marks the morning for review at the next time', () => {
         const second = { ...pill, id: 'plan-2', ester: Ester.CPA };
         const items = widgetItems('transfem', [pill, second], [], at('08:01'), item => item.ester);

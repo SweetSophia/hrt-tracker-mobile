@@ -291,7 +291,7 @@ public final class DoseWidgetConfigure extends Activity {
     }
 
     private void renderPreview() {
-        DoseWidgetAppearance.Style style = DoseWidgetAppearance.styleOf(selectedTheme);
+        DoseWidgetAppearance.Style style = DoseWidgetAppearance.styleOf(this, selectedTheme);
         previewTile.setBackgroundResource(style.backgroundRes);
         Choice chosen = findChoice(selectedKey, selectedTime);
         previewName.setText(chosen != null ? chosen.label : getString(R.string.widget_name));
@@ -403,7 +403,8 @@ public final class DoseWidgetConfigure extends Activity {
         if (choices.isEmpty()) {
             footer.setVisibility(View.GONE);
             TextView empty = new TextView(this);
-            empty.setText(getString(R.string.widget_empty));
+            // Older snapshots get the native setup instructions until the app publishes the hint.
+            empty.setText(DoseWidgetProvider.text(currentSnapshot, "emptyHint", getString(R.string.widget_empty)));
             empty.setTextSize(15);
             empty.setLineSpacing(0, 1.25f);
             empty.setTextColor(inkMuted());

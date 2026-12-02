@@ -1,9 +1,10 @@
-import { useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { BACK_PRIORITY } from '../application/backNavigation';
 import { useTranslation } from '../contexts/LanguageContext';
 import { useLauncherShortcutBlocker } from '../hooks/useLauncherShortcut';
 import { useNativeBackOwner } from '../hooks/useNativeBackOwner';
-import type { DoseWidgetNotice, DoseWidgetReviewModel } from '../platform/doseWidgetSession';
+import type { DoseWidgetController } from '../hooks/useDoseWidgets';
+import type { DoseWidgetReviewModel } from '../platform/doseWidgetSession';
 import { createDayLabelFormatter } from '../utils/helpers';
 import { fill } from '../utils/regimenText';
 import { PAGE_COLUMN } from './PageHeader';
@@ -13,49 +14,60 @@ function localDay(day: string) {
     return new Date(year, (month || 1) - 1, date || 1);
 }
 
-export default function DoseWidgetReview({
+export default function DoseWidgetReview({ review, notice, ...actions }: DoseWidgetController) {
+    const { t } = useTranslation();
+    const status = !review && notice?.kind !== 'failed' ? notice : null;
+    const noticeClassName = `${PAGE_COLUMN} py-3 text-sm text-body`;
+
+    return (
+        <>
+            <div role="status" aria-atomic="true">
+                {status && (
+                    <p key={status.id} className={noticeClassName}>
+                        {status.kind === 'blocked'
+                            ? fill(t('launcher.finish_current'), { action: t('doseWidget.log') })
+                            : t(`doseWidget.${status.kind}`)}
+                    </p>
+                )}
+            </div>
+            <div role="alert" aria-atomic="true">
+                {notice?.kind === 'failed' && (
+                    <p key={notice.id} className={noticeClassName}>
+                        {t('storage.save_failed')}
+                    </p>
+                )}
+            </div>
+            {review && <DoseWidgetReviewForm key={review.token} review={review} {...actions} />}
+        </>
+    );
+}
+
+function DoseWidgetReviewForm({
     review,
-    notice,
     saving,
-    onRecord,
-    onSkip,
-    onClose,
-}: {
-    review: DoseWidgetReviewModel | null;
-    notice: DoseWidgetNotice | null;
-    saving: boolean;
-    onRecord: (time: string) => boolean;
-    onSkip: () => void;
-    onClose: () => void;
-}) {
+    record: onRecord,
+    skip: onSkip,
+    close: onClose,
+}: Pick<DoseWidgetController, 'saving' | 'record' | 'skip' | 'close'> & { review: DoseWidgetReviewModel }) {
     const { t, lang } = useTranslation();
     const fieldId = useId();
-    const [time, setTime] = useState(review?.defaultTime ?? '');
+    const section = useRef<HTMLElement>(null);
+    useEffect(() => {
+        section.current?.focus();
+    }, [review.token]);
+    const [time, setTime] = useState(review.defaultTime);
     const [invalid, setInvalid] = useState(false);
-    useLauncherShortcutBlocker(review !== null);
-    useNativeBackOwner(onClose, review !== null, BACK_PRIORITY.reminder);
-
-    if (!review && !notice) return null;
-    if (!review) {
-        const message =
-            notice === 'blocked'
-                ? fill(t('launcher.finish_current'), { action: t('doseWidget.log') })
-                : notice === 'failed'
-                  ? t('storage.save_failed')
-                  : t(`doseWidget.${notice}`);
-        return (
-            <p role={notice === 'failed' ? 'alert' : 'status'} className={`${PAGE_COLUMN} py-3 text-sm text-body`}>
-                {message}
-            </p>
-        );
-    }
+    useLauncherShortcutBlocker(true);
+    useNativeBackOwner(onClose, true, BACK_PRIORITY.reminder);
 
     const day = createDayLabelFormatter(lang)(localDay(review.day));
     const submit = () => {
-        if (!onRecord(time)) setInvalid(true);
+        if (onRecord(time) === 'invalid') setInvalid(true);
     };
     return (
         <section
+            ref={section}
+            tabIndex={-1}
             aria-label={t('doseWidget.review')}
             className={`${PAGE_COLUMN} border-b-(length:--hairline) border-[var(--border)] py-4`}
         >
@@ -89,11 +101,6 @@ export default function DoseWidgetReview({
                 {invalid && (
                     <p id={`${fieldId}-error`} className="field-hint is-error" role="alert">
                         {fill(t('doseWidget.time_invalid'), { day })}
-                    </p>
-                )}
-                {notice === 'failed' && (
-                    <p role="alert" className="field-hint is-error mt-2">
-                        {t('storage.save_failed')}
                     </p>
                 )}
                 <div className="mt-3 flex flex-wrap gap-2">

@@ -218,8 +218,23 @@ export function widgetItems(
         const matching = recent.filter(event => event.route === item.route && event.ester === item.ester);
         const rows = widgetRows(item, matching, events, projectedDays, today, now);
         for (const row of rows) times.add(row.slot.slice(11));
-        return times.size
-            ? [{ key: widgetKey(mode, item), label: label(item), times: [...times].sort(), rules, rows }]
-            : [];
+        if (!times.size) return [];
+        // Manual History assignments depend on local dates. After travel the native tile
+        // defers those days to the live matcher, while explicit links can still be displayed.
+        const linked = new Map(item.outcomes?.map(outcome => [outcome.slot, outcome.eventId]));
+        const historyAt = matching.map(event => Math.round(event.timeH * 3600000));
+        const linkedRows = rows.map(row =>
+            row.eventId && row.eventId === linked.get(row.slot) ? { ...row, linked: true } : row,
+        );
+        return [
+            {
+                key: widgetKey(mode, item),
+                label: label(item),
+                times: [...times].sort(),
+                rules,
+                rows: linkedRows,
+                historyAt,
+            },
+        ];
     });
 }

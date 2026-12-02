@@ -1,6 +1,7 @@
 <resources>
     <string name="widget_name">予定の服薬</string>
     <string name="widget_choose">薬と時刻を選択</string>
+    <string name="widget_configure">ウィジェットを設定</string>
     <string name="widget_open">アプリを開く</string>
     <string name="widget_empty">アプリを開き、服薬プランに時刻を設定してください。</string>
     <string name="widget_background">背景</string>

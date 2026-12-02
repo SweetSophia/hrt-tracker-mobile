@@ -1,8 +1,9 @@
 <resources>
     <string name="widget_name">Приём по расписанию</string>
     <string name="widget_choose">Выберите препарат и время</string>
+    <string name="widget_configure">Настроить виджет</string>
     <string name="widget_open">Открыть трекер</string>
-    <string name="widget_empty">Откройте трекер и задайте время приёма в плане.</string>
+    <string name="widget_empty">Откройте трекер и задайте время приёма в разделе «План приёма».</string>
     <string name="widget_background">Фон</string>
     <string name="widget_theme_light">Светлый</string>
     <string name="widget_theme_dark">Тёмный</string>

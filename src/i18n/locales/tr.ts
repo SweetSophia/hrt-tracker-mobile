@@ -214,8 +214,8 @@ export const TR = {
     'androidUpdate.view': 'Sürümü görüntüle',
     'androidUpdate.download': 'İndir',
     'androidUpdate.downloadError': 'Güncelleme indirilemedi. Tekrar deneyin.',
-    'androidUpdate.downloadStarted':
-        'HRT Tracker {version} indirmesi başladı. Kurmak için dosyayı bildirimlerden açın.',
+    'androidUpdate.downloading': 'HRT Tracker {version} indiriliyor…',
+    'androidUpdate.saved': 'HRT Tracker {version} kaydedildi. Yüklemek için dosya yöneticisinde APK dosyasını açın.',
     'nav.history': 'Geçmiş',
     'nav.lab': 'Tahliller',
     'nav.settings': 'Ayarlar',

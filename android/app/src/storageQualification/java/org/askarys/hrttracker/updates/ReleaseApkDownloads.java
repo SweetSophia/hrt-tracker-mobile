@@ -1,109 +1,211 @@
 package org.askarys.hrttracker.updates;
 
-import android.app.DownloadManager;
+import android.content.ContentResolver;
 import android.content.Context;
-import android.database.Cursor;
+import android.content.Intent;
+import android.content.res.AssetFileDescriptor;
 import android.net.Uri;
-import android.os.Build;
-import android.os.Environment;
-import android.os.ParcelFileDescriptor;
+import android.os.CancellationSignal;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
 import java.io.IOException;
-import java.util.concurrent.atomic.AtomicLong;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.concurrent.TimeUnit;
+import okhttp3.Call;
+import okhttp3.HttpUrl;
+import okhttp3.Request;
+import okhttp3.Response;
+import okhttp3.ResponseBody;
 
-/**
- * Gives the official stable APK to Android's own download manager after an explicit request.
- * The finished file stays in the system download UI, and the user opens it to install.
- * Nothing here starts the package installer.
- *
- * <p>Android 10 and newer can place that file in public Downloads without a storage permission
- * when the app targets that generation. Older versions keep the system download in its cache,
- * which still shows the notification and does not need a storage permission either.
- */
-final class ReleaseApkDownloads implements ReleaseUpdateEngine.ApkDownload {
-    private static final String USER_AGENT = "hrt-tracker-mobile-android";
-    private static final AtomicLong NAMES = new AtomicLong();
-    private final Context context;
+/** Streams a verified release into private cache before offering it to the system save picker. */
+final class ReleaseApkDownloads {
+    private static final String APK_MIME_TYPE = "application/vnd.android.package-archive";
+    private static final int MAX_REDIRECTS = 4;
+    private static final String STAGING_PREFIX = "hrt-release-";
 
-    ReleaseApkDownloads(Context context) { this.context = context; }
-
-    @Override public boolean enqueue(String version, String url) {
-        String official = ReleaseCatalog.downloadUrl(version);
-        if (context == null || official == null || !official.equals(url)) return false;
-        DownloadManager manager = (DownloadManager) context.getSystemService(Context.DOWNLOAD_SERVICE);
-        if (manager == null) return false;
-        // enqueue() can return an id and still fail later with ERROR_FILE_ALREADY_EXISTS.
-        // Reuse a visible in-progress or finished download, otherwise pick a new public name.
-        if (hasReusableDownload(manager, official)) return true;
-        return submit(manager, version, official, nextPublicName(version));
+    private static final class Connection {
+        private static final Call.Factory CLIENT = GitHubReleaseFetcher.clientBuilder()
+            .readTimeout(30, TimeUnit.SECONDS)
+            .callTimeout(10, TimeUnit.MINUTES)
+            .build();
     }
 
-    static boolean reusableStatus(int status) {
-        return status == DownloadManager.STATUS_PENDING || status == DownloadManager.STATUS_RUNNING
-            || status == DownloadManager.STATUS_PAUSED || status == DownloadManager.STATUS_SUCCESSFUL;
+    private final File cacheDir;
+    private final Call.Factory transport;
+
+    ReleaseApkDownloads(Context context) {
+        this(context.getCacheDir(), request -> Connection.CLIENT.newCall(request));
     }
 
-    /** A bare asset name can already be in Downloads. Time and sequence stay distinct across retries and restarts. */
-    static String publicName(String version, long millis, long sequence) {
-        if (millis < 0 || sequence < 0 || ReleaseCatalog.downloadUrl(version) == null) return null;
-        return "hrt-tracker-" + version + "-" + millis + "-" + sequence + ".apk";
+    ReleaseApkDownloads(File cacheDir, Call.Factory transport) {
+        this.cacheDir = cacheDir;
+        this.transport = transport;
     }
 
-    private static String nextPublicName(String version) {
-        return publicName(version, System.currentTimeMillis(), NAMES.incrementAndGet());
-    }
+    Transfer forVersion(String version) { return new Transfer(version); }
 
-    static DownloadManager.Request request(Context context, String version, int sdkInt, long millis, long sequence) {
-        String url = ReleaseCatalog.downloadUrl(version);
-        String filename = publicName(version, millis, sequence);
-        if (url == null || filename == null) return null;
-        return request(context, version, url, sdkInt, filename);
-    }
+    final class Transfer implements AutoCloseable {
+        private final String version;
+        private final CancellationSignal documentCancellation = new CancellationSignal();
+        private volatile boolean closed;
+        // The lock only protects ownership. Network and document I/O stay off the main thread.
+        private Call request;
+        private File stagedFile;
+        private ReleaseCatalog.ApkAsset stagedAsset;
 
-    private boolean submit(DownloadManager manager, String version, String url, String filename) {
-        try {
-            DownloadManager.Request request = request(context, version, url, Build.VERSION.SDK_INT, filename);
-            return request != null && manager.enqueue(request) >= 0;
-        } catch (RuntimeException | LinkageError unavailable) {
-            return false;
+        private Transfer(String version) { this.version = version; }
+
+        void stage() throws IOException {
+            ReleaseCatalog.ApkAsset asset = readAsset();
+            requireOpen();
+            File file = File.createTempFile(STAGING_PREFIX, ".part", cacheDir);
+            boolean retained = false;
+            try {
+                download(asset, file);
+                synchronized (this) {
+                    requireOpen();
+                    stagedFile = file;
+                    stagedAsset = asset;
+                    retained = true;
+                }
+            } finally {
+                if (!retained) file.delete();
+            }
         }
-    }
 
-    private static boolean hasReusableDownload(DownloadManager manager, String url) {
-        try (Cursor cursor = manager.query(new DownloadManager.Query())) {
-            if (cursor == null) return false;
-            int uri = cursor.getColumnIndex(DownloadManager.COLUMN_URI);
-            int status = cursor.getColumnIndex(DownloadManager.COLUMN_STATUS);
-            int id = cursor.getColumnIndex(DownloadManager.COLUMN_ID);
-            if (uri < 0 || status < 0 || id < 0) return false;
-            while (cursor.moveToNext()) {
-                int value = cursor.getInt(status);
-                if (!url.equals(cursor.getString(uri)) || !reusableStatus(value)) continue;
-                if (value != DownloadManager.STATUS_SUCCESSFUL) return true;
-                // The user can delete the APK in Files before Android removes its download row.
-                try (ParcelFileDescriptor file = manager.openDownloadedFile(cursor.getLong(id))) {
-                    if (file != null && file.getStatSize() != 0) return true;
-                } catch (IOException | SecurityException removed) {
-                    // There is no usable APK for this download id. Try the next candidate.
+        Intent saveIntent() {
+            return new Intent(Intent.ACTION_CREATE_DOCUMENT)
+                .addCategory(Intent.CATEGORY_OPENABLE)
+                .setType(APK_MIME_TYPE)
+                .putExtra(Intent.EXTRA_TITLE, ReleaseCatalog.apkName(version));
+        }
+
+        void save(ContentResolver resolver, Uri uri) throws IOException {
+            if (uri == null || !ContentResolver.SCHEME_CONTENT.equals(uri.getScheme())) {
+                throw new IOException("No writable document was selected.");
+            }
+            File file;
+            ReleaseCatalog.ApkAsset asset;
+            synchronized (this) {
+                requireOpen();
+                file = stagedFile;
+                asset = stagedAsset;
+                if (file == null) throw new IOException("No verified release is staged.");
+            }
+            try (InputStream input = new FileInputStream(file);
+                 AssetFileDescriptor document = openDocument(resolver, uri, "wt")) {
+                try (OutputStream output = document.createOutputStream()) {
+                    copyAndVerify(input, output, asset);
                 }
             }
-            return false;
-        } catch (RuntimeException unavailable) {
-            return false;
+            // Some document providers accept a write and then expose incomplete or different bytes.
+            try (AssetFileDescriptor document = openDocument(resolver, uri, "r");
+                 InputStream input = document.createInputStream()) {
+                copyAndVerify(input, null, asset);
+            }
+        }
+
+        private AssetFileDescriptor openDocument(ContentResolver resolver, Uri uri, String mode) throws IOException {
+            requireOpen();
+            AssetFileDescriptor document = resolver.openAssetFileDescriptor(uri, mode, documentCancellation);
+            if (document == null) throw new IOException("The selected document is unavailable.");
+            return document;
+        }
+
+        private ReleaseCatalog.ApkAsset readAsset() throws IOException {
+            String url = ReleaseCatalog.taggedReleaseUrl(version);
+            if (url == null) throw new IOException("Invalid Android release version.");
+            Call metadata = beginRequest(GitHubReleaseFetcher.request(url, "application/vnd.github+json"));
+            metadata.timeout().timeout(15, TimeUnit.SECONDS);
+            try (Response response = metadata.execute()) {
+                return GitHubReleaseFetcher.readTaggedApk(requireBody(response).byteStream(), version);
+            }
+        }
+
+        private void download(ReleaseCatalog.ApkAsset asset, File file) throws IOException {
+            Request next = GitHubReleaseFetcher.request(ReleaseCatalog.downloadUrl(version), "application/octet-stream");
+            for (int redirects = 0; redirects <= MAX_REDIRECTS; redirects++) {
+                try (Response response = beginRequest(next).execute()) {
+                    if (!response.isRedirect()) {
+                        ResponseBody body = requireBody(response);
+                        try (OutputStream output = new FileOutputStream(file)) {
+                            copyAndVerify(body.byteStream(), output, asset);
+                        }
+                        return;
+                    }
+                    String location = response.header("Location");
+                    HttpUrl redirect = location == null ? null : next.url().resolve(location);
+                    if (!isReleaseCdn(redirect)) throw new IOException("Unexpected APK download redirect.");
+                    next = next.newBuilder().url(redirect).build();
+                }
+            }
+            throw new IOException("Too many APK download redirects.");
+        }
+
+        private synchronized Call beginRequest(Request next) throws IOException {
+            requireOpen();
+            request = transport.newCall(next);
+            return request;
+        }
+
+        private void copyAndVerify(InputStream input, OutputStream output, ReleaseCatalog.ApkAsset asset)
+            throws IOException {
+            MessageDigest hash = sha256();
+            byte[] buffer = new byte[32 * 1024];
+            long remaining = asset.size;
+            requireOpen();
+            int read;
+            while ((read = input.read(buffer)) != -1) {
+                requireOpen();
+                if (read > remaining) throw new IOException("APK exceeds the published asset size.");
+                hash.update(buffer, 0, read);
+                if (output != null) output.write(buffer, 0, read);
+                remaining -= read;
+            }
+            if (remaining != 0 || !MessageDigest.isEqual(asset.sha256, hash.digest())) {
+                throw new IOException("APK does not match the published release.");
+            }
+        }
+
+        private void requireOpen() throws IOException {
+            if (closed) throw new IOException("APK download was closed.");
+        }
+
+        @Override public void close() {
+            Call call;
+            File file;
+            synchronized (this) {
+                if (closed) return;
+                closed = true;
+                call = request;
+                file = stagedFile;
+                stagedFile = null;
+                stagedAsset = null;
+            }
+            if (call != null) call.cancel();
+            documentCancellation.cancel();
+            if (file != null) file.delete();
         }
     }
 
-    private static DownloadManager.Request request(Context context, String version, String url, int sdkInt, String filename) {
-        if (context == null || filename == null || filename.indexOf('/') >= 0 || filename.indexOf('\\') >= 0
-            || !filename.endsWith(".apk") || !url.equals(ReleaseCatalog.downloadUrl(version))) return null;
-        DownloadManager.Request request = new DownloadManager.Request(Uri.parse(url));
-        request.setMimeType("application/vnd.android.package-archive");
-        request.setTitle("HRT Tracker " + version);
-        request.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
-        request.setAllowedOverMetered(true);
-        request.setAllowedOverRoaming(true);
-        request.addRequestHeader("User-Agent", USER_AGENT);
-        if (sdkInt >= Build.VERSION_CODES.Q)
-            request.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, filename);
-        return request;
+    private static boolean isReleaseCdn(HttpUrl url) {
+        return url != null && url.isHttps() && url.port() == 443
+            && url.username().isEmpty() && url.password().isEmpty()
+            && ("release-assets.githubusercontent.com".equals(url.host()) || "objects.githubusercontent.com".equals(url.host()));
+    }
+
+    private static ResponseBody requireBody(Response response) throws IOException {
+        ResponseBody body = response.body();
+        if (response.code() != 200 || body == null) throw new IOException("GitHub release request failed.");
+        return body;
+    }
+
+    private static MessageDigest sha256() {
+        try { return MessageDigest.getInstance("SHA-256"); }
+        catch (NoSuchAlgorithmException unavailable) { throw new IllegalStateException(unavailable); }
     }
 }

@@ -2,6 +2,7 @@ import type { DoseWidgetAction, WidgetMutation, WidgetResult } from '../utils/do
 import { widgetTakenAt } from './doseWidgetTime';
 
 export type DoseWidgetNotice = 'blocked' | 'stale' | 'failed' | 'refresh' | 'unavailable';
+export type DoseWidgetRecordResult = 'accepted' | 'invalid' | 'inactive';
 
 export interface DoseWidgetReviewModel {
     token: string;
@@ -34,10 +35,11 @@ export interface DoseWidgetBridge {
 }
 
 type Decision = { type: 'close' } | { type: 'stale' } | { type: 'skip' } | { type: 'record'; takenAt: number };
+type Completion = { token: string; returnToLauncher: boolean; acknowledged: boolean };
 
 /** Turns a drained widget action into one mutation, the history editor, or a review. */
 export class DoseWidgetSession {
-    private lastFinished: string | null = null;
+    private completion: Completion | null = null;
     private readonly readyWaiters: (() => void)[] = [];
     private review: DoseWidgetReviewModel | null = null;
     private decide: ((decision: Decision) => void) | null = null;
@@ -66,19 +68,19 @@ export class DoseWidgetSession {
         this.decide?.({ type: 'close' });
     }
 
-    record(time: string): boolean {
-        if (!this.review || !this.decide || this.saving) return false;
+    record(time: string): DoseWidgetRecordResult {
+        if (!this.review || !this.decide || this.saving) return 'inactive';
         const fresh = this.current.describe(this.review);
         if (!fresh?.needsReview || fresh.day !== this.review.day) {
             this.resolve({ type: 'stale' });
-            return true;
+            return 'inactive';
         }
         const takenAt = widgetTakenAt(fresh.day, time, Date.now());
-        if (takenAt === null) return false;
+        if (takenAt === null) return 'invalid';
         this.saving = true;
         this.current.onSaving(true);
         this.resolve({ type: 'record', takenAt });
-        return true;
+        return 'accepted';
     }
 
     skip() {
@@ -99,7 +101,10 @@ export class DoseWidgetSession {
     }
 
     async accept(action: DoseWidgetAction) {
-        if (this.lastFinished === action.token) return;
+        if (this.completion?.token === action.token) {
+            if (!this.completion.acknowledged) await this.acknowledge(this.completion);
+            return;
+        }
         try {
             await this.untilReady();
             if (this.stopped) {
@@ -142,7 +147,8 @@ export class DoseWidgetSession {
                 return;
             }
             await this.commit(action, { key: action.key, slot: action.slot, kind: 'log' });
-        } catch {
+        } catch (error) {
+            if (this.completion?.token === action.token) throw error;
             await this.finish(action.token, false, 'failed');
         }
     }
@@ -256,17 +262,23 @@ export class DoseWidgetSession {
     }
 
     private async finish(token: string, returnToLauncher: boolean, notice?: DoseWidgetNotice) {
-        if (this.lastFinished === token) return;
-        this.lastFinished = token;
+        const completion = { token, returnToLauncher, acknowledged: false };
+        this.completion = completion;
         if (this.review?.token === token) {
             this.review = null;
             this.current.onReview(null);
         }
         this.current.onNotice(notice ?? null);
+        await this.acknowledge(completion);
+    }
+
+    private async acknowledge(completion: Completion) {
         try {
-            await this.current.finish(token, returnToLauncher);
-        } catch {
-            this.current.onNotice(returnToLauncher ? 'refresh' : 'unavailable');
+            await this.current.finish(completion.token, completion.returnToLauncher);
+            completion.acknowledged = true;
+        } catch (error) {
+            this.current.onNotice(completion.returnToLauncher ? 'refresh' : 'unavailable');
+            throw error;
         }
     }
 }

@@ -22,7 +22,7 @@
             android:fontFamily="sans-serif-medium"
             android:maxLines="1"
             android:text="@string/widget_name"
-            android:textColor="#2B231E"
+            android:textColor="@color/dose_widget_light_name"
             android:textSize="14sp" />
 
         <TextView
@@ -33,7 +33,7 @@
             android:maxLines="1"
             android:paddingStart="6dp"
             android:text="08:00"
-            android:textColor="#6E5F57"
+            android:textColor="@color/dose_widget_light_time"
             android:textSize="12sp" />
     </LinearLayout>
 
@@ -55,7 +55,7 @@
             android:paddingStart="10dp"
             android:paddingEnd="10dp"
             android:text="@string/widget_preview_action"
-            android:textColor="#FFFFFF"
+            android:textColor="@color/dose_widget_cta_text"
             android:textSize="13sp" />
     </FrameLayout>
 </LinearLayout>

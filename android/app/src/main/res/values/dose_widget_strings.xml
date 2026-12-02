@@ -1,8 +1,9 @@
 <resources>
     <string name="widget_name">Scheduled dose</string>
     <string name="widget_choose">Choose a medication and time</string>
+    <string name="widget_configure">Configure tile</string>
     <string name="widget_open">Open tracker</string>
-    <string name="widget_empty">Open the tracker and set a dose time in your medication plan.</string>
+    <string name="widget_empty">Open the tracker and set a dose time in Medication plan.</string>
     <string name="widget_background">Background</string>
     <string name="widget_theme_light">Light</string>
     <string name="widget_theme_dark">Dark</string>

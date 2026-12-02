@@ -112,6 +112,10 @@ describe('widget help', () => {
         expect(HELP_COPY_KEYS.filter(key => !used.has(key))).toEqual([]);
     });
 
+    it.each(LANG_CODES)('uses the medication plan screen title in %s', locale => {
+        expect(HELP_COPY[locale]['help.widgets.medication-time.body']).toContain(TRANSLATIONS[locale]['plan.title']);
+    });
+
     it('authors natural help copy in every language and merges it into the packs', () => {
         expect(Object.keys(HELP_COPY).sort()).toEqual([...LANG_CODES].sort());
         const english = HELP_COPY.en;

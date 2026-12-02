@@ -5,7 +5,7 @@ export type { DoseWidgetAction, WidgetMutation, WidgetResult };
 
 export const DOSE_WIDGET_PLUGIN = 'HrtDoseWidgets';
 
-/** Short strings drawn on the home-screen widget. Medication names stay in `items`. */
+/** Labels for launcher tiles and their setup screen. Medication names stay in `items`. */
 export interface DoseWidgetLabels {
     log: string;
     logged: string;
@@ -16,7 +16,7 @@ export interface DoseWidgetLabels {
     skipped: string;
     open: string;
     configure: string;
-    empty: string;
+    emptyHint: string;
     choose: string;
     background: string;
     themeLight: string;
@@ -52,7 +52,7 @@ export function doseWidgetLabels(t: (key: string) => string): DoseWidgetLabels {
         skipped: t('plan.clock_skipped'),
         open: t('doseWidget.open'),
         configure: t('doseWidget.configure'),
-        empty: t('plan.empty'),
+        emptyHint: t('doseWidget.empty_hint'),
         choose: t('doseWidget.choose'),
         background: t('doseWidget.background'),
         themeLight: t('doseWidget.theme_light'),

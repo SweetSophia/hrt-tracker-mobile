@@ -26,7 +26,7 @@
             android:fontFamily="sans-serif-medium"
             android:maxLines="1"
             android:text="@string/widget_name"
-            android:textColor="#2B231E"
+            android:textColor="@color/dose_widget_light_name"
             android:textSize="15sp" />
 
         <LinearLayout
@@ -43,7 +43,7 @@
                 android:fontFamily="sans-serif-medium"
                 android:fontFeatureSettings="tnum"
                 android:maxLines="1"
-                android:textColor="#6E5F57"
+                android:textColor="@color/dose_widget_light_time"
                 android:textSize="13sp" />
 
             <TextView
@@ -54,7 +54,7 @@
                 android:fontFamily="sans-serif-medium"
                 android:maxLines="1"
                 android:paddingStart="8dp"
-                android:textColor="#266B53"
+                android:textColor="@color/dose_widget_light_logged"
                 android:textSize="12sp"
                 android:visibility="gone" />
         </LinearLayout>
@@ -79,7 +79,7 @@
             android:paddingStart="14dp"
             android:paddingEnd="14dp"
             android:text="@string/widget_choose"
-            android:textColor="#FFFFFF"
+            android:textColor="@color/dose_widget_cta_text"
             android:textSize="13sp" />
 
         <LinearLayout
@@ -103,7 +103,7 @@
                 android:minWidth="52dp"
                 android:paddingStart="12dp"
                 android:paddingEnd="12dp"
-                android:textColor="#7F3D2D"
+                android:textColor="@color/dose_widget_light_secondary"
                 android:textSize="13sp"
                 android:visibility="gone" />
 
@@ -119,7 +119,7 @@
                 android:minWidth="52dp"
                 android:paddingStart="12dp"
                 android:paddingEnd="12dp"
-                android:textColor="#7F3D2D"
+                android:textColor="@color/dose_widget_light_secondary"
                 android:textSize="13sp"
                 android:visibility="gone" />
         </LinearLayout>

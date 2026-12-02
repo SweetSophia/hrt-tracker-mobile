@@ -93,7 +93,7 @@ Important product constraints:
 | `src/hooks/`             | App data, cloud sync, navigation, live-share sync, and small UI hooks.                                               |
 | `src/services/`          | API client and client-side auth, backup, sharing, crypto, export, F2F, HRT, and admin calls.                         |
 | `src/utils/`             | Shared helpers: backup import/export/merge, plan/regimen, crypto compatibility, units, formatting, and UI utilities. |
-| `src/i18n/`              | `locales/` (one module per language), `translations.ts` (assembles them), `share.ts`, `locale.ts`.                   |
+| `src/i18n/`              | Locale packs, `helpCopy.ts`, and `doseWidgetCopy.ts` are assembled by `translations.ts`.                             |
 | `src/data/developers.ts` | Credits data for the developer wall.                                                                                 |
 | `src/constants.ts`       | Shared UI constants.                                                                                                 |
 | `logic.ts`               | Pharmacokinetic model, dose/lab types, simulation, calibration, and model validation. Shared with tests.             |
@@ -207,10 +207,12 @@ The share key must never be sent to the server. It belongs in the URL fragment
   `src/i18n/locales/`, and `src/i18n/translations.ts` assembles the packs into
   `TRANSLATIONS`. Add new base keys to `ZH` (`src/i18n/locales/zh.ts`) and
   `EN_BASE` (`src/i18n/locales/en.ts`). Edit the matching module for each
-  additional language. `tests/translations.test.ts` checks parity. For shared
-  feature copy, edit the relevant module in `src/i18n/` (`appearanceCopy.ts`,
-  `mobileCredits.ts`, `regimenForms.ts`, `reportCopy.ts`, or
-  `trCalibrationRoutes.ts`). Share-page copy is in `src/i18n/share.ts`.
+  additional language. `tests/translations.test.ts` checks parity. Author shared
+  feature keys in the module that owns them. Widget Help (`help.*`) belongs in
+  `helpCopy.ts` and widget actions (`doseWidget.*`) in `doseWidgetCopy.ts`.
+  Other shared modules include `appearanceCopy.ts`, `mobileCredits.ts`,
+  `regimenForms.ts`, `reportCopy.ts`, and `trCalibrationRoutes.ts`.
+  Share-page copy is in `src/i18n/share.ts`.
 - The language registry is `src/i18n/languages.ts` (`LANG_CODES`,
   `LANG_LABELS`); the lookup fallback order lives in
   `src/contexts/LanguageContext.tsx`. A new language needs both, plus its own

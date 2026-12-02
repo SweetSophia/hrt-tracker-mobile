@@ -79,6 +79,38 @@ public class DoseWidgetAgendaTest {
         }
     }
 
+    @Test public void travelKeepsBindingsAndUsesLocalDueTimesAndRecordedOutcomes() throws Exception {
+        int day = 20540;
+        long due = day * DAY + 12 * 60 * MINUTE; // 08:00 in New York.
+        JSONObject item = new JSONObject().put("key", "med").put("label", "Example")
+            .put("times", new JSONArray().put("08:00").put("20:00"))
+            .put("rules", new JSONArray().put(rule(day, 1, 480)).put(rule(day, 1, 1200)))
+            .put("historyAt", new JSONArray())
+            .put("rows", new JSONArray().put(pending("2026-03-28T08:00", due - 5 * 60 * MINUTE))
+                .put(pending("2026-03-28T20:00", due + 7 * 60 * MINUTE).put("state", "skipped")));
+        String stored = new JSONObject().put("zone", "Europe/Berlin").put("items", new JSONArray().put(item)).toString();
+        TimeZone.setDefault(TimeZone.getTimeZone("America/New_York"));
+        JSONObject moved = DoseWidgetState.item(DoseWidgetState.readSnapshot(stored), "med");
+        assertTrue(DoseWidgetState.hasTime(moved, "08:00"));
+        assertEquals("Example", moved.getString("label"));
+        assertEquals(due, at(moved, "08:00", due - MINUTE).getLong("ms"));
+        assertEquals("upcoming", DoseWidgetState.primary(at(moved, "08:00", due - MINUTE), due - MINUTE));
+        assertEquals("log", DoseWidgetState.primary(at(moved, "08:00", due), due));
+        assertEquals("skipped", DoseWidgetState.primary(at(moved, "20:00", due), due));
+        moved.getJSONArray("historyAt").put(due - MINUTE);
+        assertEquals("open", DoseWidgetState.primary(at(moved, "08:00", due), due));
+        JSONObject explicit = moved.getJSONArray("rows").getJSONObject(0);
+        explicit.put("state", "logged").put("eventAt", due - MINUTE).put("eventId", "linked").put("linked", true);
+        assertEquals("logged", DoseWidgetState.primary(at(moved, "08:00", due), due));
+        moved.getJSONArray("rows").getJSONObject(1).put("state", "pending");
+        assertEquals("log", DoseWidgetState.primary(at(moved, "20:00", due + 12 * 60 * MINUTE), due + 12 * 60 * MINUTE));
+        moved.getJSONArray("historyAt").put(due - MINUTE);
+        assertEquals("open", DoseWidgetState.primary(at(moved, "20:00", due + 12 * 60 * MINUTE), due + 12 * 60 * MINUTE));
+        assertEquals("log", DoseWidgetState.primary(at(moved, "08:00", due + DAY), due + DAY));
+        TimeZone.setDefault(TimeZone.getTimeZone("Europe/Berlin"));
+        assertEquals(due - 5 * 60 * MINUTE, at(DoseWidgetState.item(DoseWidgetState.readSnapshot(stored), "med"), "08:00", due).getLong("ms"));
+    }
+
     @Test public void offlineTileRefreshesWhenHistoryChangesWhichSlotIsCovered() throws Exception {
         TimeZone.setDefault(TimeZone.getTimeZone("UTC"));
         long due = 20549L * DAY + 8 * 60 * MINUTE;

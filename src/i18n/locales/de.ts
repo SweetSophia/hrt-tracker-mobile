@@ -209,8 +209,9 @@ export const DE = {
     'androidUpdate.view': 'Release ansehen',
     'androidUpdate.download': 'Herunterladen',
     'androidUpdate.downloadError': 'Das Update konnte nicht heruntergeladen werden. Versuche es erneut.',
-    'androidUpdate.downloadStarted':
-        'Der Download von HRT Tracker {version} hat begonnen. Öffne die Datei in den Benachrichtigungen, um sie zu installieren.',
+    'androidUpdate.downloading': 'HRT Tracker {version} wird heruntergeladen…',
+    'androidUpdate.saved':
+        'HRT Tracker {version} wurde gespeichert. Öffne die APK im Dateimanager, um sie zu installieren.',
     'nav.history': 'Verlauf',
     'nav.lab': 'Laborwerte',
     'nav.settings': 'Einstellungen',

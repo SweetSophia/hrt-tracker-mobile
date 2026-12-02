@@ -2,10 +2,13 @@ package org.askarys.hrttracker.widgets;
 
 import java.text.SimpleDateFormat;
 import java.util.Date;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.GregorianCalendar;
 import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.TimeZone;
 import org.askarys.hrttracker.reminders.ReminderSchedule;
 import org.json.JSONArray;
@@ -42,6 +45,8 @@ final class DoseWidgetAgenda {
         String yesterdayPrefix = isoDay.format((today - 1L) * 86400000L) + "T";
         String todayPrefix = isoDay.format(today * 86400000L) + "T";
         Map<String, JSONObject> agenda = new LinkedHashMap<>();
+        boolean moved = item.optBoolean("zoneChanged");
+        Map<String, JSONObject> outcomes = new HashMap<>();
 
         // Existing snapshots contain concrete rows. In newer ones these also carry skips, History IDs and Undo.
         JSONArray rows = DoseWidgetState.array(item, "rows");
@@ -49,6 +54,10 @@ final class DoseWidgetAgenda {
             JSONObject row = rows.optJSONObject(i);
             if (row == null) continue;
             String slot = row.optString("slot");
+            if (moved) {
+                if ("skipped".equals(row.optString("state")) || row.optBoolean("linked")) outcomes.put(slot, row);
+                continue;
+            }
             if (slot.startsWith(todayPrefix)
                 || (slot.startsWith(yesterdayPrefix) && ReminderSchedule.dayAt(row.optLong("ms"), zone) == today))
                 agenda.put(slot, row);
@@ -69,11 +78,45 @@ final class DoseWidgetAgenda {
                 String slot = (day == today ? todayPrefix : yesterdayPrefix) + clock;
                 if (agenda.containsKey(slot)) continue;
                 long due = ReminderSchedule.atTime(day, minute, zone);
-                if (day == today || ReminderSchedule.dayAt(due, zone) == today)
-                    agenda.put(slot, new JSONObject().put("slot", slot).put("ms", due).put("state", "pending"));
+                int actualDay = ReminderSchedule.dayAt(due, zone);
+                if (day != today && actualDay != today) continue;
+                agenda.put(slot, new JSONObject().put("state", "pending").put("slot", slot).put("ms", due));
             }
         }
+        if (moved) restoreTravelOutcomes(agenda, outcomes, item.optJSONArray("historyAt"), todayPrefix, today, zone);
         return agenda;
+    }
+
+    private static void restoreTravelOutcomes(Map<String, JSONObject> agenda, Map<String, JSONObject> outcomes,
+        JSONArray history, String todayPrefix, int today, TimeZone zone) throws JSONException {
+        Map<Long, Integer> unmatched = new HashMap<>();
+        if (history != null) {
+            for (int i = 0; i < history.length(); i++) unmatched.merge(history.getLong(i), 1, Integer::sum);
+        }
+        for (JSONObject entry : agenda.values()) {
+            String slot = entry.getString("slot");
+            JSONObject outcome = outcomes.get(slot);
+            if (outcome == null) continue;
+            if ("skipped".equals(outcome.optString("state"))) {
+                entry.put("state", "skipped");
+                continue;
+            }
+            if (!outcome.has("eventAt")) continue;
+            long at = outcome.getLong("eventAt");
+            int eventDay = ReminderSchedule.dayAt(at, zone);
+            int nominalDay = slot.startsWith(todayPrefix) ? today : today - 1;
+            if (eventDay != nominalDay && eventDay != ReminderSchedule.dayAt(entry.getLong("ms"), zone)) continue;
+            for (String key : new String[] {"state", "eventAt", "eventId", "undoable"}) entry.put(key, outcome.opt(key));
+            unmatched.computeIfPresent(at, (key, count) -> count == 1 ? null : count - 1);
+        }
+        Set<Integer> ambiguousDays = new HashSet<>();
+        for (long at : unmatched.keySet()) ambiguousDays.add(ReminderSchedule.dayAt(at, zone));
+        for (JSONObject entry : agenda.values()) {
+            int nominalDay = entry.getString("slot").startsWith(todayPrefix) ? today : today - 1;
+            // Only the live record controller can reassign manual History entries across local days.
+            if ("pending".equals(entry.getString("state")) && (history == null || ambiguousDays.contains(nominalDay)
+                    || ambiguousDays.contains(ReminderSchedule.dayAt(entry.getLong("ms"), zone)))) entry.put("state", "open");
+        }
     }
 
     static JSONObject select(JSONObject item, String time, long now, TimeZone zone) throws JSONException {

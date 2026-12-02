@@ -207,8 +207,9 @@ export const UK = {
     'androidUpdate.view': 'Відкрити реліз',
     'androidUpdate.download': 'Завантажити',
     'androidUpdate.downloadError': 'Не вдалося завантажити оновлення. Спробуйте ще раз.',
-    'androidUpdate.downloadStarted':
-        'Завантаження HRT Tracker {version} почалося. Щоб установити, відкрийте файл зі сповіщень.',
+    'androidUpdate.downloading': 'Завантаження HRT Tracker {version}…',
+    'androidUpdate.saved':
+        'Файл HRT Tracker {version} збережено. Щоб установити застосунок, відкрийте APK у файловому менеджері.',
     'nav.history': 'Історія',
     'nav.lab': 'Аналізи',
     'nav.settings': 'Параметри',

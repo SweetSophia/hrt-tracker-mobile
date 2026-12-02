@@ -208,8 +208,8 @@ export const JA = {
     'androidUpdate.view': 'リリースを見る',
     'androidUpdate.download': 'ダウンロード',
     'androidUpdate.downloadError': '更新をダウンロードできませんでした。もう一度お試しください。',
-    'androidUpdate.downloadStarted':
-        'HRT Tracker {version} のダウンロードを開始しました。インストールするには、通知からファイルを開いてください。',
+    'androidUpdate.downloading': 'HRT Tracker {version} をダウンロード中…',
+    'androidUpdate.saved': 'HRT Tracker {version} を保存しました。ファイルアプリで APK を開いてインストールできます。',
     'app.title': 'HRT Tracker',
     'nav.history': '記録',
     'nav.lab': '検査',

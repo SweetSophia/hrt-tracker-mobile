@@ -11,6 +11,10 @@ export interface AndroidCheckResult {
     state: AndroidUpdateState;
 }
 
+export interface AndroidDownloadResult {
+    outcome: 'saved' | 'cancelled';
+}
+
 export interface AndroidUpdatePort {
     getState(): Promise<AndroidUpdateState>;
     setAutomatic(enabled: boolean): Promise<AndroidUpdateState>;
@@ -18,6 +22,6 @@ export interface AndroidUpdatePort {
     checkOnOpen(): Promise<AndroidCheckResult>;
     dismiss(version: string): Promise<AndroidUpdateState>;
     openRelease(version: string): Promise<void>;
-    downloadRelease(version: string): Promise<void>;
+    downloadRelease(version: string): Promise<AndroidDownloadResult>;
     listenForForeground(listener: () => void): () => void;
 }

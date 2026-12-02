@@ -134,7 +134,7 @@ const SwitchRow: React.FC<{
 };
 
 const AndroidUpdateSection = ({ updates, t }: { updates: AndroidUpdates; t: SettingsProps['t'] }) => {
-    const { state, checking, checkFeedback, pending, failure, downloadStarted } = updates;
+    const { state, checking, checkFeedback, pending, failure, download } = updates;
     const available = state?.availableVersion;
     let feedback = '';
     if (checking) feedback = t('androidUpdate.checking');
@@ -198,9 +198,8 @@ const AndroidUpdateSection = ({ updates, t }: { updates: AndroidUpdates; t: Sett
             <p aria-live="polite" className={`mt-1 text-sm ${muted} empty:mt-0`}>
                 {(failure === 'toggle' || failure === 'openInAbout' || failure === 'downloadInAbout') &&
                     t(settingsError)}
-                {downloadStarted === 'about' &&
-                    available &&
-                    fill(t('androidUpdate.downloadStarted'), { version: available })}
+                {download?.surface === 'about' &&
+                    fill(t(`androidUpdate.${download.status}`), { version: download.version })}
             </p>
         </div>
     );

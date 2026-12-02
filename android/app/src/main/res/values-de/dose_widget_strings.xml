@@ -1,8 +1,9 @@
 <resources>
     <string name="widget_name">Geplante Dosis</string>
     <string name="widget_choose">Medikament und Uhrzeit wählen</string>
+    <string name="widget_configure">Widget einrichten</string>
     <string name="widget_open">Tracker öffnen</string>
-    <string name="widget_empty">Öffne den Tracker und lege im Medikamentenplan eine Uhrzeit fest.</string>
+    <string name="widget_empty">Öffne den Tracker und lege im Medikationsplan eine Uhrzeit fest.</string>
     <string name="widget_background">Hintergrund</string>
     <string name="widget_theme_light">Hell</string>
     <string name="widget_theme_dark">Dunkel</string>

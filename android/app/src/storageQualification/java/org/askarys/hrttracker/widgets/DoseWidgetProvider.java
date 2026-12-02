@@ -83,20 +83,29 @@ public final class DoseWidgetProvider extends AppWidgetProvider {
             String time = binding.optString("time");
             boolean configured = DoseWidgetState.hasTime(item, time);
             JSONObject row = configured ? DoseWidgetState.row(item, time, now) : null;
-            DoseWidgetAppearance.Style style = DoseWidgetAppearance.styleOf(DoseWidgetState.theme(binding));
+            DoseWidgetAppearance.Style style = DoseWidgetAppearance.styleOf(context, DoseWidgetState.theme(binding));
             updateWidget(context, manager, id, binding, item, time, configured, row, snap, now, style);
             if (row != null)
                 next = nextRefreshAt(row, now, next);
         }
         AlarmManager alarms = (AlarmManager) context.getSystemService(Context.ALARM_SERVICE);
-        if (alarms != null) {
-            PendingIntent boundary = PendingIntent.getBroadcast(
-                context, 0, new Intent(context, DoseWidgetProvider.class).setAction(BOUNDARY), FLAGS);
-            if (ids.length == 0)
-                alarms.cancel(boundary);
-            else
-                alarms.set(AlarmManager.RTC, next, boundary);
+        if (alarms == null) return;
+        PendingIntent boundary = PendingIntent.getBroadcast(
+            context, 0, new Intent(context, DoseWidgetProvider.class).setAction(BOUNDARY), FLAGS);
+        if (ids.length == 0) {
+            alarms.cancel(boundary);
+            return;
         }
+        // A launcher refresh stays non-waking, even with exact alarm access.
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || alarms.canScheduleExactAlarms()) {
+            try {
+                alarms.setExactAndAllowWhileIdle(AlarmManager.RTC, next, boundary);
+                return;
+            } catch (SecurityException revoked) {
+                // Access can change between the check and scheduling.
+            }
+        }
+        alarms.set(AlarmManager.RTC, next, boundary);
     }
 
     static long nextRefreshAt(JSONObject row, long now, long next) {
@@ -164,7 +173,7 @@ public final class DoseWidgetProvider extends AppWidgetProvider {
         boolean undoable = logged && row != null && row.optBoolean("undoable");
         boolean actionable = "log".equals(primary) || "review".equals(primary) || "configure".equals(primary);
         String primaryLabel = text(snap, primary,
-            context.getString("configure".equals(primary) ? R.string.widget_choose : R.string.widget_open));
+            context.getString("configure".equals(primary) ? R.string.widget_configure : R.string.widget_open));
 
         if (!configured) {
             view.setViewVisibility(R.id.widget_time, View.GONE);

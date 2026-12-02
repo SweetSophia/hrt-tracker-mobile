@@ -16,6 +16,7 @@ import {
 import {
     DoseWidgetSession,
     type DoseWidgetNotice,
+    type DoseWidgetRecordResult,
     type DoseWidgetReviewModel,
     type WidgetDescription,
 } from '../platform/doseWidgetSession';
@@ -23,9 +24,9 @@ import { slotNeedsReview } from '../platform/doseWidgetTime';
 
 export interface DoseWidgetController {
     review: DoseWidgetReviewModel | null;
-    notice: DoseWidgetNotice | null;
+    notice: { id: number; kind: DoseWidgetNotice } | null;
     saving: boolean;
-    record: (time: string) => boolean;
+    record: (time: string) => DoseWidgetRecordResult;
     skip: () => void;
     close: () => void;
 }
@@ -42,11 +43,11 @@ export function useDoseWidgets(input: {
     nowMs: number;
 }): DoseWidgetController | null {
     const { t } = useTranslation();
-    const { nowMs } = input;
+    const { isReady, isBlocked, openEdit, changeWidgetDose, nowMs } = input;
     const { controller, state } = useRecordController();
     const [port] = useState(getDoseWidgetPort);
     const [review, setReview] = useState<DoseWidgetReviewModel | null>(null);
-    const [notice, setNotice] = useState<{ id: number; kind: DoseWidgetNotice } | null>(null);
+    const [notice, setNotice] = useState<DoseWidgetController['notice']>(null);
     const [saving, setSaving] = useState(false);
     const noticeId = useRef(0);
     const [publisher] = useState(() =>
@@ -111,26 +112,32 @@ export function useDoseWidgets(input: {
         [controller, t],
     );
 
+    const latest = useRef({ isBlocked, openEdit, changeWidgetDose, describe, readLive });
+    useLayoutEffect(() => {
+        latest.current = { isBlocked, openEdit, changeWidgetDose, describe, readLive };
+    }, [isBlocked, openEdit, changeWidgetDose, describe, readLive]);
+
     useLayoutEffect(() => {
         if (!port || !session) return;
         const publishConfirmed = async () => {
-            const publication = readLive(Date.now());
+            const publication = latest.current.readLive(Date.now());
             if (!publication) throw new DoseWidgetScopeError();
             await publisher.submit(publication.snapshot, publication.scope);
         };
+        // Reconnecting on readiness changes wakes actions waiting for the app.
         session.connect({
-            isReady: input.isReady,
-            isBlocked: input.isBlocked,
-            describe,
-            mutate: input.changeWidgetDose,
+            isReady,
+            isBlocked: () => latest.current.isBlocked(),
+            describe: target => latest.current.describe(target),
+            mutate: mutation => latest.current.changeWidgetDose(mutation),
             publishConfirmed,
-            openEdit: input.openEdit,
+            openEdit: eventId => latest.current.openEdit(eventId),
             finish: (token, returnToLauncher) => port.finishAction({ token, returnToLauncher }),
             onReview: setReview,
             onNotice: showNotice,
             onSaving: setSaving,
         });
-    }, [port, session, input, describe, publisher, readLive, showNotice]);
+    }, [port, session, isReady, publisher, showNotice]);
 
     useEffect(() => {
         if (!port || !session) return;
@@ -170,9 +177,9 @@ export function useDoseWidgets(input: {
         return () => window.clearTimeout(timeout);
     }, [notice]);
 
-    const record = useCallback((time: string) => session?.record(time) ?? false, [session]);
+    const record = useCallback((time: string) => session?.record(time) ?? 'inactive', [session]);
     const skip = useCallback(() => session?.skip(), [session]);
     const close = useCallback(() => session?.close(), [session]);
     if (!port || !session) return null;
-    return { review, notice: notice?.kind ?? null, saving, record, skip, close };
+    return { review, notice, saving, record, skip, close };
 }

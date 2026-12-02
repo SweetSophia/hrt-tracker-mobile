@@ -31,13 +31,20 @@ final class DoseWidgetState {
     }
 
     JSONObject snapshot() throws Exception {
-        String stored = files.get("snapshot");
+        return readSnapshot(files.get("snapshot"));
+    }
+
+    static JSONObject readSnapshot(String stored) throws JSONException {
         if (stored == null)
             return new JSONObject();
         JSONObject snapshot = new JSONObject(stored);
-        // UTC instants in this projection describe local slots in the publishing time zone.
-        if (!TimeZone.getDefault().getID().equals(snapshot.optString("zone")))
-            return new JSONObject();
+        if (!TimeZone.getDefault().getID().equals(snapshot.optString("zone"))) {
+            JSONArray items = array(snapshot, "items");
+            for (int i = 0; i < items.length(); i++) {
+                JSONObject item = items.optJSONObject(i);
+                if (item != null) item.put("zoneChanged", true);
+            }
+        }
         return snapshot;
     }
     void publish(JSONObject snapshot) throws Exception {

@@ -12,8 +12,6 @@ final class ReleaseUpdateEngine {
     }
     interface Clock { long nowMillis(); }
     interface ReleaseFetcher { String fetchLatest() throws IOException; }
-    /** Enqueues one user-visible download. The URL is the official asset, not a page. */
-    interface ApkDownload { boolean enqueue(String version, String url); }
 
     enum Outcome {
         SKIPPED("skipped"), CHECKED("checked"), NO_RELEASE("noRelease");
@@ -43,20 +41,14 @@ final class ReleaseUpdateEngine {
     private final Clock clock;
     private final ReleaseFetcher fetcher;
     private final String installedVersion;
-    private final ApkDownload downloads;
     private long revision;
     private volatile boolean retired;
 
     ReleaseUpdateEngine(ReleasePreferences prefs, Clock clock, ReleaseFetcher fetcher, String installedVersion) {
-        this(prefs, clock, fetcher, installedVersion, (version, url) -> false);
-    }
-
-    ReleaseUpdateEngine(ReleasePreferences prefs, Clock clock, ReleaseFetcher fetcher, String installedVersion, ApkDownload downloads) {
         this.prefs = prefs;
         this.clock = clock;
         this.fetcher = fetcher;
         this.installedVersion = installedVersion;
-        this.downloads = downloads;
     }
 
     ReleaseUpdateState state() {
@@ -92,14 +84,9 @@ final class ReleaseUpdateEngine {
         }
     }
 
-    /** Downloads only the confirmed available version, and only when the caller asks. */
-    boolean download(String version) {
-        String url;
-        synchronized (PREFERENCES_LOCK) {
-            if (retired || !canOpen(version)) return false;
-            url = ReleaseCatalog.downloadUrl(version);
-        }
-        return url != null && downloads.enqueue(version, url);
+    boolean canDownload(String version) {
+        // The preference read can wait for an in-flight write. Check retirement after it.
+        return canOpen(version) && !retired;
     }
 
     private String available() {

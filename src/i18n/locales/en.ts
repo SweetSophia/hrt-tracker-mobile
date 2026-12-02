@@ -207,8 +207,8 @@ export const EN_BASE = {
     'androidUpdate.view': 'View release',
     'androidUpdate.download': 'Download',
     'androidUpdate.downloadError': 'Couldn’t download the update. Try again.',
-    'androidUpdate.downloadStarted':
-        'Download started for HRT Tracker {version}. Open the file from your notifications to install it.',
+    'androidUpdate.downloading': 'Downloading HRT Tracker {version}…',
+    'androidUpdate.saved': 'HRT Tracker {version} was saved. Open the APK from Files to install it.',
     'nav.history': 'History',
     'nav.lab': 'Labs',
     'nav.settings': 'Settings',

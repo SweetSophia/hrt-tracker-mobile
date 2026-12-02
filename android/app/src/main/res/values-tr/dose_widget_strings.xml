@@ -1,8 +1,9 @@
 <resources>
     <string name="widget_name">Planlanan doz</string>
     <string name="widget_choose">İlaç ve saat seç</string>
+    <string name="widget_configure">Widget ayarları</string>
     <string name="widget_open">Uygulamayı aç</string>
-    <string name="widget_empty">Uygulamayı açıp ilaç planında bir saat belirleyin.</string>
+    <string name="widget_empty">Uygulamayı açıp “İlaç planı” bölümünde bir saat belirleyin.</string>
     <string name="widget_background">Arka plan</string>
     <string name="widget_theme_light">Açık</string>
     <string name="widget_theme_dark">Koyu</string>

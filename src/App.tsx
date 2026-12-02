@@ -395,8 +395,12 @@ const AppContent = ({ session }: { session: UiSession }) => {
             handleViewChange('home');
         },
     );
+    const isWidgetReady = useCallback(
+        () => !showOnboarding && hasCurrentRecords(),
+        [showOnboarding, hasCurrentRecords],
+    );
     const doseWidgets = useDoseWidgets({
-        isReady: () => !showOnboarding && hasCurrentRecords(),
+        isReady: isWidgetReady,
         isBlocked: () =>
             isSteppingBack() ||
             hasLauncherShortcutBlocker() ||
@@ -1114,6 +1118,7 @@ const AppContent = ({ session }: { session: UiSession }) => {
                 {/* Where a prompt goes when nothing on the page was pressed to
                     put it under (contexts/DialogContext.tsx). */}
                 <div id="prompt-slot" className="relative z-30 shrink-0" />
+                {doseWidgets && <DoseWidgetReview {...doseWidgets} />}
 
                 {/* The page area, captured on its own for page moves
                     (motion.css), so the sidebar and the bottom bar stay put,
@@ -1133,17 +1138,6 @@ const AppContent = ({ session }: { session: UiSession }) => {
                             failed={reminder.saveStatus === 'failed'}
                             onClose={closeReminder}
                             onConfirm={() => void confirmReminder()}
-                        />
-                    )}
-                    {doseWidgets && (
-                        <DoseWidgetReview
-                            key={doseWidgets.review?.token ?? 'notice'}
-                            review={doseWidgets.review}
-                            notice={doseWidgets.notice}
-                            saving={doseWidgets.saving}
-                            onRecord={doseWidgets.record}
-                            onSkip={doseWidgets.skip}
-                            onClose={doseWidgets.close}
                         />
                     )}
                     {currentView !== 'home' && reminderTarget && (

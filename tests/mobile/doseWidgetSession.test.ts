@@ -24,7 +24,7 @@ function setup(overrides: Partial<DoseWidgetBridge> = {}) {
         mutate: vi.fn<DoseWidgetBridge['mutate']>().mockResolvedValue('saved'),
         publishConfirmed: vi.fn(async () => {}),
         openEdit: vi.fn(),
-        finish: vi.fn(async () => {}),
+        finish: vi.fn<DoseWidgetBridge['finish']>().mockResolvedValue(undefined),
         onReview: vi.fn(),
         onNotice: vi.fn(),
         onSaving: vi.fn(),
@@ -58,6 +58,20 @@ describe('launcher dose actions', () => {
         expect(bridge.finish).toHaveBeenCalledWith(action.token, false);
     });
 
+    it('can acknowledge a reclaimed token without writing the committed dose again', async () => {
+        const { session, bridge } = setup();
+        bridge.finish.mockRejectedValueOnce(new Error('activity paused'));
+        await expect(session.accept(action)).rejects.toThrow('activity paused');
+        await session.accept(action);
+        await session.accept(action);
+        expect(bridge.mutate).toHaveBeenCalledTimes(1);
+        expect(bridge.publishConfirmed).toHaveBeenCalledTimes(1);
+        expect(bridge.finish.mock.calls).toEqual([
+            [action.token, true],
+            [action.token, true],
+        ]);
+    });
+
     it('reviews a log that became overdue and records the actual earlier time for that slot', async () => {
         vi.useFakeTimers().setSystemTime(new Date(2026, 2, 10, 20, 10));
         const opened = Promise.withResolvers<DoseWidgetReviewModel>();
@@ -69,8 +83,9 @@ describe('launcher dose actions', () => {
         bridge.mutate.mockResolvedValueOnce('review');
         const pending = session.accept(action);
         expect(await opened.promise).toMatchObject({ day: '2026-03-10', defaultTime: '08:00' });
-        expect(session.record('21:15')).toBe(false);
-        expect(session.record('09:17')).toBe(true);
+        expect(session.record('21:15')).toBe('invalid');
+        expect(session.record('09:17')).toBe('accepted');
+        expect(session.record('09:17')).toBe('inactive');
         await pending;
         expect(bridge.mutate).toHaveBeenLastCalledWith({
             key: action.key,
@@ -152,5 +167,47 @@ describe('launcher dose actions', () => {
             ['Chinese', 'first'],
             ['Chinese', 'second'],
         ]);
+    });
+
+    it('retries only the acknowledgement after a saved dose loses its bridge reply', async () => {
+        const { session, bridge } = setup();
+        bridge.finish.mockRejectedValueOnce(new Error('bridge paused'));
+        let claimed = false;
+        const next = { ...action, token: 'second' };
+        const actions = [action, next];
+        const takeAction = async () => {
+            if (claimed || !actions.length) return { action: null };
+            claimed = true;
+            return { action: actions[0] };
+        };
+        const finishAction = vi.fn(async () => {
+            if (finishAction.mock.calls.length === 1) throw new Error('still paused');
+            claimed = false;
+            actions.shift();
+        });
+        const report = vi.fn();
+        let signal!: () => void;
+        const detach = attachDoseWidgetEvents(
+            {
+                listen: async callback => {
+                    signal = callback;
+                    return async () => {};
+                },
+                takeAction,
+                finishAction,
+            },
+            async entry => {
+                await session.accept(entry);
+                claimed = false;
+                actions.shift();
+            },
+            report,
+        );
+        await vi.waitFor(() => expect(report).toHaveBeenCalled());
+        signal();
+        await vi.waitFor(() => expect(actions).toHaveLength(0));
+        expect(bridge.mutate).toHaveBeenCalledTimes(2);
+        expect(bridge.finish.mock.calls.map(call => call[0])).toEqual([action.token, next.token]);
+        detach();
     });
 });

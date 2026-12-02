@@ -1,8 +1,9 @@
 <resources>
     <string name="widget_name">定時用藥</string>
     <string name="widget_choose">揀藥物同用藥時間</string>
+    <string name="widget_configure">設定小工具</string>
     <string name="widget_open">開啟程式</string>
-    <string name="widget_empty">請先開啟程式，喺用藥計劃設定時間。</string>
+    <string name="widget_empty">請先開啟程式，喺「用藥方案」設定時間。</string>
     <string name="widget_background">背景</string>
     <string name="widget_theme_light">淺色</string>
     <string name="widget_theme_dark">深色</string>

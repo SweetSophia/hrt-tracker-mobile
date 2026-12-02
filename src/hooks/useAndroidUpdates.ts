@@ -4,6 +4,7 @@ import type { AndroidUpdatePort, AndroidUpdateState } from '../platform/contract
 type LocalAction = 'toggle' | 'dismiss' | 'openInAbout' | 'openInNotice' | 'downloadInAbout' | 'downloadInNotice';
 type CheckFeedback = 'checked' | 'noRelease' | 'catalogTooLarge' | 'failed';
 type UpdateSurface = 'about' | 'notice';
+type UpdateDownload = { surface: UpdateSurface; version: string; status: 'downloading' | 'saved' };
 
 export function useAndroidUpdates(port: AndroidUpdatePort | undefined) {
     const [state, setState] = useState<AndroidUpdateState | null>(null);
@@ -11,7 +12,7 @@ export function useAndroidUpdates(port: AndroidUpdatePort | undefined) {
     const [checkFeedback, setCheckFeedback] = useState<CheckFeedback | null>(null);
     const [pending, setPending] = useState<LocalAction | null>(null);
     const [failure, setFailure] = useState<LocalAction | null>(null);
-    const [downloadStarted, setDownloadStarted] = useState<UpdateSurface | null>(null);
+    const [download, setDownload] = useState<UpdateDownload | null>(null);
     const latestState = useRef<AndroidUpdateState | null>(null);
     const checkBusy = useRef(false);
     const localBusy = useRef(false);
@@ -28,7 +29,6 @@ export function useAndroidUpdates(port: AndroidUpdatePort | undefined) {
             if (!port || checkBusy.current || (automatic && latestState.current?.automatic === false)) return;
             checkBusy.current = true;
             setChecking(true);
-            if (!automatic) setDownloadStarted(null);
             try {
                 const result = await (automatic ? port.checkOnOpen() : port.checkNow());
                 publish(result.state);
@@ -74,7 +74,7 @@ export function useAndroidUpdates(port: AndroidUpdatePort | undefined) {
         localBusy.current = true;
         setPending(action);
         setFailure(null);
-        setDownloadStarted(null);
+        setDownload(null);
         try {
             await task();
         } catch {
@@ -102,10 +102,16 @@ export function useAndroidUpdates(port: AndroidUpdatePort | undefined) {
             runLocal(from === 'about' ? 'openInAbout' : 'openInNotice', () => port.openRelease(version)),
         downloadRelease: (version: string, from: UpdateSurface) =>
             runLocal(from === 'about' ? 'downloadInAbout' : 'downloadInNotice', async () => {
-                await port.downloadRelease(version);
-                setDownloadStarted(from);
+                setDownload({ surface: from, version, status: 'downloading' });
+                try {
+                    const result = await port.downloadRelease(version);
+                    setDownload(result.outcome === 'saved' ? { surface: from, version, status: 'saved' } : null);
+                } catch (error) {
+                    setDownload(null);
+                    throw error;
+                }
             }),
-        downloadStarted,
+        download,
     };
 }
 

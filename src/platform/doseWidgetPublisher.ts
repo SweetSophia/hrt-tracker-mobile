@@ -27,15 +27,22 @@ export function createDoseWidgetPublisher<T>(publish: (snapshot: T, scope: strin
     };
 }
 
+const unacknowledged = new WeakMap<object, DoseWidgetAction>();
+
 export function createDoseWidgetDrain(
     takeAction: () => Promise<{ action: DoseWidgetAction | null }>,
     handle: (action: DoseWidgetAction) => Promise<void>,
     report: (error: unknown) => void,
     abandon: (action: DoseWidgetAction) => Promise<void>,
+    owner: object = takeAction,
 ) {
     let stopped = false;
     let draining = false;
     let requested = false;
+    const release = async (action: DoseWidgetAction) => {
+        await abandon(action);
+        if (unacknowledged.get(owner) === action) unacknowledged.delete(owner);
+    };
     const kick = () => {
         requested = true;
         if (stopped || draining) return;
@@ -44,14 +51,25 @@ export function createDoseWidgetDrain(
             try {
                 while (requested && !stopped) {
                     requested = false;
+                    const previous = unacknowledged.get(owner);
+                    if (previous) await release(previous);
+                    if (stopped) return;
                     const { action } = await takeAction();
                     if (!action) continue;
-                    if (stopped) {
-                        await abandon(action);
-                        return;
+                    if (!stopped) {
+                        try {
+                            await handle(action);
+                            requested = true;
+                            continue;
+                        } catch (error) {
+                            report(error);
+                        }
                     }
+                    // Retry the acknowledgement on the next signal if the bridge is unavailable.
+                    // The save or edit may already have completed, so never replay the handler.
+                    unacknowledged.set(owner, action);
+                    await release(action);
                     requested = true;
-                    await handle(action);
                 }
             } catch (error) {
                 report(error);
@@ -83,6 +101,7 @@ export function attachDoseWidgetEvents(
         handle,
         report,
         action => port.finishAction({ token: action.token, returnToLauncher: false }),
+        port,
     );
     let stopped = false;
     let removeListener: (() => Promise<void>) | undefined;

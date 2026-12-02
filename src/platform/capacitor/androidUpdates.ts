@@ -1,6 +1,6 @@
 import { App, type AppState } from '@capacitor/app';
 import { Capacitor, registerPlugin } from '@capacitor/core';
-import type { AndroidUpdatePort, AndroidUpdateState } from '../contracts/androidUpdates';
+import type { AndroidDownloadResult, AndroidUpdatePort, AndroidUpdateState } from '../contracts/androidUpdates';
 
 const PLUGIN = 'HrtReleaseUpdates';
 
@@ -8,7 +8,7 @@ type UpdateBridge = Pick<AndroidUpdatePort, 'getState' | 'checkNow' | 'checkOnOp
     setAutomatic(options: { enabled: boolean }): Promise<AndroidUpdateState>;
     dismiss(options: { version: string }): Promise<AndroidUpdateState>;
     openRelease(options: { version: string }): Promise<void>;
-    downloadRelease(options: { version: string }): Promise<void>;
+    downloadRelease(options: { version: string }): Promise<AndroidDownloadResult>;
 };
 
 export function createAndroidUpdates(): AndroidUpdatePort | undefined {

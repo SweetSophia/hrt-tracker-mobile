@@ -1,8 +1,9 @@
 <resources>
     <string name="widget_name">예정된 복약</string>
     <string name="widget_choose">약물과 시간 선택</string>
+    <string name="widget_configure">위젯 설정</string>
     <string name="widget_open">앱 열기</string>
-    <string name="widget_empty">앱을 열고 복약 계획에 시간을 설정하세요.</string>
+    <string name="widget_empty">앱을 열고 복용 계획에 시간을 설정하세요.</string>
     <string name="widget_background">배경</string>
     <string name="widget_theme_light">라이트</string>
     <string name="widget_theme_dark">다크</string>
