@@ -34,6 +34,7 @@ interface WidgetRow {
     reviewAt: number | null;
     state: 'pending' | 'logged' | 'skipped' | 'scheduled';
     eventId?: string;
+    eventAt?: number;
     undoable?: boolean;
 }
 
@@ -138,7 +139,13 @@ export function widgetItems(
                     ms: row.ms,
                     reviewAt: laterDoseTime(agenda, row),
                     state: event && event.timeH > now / 3600000 ? 'scheduled' : row.status,
-                    ...(event ? { eventId: event.id, undoable: !!widgetUndoIds(item, row, events) } : {}),
+                    ...(event
+                        ? {
+                              eventId: event.id,
+                              eventAt: Math.round(event.timeH * 3600000),
+                              undoable: !!widgetUndoIds(item, row, events),
+                          }
+                        : {}),
                 });
             }
         }

@@ -106,7 +106,9 @@ final class DoseWidgetState {
         }
         return null;
     }
-    static String primary(String state, long now, long due, long reviewAt) {
+    static String primary(String state, long now, long due, long reviewAt, long eventAt) {
+        if (eventAt > 0 && ("scheduled".equals(state) || "logged".equals(state)))
+            return now >= eventAt ? "logged" : "upcoming";
         if ("logged".equals(state) || "skipped".equals(state))
             return state;
         if ("scheduled".equals(state))
@@ -118,7 +120,7 @@ final class DoseWidgetState {
         return reviewAt > 0 && now >= reviewAt ? "review" : "log";
     }
     static String primary(JSONObject row, long now) {
-        return primary(row.optString("state"), now, row.optLong("ms"), row.optLong("reviewAt"));
+        return primary(row.optString("state"), now, row.optLong("ms"), row.optLong("reviewAt"), row.optLong("eventAt"));
     }
     static String action(String tap, String primary, boolean undoable, String expectedEvent, String actualEvent) {
         if ("log".equals(tap) && ("log".equals(primary) || "review".equals(primary)))

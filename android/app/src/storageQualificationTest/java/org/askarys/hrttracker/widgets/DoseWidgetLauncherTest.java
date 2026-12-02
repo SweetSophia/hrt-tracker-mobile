@@ -16,9 +16,31 @@ import android.widget.RemoteViews;
 import androidx.test.filters.SdkSuppress;
 import androidx.test.platform.app.InstrumentationRegistry;
 import org.askarys.hrttracker.spike.R;
+import org.json.JSONObject;
 import org.junit.Test;
 
 public class DoseWidgetLauncherTest {
+    @Test
+    public void cachedFutureHistoryEntryBecomesEditableAtItsRecordedTime() throws Exception {
+        JSONObject row = new JSONObject().put("state", "scheduled").put("ms", 80).put("reviewAt", 140)
+            .put("eventAt", 95).put("eventId", "history-dose");
+        assertEquals(80L, DoseWidgetProvider.nextRefreshAt(row, 79, 200));
+        assertEquals(95L, DoseWidgetProvider.nextRefreshAt(row, 94, 200));
+        assertEquals("upcoming", DoseWidgetState.primary(row, 94));
+        String primary = DoseWidgetState.primary(row, 95);
+        assertEquals("logged", primary);
+        assertEquals("edit", DoseWidgetState.action("edit", primary, false, "history-dose", row.getString("eventId")));
+        assertNull(DoseWidgetState.action("log", primary, false, null, "history-dose"));
+        assertNull(DoseWidgetState.action("undo", primary, false, "history-dose", "history-dose"));
+        assertEquals(140L, DoseWidgetProvider.nextRefreshAt(row, 95, 200));
+        row.put("state", "logged");
+        assertEquals("upcoming", DoseWidgetState.primary(row, 94));
+        row.remove("eventAt");
+        assertEquals("logged", DoseWidgetState.primary(row, 95));
+        row.put("state", "scheduled");
+        assertEquals("upcoming", DoseWidgetState.primary(row, 95));
+    }
+
     @Test
     @SdkSuppress(minSdkVersion = 31)
     public void launcherPicksCompactWideAndBothTallSizes() {

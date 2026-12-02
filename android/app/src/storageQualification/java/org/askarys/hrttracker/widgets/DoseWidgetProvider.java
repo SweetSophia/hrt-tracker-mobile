@@ -90,13 +90,8 @@ public final class DoseWidgetProvider extends AppWidgetProvider {
             JSONObject row = configured ? DoseWidgetState.row(item, time, now) : null;
             DoseWidgetAppearance.Style style = DoseWidgetAppearance.styleOf(DoseWidgetState.theme(binding));
             updateWidget(context, manager, id, binding, item, time, configured, row, snap, now, style);
-            if (row != null) {
-                for (String field : new String[] {"ms", "reviewAt"}) {
-                    long edge = row.optLong(field);
-                    if (edge > now)
-                        next = Math.min(next, edge);
-                }
-            }
+            if (row != null)
+                next = nextRefreshAt(row, now, next);
         }
         AlarmManager alarms = (AlarmManager) context.getSystemService(Context.ALARM_SERVICE);
         if (alarms != null) {
@@ -107,6 +102,15 @@ public final class DoseWidgetProvider extends AppWidgetProvider {
             else
                 alarms.set(AlarmManager.RTC, next, boundary);
         }
+    }
+
+    static long nextRefreshAt(JSONObject row, long now, long next) {
+        for (String field : new String[] {"ms", "reviewAt", "eventAt"}) {
+            long edge = row.optLong(field);
+            if (edge > now)
+                next = Math.min(next, edge);
+        }
+        return next;
     }
 
     private static void updateWidget(Context context, AppWidgetManager manager, int id, JSONObject binding,

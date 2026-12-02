@@ -70,6 +70,15 @@ describe('scheduled dose widgets', () => {
         expect(secondTap.result).toBe('stale');
         expect(secondTap.data.events.map(e => e.id)).toEqual([eventId]);
     });
+    it('publishes the actual time of a future History entry for the launcher', () => {
+        const recordedAt = at('08:45');
+        const event = planEvent(pill, 'from-history', recordedAt);
+        const project = (now: number) => widgetItems('transfem', [pill], [event], now, () => 'Pill')[0].rows[0];
+        const expected = { slot: morning, ms: at('08:00'), eventAt: recordedAt, eventId: event.id, undoable: false };
+        expect(project(at('08:10'))).toMatchObject({ ...expected, state: 'scheduled' });
+        expect(project(recordedAt)).toMatchObject({ ...expected, state: 'logged' });
+    });
+
     it('keeps infrequent doses selectable between dose days and respects a schedule change taking effect tomorrow', () => {
         const monthly = draftToItem(
             {
