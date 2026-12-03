@@ -1,5 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
+import androidAppIcon from '../../android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png';
 import Doodle, { NAV_DOODLES } from './Doodle';
+import { getBuildTarget } from '../platform/runtime';
 import { currentInputMode } from '../utils/inputMode';
 
 interface NavItem {
@@ -18,6 +20,8 @@ interface SidebarProps {
 }
 
 const Sidebar: React.FC<SidebarProps> = ({ navItems, currentView, onViewChange, modelReady = true }) => {
+    const mobile = getBuildTarget() === 'mobile';
+    const brand = mobile ? 'HRT' : 'Oyama';
     // Opened by a finger (a touch laptop's screen): hover is off while the
     // last input was touch, so the app icon at the top opens the labels, and
     // a tap anywhere else, or a mouse leaving, closes them again.
@@ -51,7 +55,7 @@ const Sidebar: React.FC<SidebarProps> = ({ navItems, currentView, onViewChange, 
                     stays in line with them in the narrow strip too. */}
                 <div className="px-[1.375rem] pt-6 pb-5 touch-short:pt-4 touch-short:pb-3">
                     <h1
-                        aria-label="Oyama Tracker"
+                        aria-label={`${brand} Tracker`}
                         className="flex items-center gap-3.5 font-sans text-sm leading-none tracking-[-0.02em]"
                     >
                         {/* Out of the tab order and hidden from screen readers:
@@ -67,7 +71,7 @@ const Sidebar: React.FC<SidebarProps> = ({ navItems, currentView, onViewChange, 
                             className="tap-target shrink-0 cursor-default rounded-[0.5625rem]"
                         >
                             <img
-                                src="/pwa-192x192.png"
+                                src={mobile ? androidAppIcon : '/pwa-192x192.png'}
                                 alt=""
                                 width={36}
                                 height={36}
@@ -75,7 +79,7 @@ const Sidebar: React.FC<SidebarProps> = ({ navItems, currentView, onViewChange, 
                             />
                         </button>
                         <span className="side-label">
-                            <span className="font-semibold text-[var(--text)]">Oyama</span>{' '}
+                            <span className="font-semibold text-[var(--text)]">{brand}</span>{' '}
                             <span className="font-normal text-[var(--text-muted)]">Tracker</span>
                         </span>
                     </h1>
