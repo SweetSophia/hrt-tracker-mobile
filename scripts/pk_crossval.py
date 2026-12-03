@@ -19,7 +19,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 MATH_TS = ROOT / "src" / "domain" / "shared" / "math.ts"
-TSC = ROOT / "node_modules" / ".bin" / "tsc"
+TSC = ROOT / "node_modules" / "typescript-native" / "bin" / "tsc"
 NODE_HARNESS = ROOT / "scripts" / "pk_crossval_node.cjs"
 
 
@@ -45,7 +45,9 @@ def compile_math(outdir: Path) -> Path:
     outdir.mkdir(parents=True, exist_ok=True)
     subprocess.run(
         [
+            "node",
             str(TSC),
+            "--ignoreConfig",
             str(MATH_TS),
             "--module",
             "commonjs",
@@ -59,8 +61,6 @@ def compile_math(outdir: Path) -> Path:
         ],
         cwd=ROOT,
         check=True,
-        capture_output=True,
-        text=True,
     )
     math_js = outdir / "shared" / "math.js"
     if not math_js.exists():

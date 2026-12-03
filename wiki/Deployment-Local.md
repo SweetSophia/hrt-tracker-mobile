@@ -93,7 +93,7 @@ the 2.x migration is a separate change.
 ## Tests and checks
 
 ```bash
-npx tsc --noEmit          # TypeScript
+npm run typecheck         # TypeScript
 npm run lint              # ESLint
 npm run format:check      # Prettier
 npm test                  # Vitest

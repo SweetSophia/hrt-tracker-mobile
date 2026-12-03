@@ -13,7 +13,7 @@ Use Node.js 22 and npm.
 - `npm run wrangler:migrate:local`: initialize local D1 tables.
 - `npm run wrangler:dev`: build and serve the Worker on port 8787; run Vite separately for hot reload.
 - `npm run build` / `npm run preview`: produce / preview `dist/`.
-- `npm run lint`, `npm run format:check`, `npx tsc --noEmit`: check lint, formatting, and types.
+- `npm run lint`, `npm run format:check`, `npm run typecheck`: check lint, formatting, and types.
 - `python3 scripts/set_version.py --check`: verify version consistency.
 
 ## Coding Style & Naming Conventions

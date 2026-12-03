@@ -32,7 +32,7 @@ npm run dev
 Checks:
 
 ```bash
-npx tsc --noEmit
+npm run typecheck
 npm run lint
 npm run format:check
 npm test              # vitest
