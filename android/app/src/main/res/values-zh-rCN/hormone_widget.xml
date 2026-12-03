@@ -7,7 +7,7 @@
     <string name="hormone_widget_history">过去 24 小时</string>
     <string name="hormone_widget_settings">小组件设置</string>
     <string name="hormone_widget_data">显示内容</string>
-    <string name="hormone_widget_data_hint">估算值跟随当前模式。化验选项显示最近一次实测结果。</string>
+    <string name="hormone_widget_data_hint">估算值跟随当前模式。化验选项显示最近一次实测结果。把小组件拉高，就能看到估算曲线。</string>
     <string name="hormone_widget_auto">自动（概览）</string>
     <string name="hormone_widget_estradiol">雌二醇估算值</string>
     <string name="hormone_widget_testosterone">睾酮估算值</string>
@@ -16,6 +16,7 @@
     <string name="hormone_widget_testosterone_lab">睾酮化验结果</string>
     <string name="hormone_widget_measured">测于 %1$s</string>
     <string name="hormone_widget_no_lab">暂无化验结果</string>
+    <string name="hormone_widget_no_estimate">暂无估算值</string>
     <string name="hormone_widget_unavailable">当前模式不可用</string>
     <string name="hormone_widget_default_theme">应用默认</string>
     <string name="hormone_widget_history_higher">图中最后一个估算值比第一个高。</string>

@@ -7,7 +7,7 @@
     <string name="hormone_widget_history">Letzte 24 Stunden</string>
     <string name="hormone_widget_settings">Widget-Einstellungen</string>
     <string name="hormone_widget_data">Anzeige</string>
-    <string name="hormone_widget_data_hint">Schätzwerte folgen dem aktiven Modus. Laboroptionen zeigen den letzten Messwert.</string>
+    <string name="hormone_widget_data_hint">Schätzwerte folgen dem aktiven Modus. Laboroptionen zeigen den letzten Messwert. Ziehe das Widget höher, um den Verlauf der Schätzwerte zu sehen.</string>
     <string name="hormone_widget_auto">Automatisch (Übersicht)</string>
     <string name="hormone_widget_estradiol">Estradiol-Schätzwert</string>
     <string name="hormone_widget_testosterone">Testosteron-Schätzwert</string>
@@ -16,6 +16,7 @@
     <string name="hormone_widget_testosterone_lab">Testosteron-Laborwert</string>
     <string name="hormone_widget_measured">Gemessen: %1$s</string>
     <string name="hormone_widget_no_lab">Kein Laborwert</string>
+    <string name="hormone_widget_no_estimate">Kein Schätzwert verfügbar</string>
     <string name="hormone_widget_unavailable">In diesem Modus nicht verfügbar</string>
     <string name="hormone_widget_default_theme">App-Standard</string>
     <string name="hormone_widget_history_higher">Der letzte dargestellte Schätzwert ist höher als der erste.</string>

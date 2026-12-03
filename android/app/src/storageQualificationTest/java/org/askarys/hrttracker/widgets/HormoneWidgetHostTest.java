@@ -130,8 +130,7 @@ public final class HormoneWidgetHostTest {
         Configuration config = new Configuration(base.getResources().getConfiguration());
         config.fontScale = 2f;
         Context context = base.createConfigurationContext(config);
-        HormoneWidgetOptions.setLanguage(context, HormoneWidgetLocale.resourceTag("de-DE"));
-        Context localized = HormoneWidgetLocale.localized(context);
+        Context localized = HormoneWidgetLocale.localized(context, "de-DE");
         Calendar previousDay = Calendar.getInstance();
         previousDay.add(Calendar.DAY_OF_YEAR, -2);
         JSONObject lab = reading("1234,5 pmol/L", previousDay.getTimeInMillis());
@@ -301,6 +300,20 @@ public final class HormoneWidgetHostTest {
             HormoneWidgetGraph.description(new JSONArray("[[0,1],[1,0]]")));
         assertEquals(R.string.hormone_widget_history_same,
             HormoneWidgetGraph.description(new JSONArray("[[0,1],[0.5,0],[1,1]]")));
+    }
+
+    @Test public void completedModelWithoutAnEstimateHasItsOwnStatus() throws Exception {
+        var source = HormoneWidgetOptions.Source.CYPROTERONE;
+        JSONObject snapshot = update(MODEL_TIME, false, new JSONObject());
+        assertEquals(R.string.hormone_widget_refresh, HormoneWidgetProvider.emptyLabel(null, source));
+        assertEquals(R.string.hormone_widget_refresh, HormoneWidgetProvider.emptyLabel(snapshot, source));
+        snapshot.put("modelReady", true);
+        assertEquals(R.string.hormone_widget_no_estimate, HormoneWidgetProvider.emptyLabel(snapshot, source));
+        // A reading still in the snapshot may simply be expired and need a refresh.
+        snapshot.getJSONObject("readings").put(source.key, reading("1.2 ng/mL", MODEL_TIME));
+        assertEquals(R.string.hormone_widget_refresh, HormoneWidgetProvider.emptyLabel(snapshot, source));
+        snapshot.put("mode", "transmasc");
+        assertEquals(R.string.hormone_widget_unavailable, HormoneWidgetProvider.emptyLabel(snapshot, source));
     }
 
     private static JSONObject update(long time, boolean ready, JSONObject readings) throws Exception {

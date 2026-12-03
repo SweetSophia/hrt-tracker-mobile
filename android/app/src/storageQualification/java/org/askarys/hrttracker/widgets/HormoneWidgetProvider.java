@@ -123,6 +123,7 @@ public final class HormoneWidgetProvider extends AppWidgetProvider {
         JSONObject projection = new JSONObject().put("mode", mode).put("publishedAt", publishedAt)
             .put("recordRevision", estimate.getLong("recordRevision"))
             .put("preferencesRevision", estimate.getLong("preferencesRevision"))
+            .put("modelReady", estimate.optBoolean("modelReady"))
             .put("locale", locale).put("readings", readings);
         store.set(ESTIMATE, projection.toString());
         render(context, ids, projection);
@@ -195,7 +196,10 @@ public final class HormoneWidgetProvider extends AppWidgetProvider {
     static int emptyLabel(JSONObject projection, HormoneWidgetOptions.Source source) {
         if (projection == null) return R.string.hormone_widget_refresh;
         if (!source.availableIn(projection.optString("mode"))) return R.string.hormone_widget_unavailable;
-        return source.lab ? R.string.hormone_widget_no_lab : R.string.hormone_widget_refresh;
+        if (source.lab) return R.string.hormone_widget_no_lab;
+        if (projection.optBoolean("modelReady") && readingFor(projection, source) == null)
+            return R.string.hormone_widget_no_estimate;
+        return R.string.hormone_widget_refresh;
     }
 
     private static void render(Context context, int[] ids, JSONObject estimate) {

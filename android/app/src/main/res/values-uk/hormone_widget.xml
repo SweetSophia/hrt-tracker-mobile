@@ -7,7 +7,7 @@
     <string name="hormone_widget_history">Останні 24 години</string>
     <string name="hormone_widget_settings">Налаштування віджета</string>
     <string name="hormone_widget_data">Показник</string>
-    <string name="hormone_widget_data_hint">Оцінки залежать від активного режиму. Лабораторні значення показують останній аналіз.</string>
+    <string name="hormone_widget_data_hint">Оцінки залежать від активного режиму. Лабораторні значення показують останній аналіз. Збільште висоту віджета, щоб побачити графік оцінок.</string>
     <string name="hormone_widget_auto">Автоматично (огляд)</string>
     <string name="hormone_widget_estradiol">Оцінка естрадіолу</string>
     <string name="hormone_widget_testosterone">Оцінка тестостерону</string>
@@ -16,6 +16,7 @@
     <string name="hormone_widget_testosterone_lab">Аналіз на тестостерон</string>
     <string name="hormone_widget_measured">Виміряно %1$s</string>
     <string name="hormone_widget_no_lab">Результату аналізу немає</string>
+    <string name="hormone_widget_no_estimate">Немає оцінки</string>
     <string name="hormone_widget_unavailable">Недоступно в цьому режимі</string>
     <string name="hormone_widget_default_theme">Типово для застосунку</string>
     <string name="hormone_widget_history_higher">Останнє розрахункове значення на графіку вище за перше.</string>
