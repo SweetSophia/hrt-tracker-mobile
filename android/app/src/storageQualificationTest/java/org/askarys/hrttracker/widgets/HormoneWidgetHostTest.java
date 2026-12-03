@@ -8,7 +8,8 @@ import static org.junit.Assume.assumeTrue;
 import android.content.Context;
 import android.content.res.Configuration;
 import android.graphics.Color;
-import android.graphics.Matrix;
+import android.graphics.RectF;
+import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.icu.util.TimeZone;
 import android.os.Build;
@@ -42,6 +43,43 @@ public final class HormoneWidgetHostTest {
             assertEquals(night.getColor(R.color.hormone_widget_background),
                 ((GradientDrawable) host.getBackground()).getColor().getDefaultColor());
             assertEquals(night.getColor(R.color.hormone_widget_text), status.getCurrentTextColor());
+        });
+    }
+
+    @SuppressWarnings("deprecation")
+    @Test public void reapplyingTheSameViewReloadsTheDayNightBackground() {
+        assumeTrue(Build.VERSION.SDK_INT >= Build.VERSION_CODES.S);
+        var instrumentation = InstrumentationRegistry.getInstrumentation();
+        Context base = instrumentation.getTargetContext();
+        Context day = withNightMode(base, Configuration.UI_MODE_NIGHT_NO);
+        Context night = withNightMode(base, Configuration.UI_MODE_NIGHT_YES);
+        RemoteViews tile = HormoneWidgetProvider.layout(day, false, HormoneWidgetOptions.Source.AUTOMATIC,
+            null, R.string.hormone_widget_refresh, null, null, null);
+        Context[] themes = { night, day };
+        Configuration[] configs = new Configuration[themes.length];
+        int[] backgrounds = new int[themes.length];
+        int[] foregrounds = new int[themes.length];
+        for (int i = 0; i < themes.length; i++) {
+            configs[i] = new Configuration(themes[i].getResources().getConfiguration());
+            backgrounds[i] = themes[i].getColor(R.color.hormone_widget_background);
+            foregrounds[i] = themes[i].getColor(R.color.hormone_widget_text);
+        }
+        instrumentation.runOnMainSync(() -> {
+            View host = tile.apply(day, new FrameLayout(day));
+            var resources = host.getResources();
+            Configuration initial = new Configuration(resources.getConfiguration());
+            try {
+                for (int i = 0; i < themes.length; i++) {
+                    // Simulate a launcher updating the configuration without inflating a new widget view.
+                    resources.updateConfiguration(configs[i], resources.getDisplayMetrics());
+                    tile.reapply(themes[i], host);
+                    TextView status = host.findViewById(R.id.hormone_widget_status);
+                    assertEquals(foregrounds[i], status.getCurrentTextColor());
+                    assertEquals(backgrounds[i], ((GradientDrawable) host.getBackground()).getColor().getDefaultColor());
+                }
+            } finally {
+                resources.updateConfiguration(initial, resources.getDisplayMetrics());
+            }
         });
     }
 
@@ -138,19 +176,28 @@ public final class HormoneWidgetHostTest {
         HormoneWidgetProvider.bindGraph(day, themed, HormoneWidgetGraph.draw(points, dark.nameColor), points, dark);
         instrumentation.runOnMainSync(() -> {
             View host = wide.apply(night, new FrameLayout(night));
-            measure(night, host, 280, 300);
+            measure(night, host, HormoneWidgetGraph.WIDTH_DP, HormoneWidgetGraph.HEIGHT_DP);
             ImageView graph = host.findViewById(R.id.hormone_widget_graph);
             assertEquals("Last 24 hours\nThe last plotted estimate is higher than the first.",
                 graph.getContentDescription().toString());
-            float[] transform = new float[9];
-            graph.getImageMatrix().getValues(transform);
-            assertEquals(transform[Matrix.MSCALE_X], transform[Matrix.MSCALE_Y], 0.0001f);
+            assertGraphProportions(graph);
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 assertEquals(night.getColor(R.color.hormone_widget_line), graph.getImageTintList().getDefaultColor());
                 themed.reapply(night, host);
                 assertTrue(graph.getImageTintList() == null);
             }
         });
+    }
+
+    private static void assertGraphProportions(ImageView graph) {
+        assertEquals(View.VISIBLE, graph.getVisibility());
+        Drawable drawable = graph.getDrawable();
+        assertTrue(drawable.getIntrinsicWidth() > 0 && drawable.getIntrinsicHeight() > 0);
+        RectF drawn = new RectF(drawable.getBounds());
+        graph.getImageMatrix().mapRect(drawn);
+        assertTrue(drawn.width() > 0 && drawn.height() > 0);
+        float bitmapRatio = (float) drawable.getIntrinsicWidth() / drawable.getIntrinsicHeight();
+        assertEquals(bitmapRatio, drawn.width() / drawn.height(), 0.02f);
     }
 
     @Test public void modelTimestampDisplaysTheRefreshDeadline() throws Exception {

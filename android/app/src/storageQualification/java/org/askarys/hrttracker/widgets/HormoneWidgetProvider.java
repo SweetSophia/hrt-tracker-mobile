@@ -313,8 +313,12 @@ public final class HormoneWidgetProvider extends AppWidgetProvider {
         }
         int nameColor = style == null ? context.getColor(R.color.hormone_widget_text) : style.nameColor;
         int timeColor = style == null ? nameColor : style.timeColor;
-        view.setInt(wide ? R.id.hormone_widget_wide_root : R.id.hormone_widget_root,
-            "setBackgroundResource", background(context, style));
+        int surface = wide ? R.id.hormone_widget_wide_root : R.id.hormone_widget_root;
+        if (followsHostTheme(style)) {
+            // A reused host view skips loading a background if its resource ID is unchanged.
+            view.setInt(surface, "setBackgroundResource", 0);
+        }
+        view.setInt(surface, "setBackgroundResource", background(context, style));
         setTextColor(view, R.id.hormone_widget_title, nameColor, style);
         setTextColor(view, R.id.hormone_widget_reading, nameColor, style);
         setTextColor(view, R.id.hormone_widget_status, nameColor, style);

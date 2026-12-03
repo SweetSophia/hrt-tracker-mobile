@@ -12,7 +12,7 @@ Dose reminders are off by default. When enabled, the app stores local recurrence
 
 Adding a dose widget makes the selected medication name, scheduled time, and logging status visible on your home screen. Android receives those details to display the tile. The tracker encrypts its local widget data using Android Keystore.
 
-The hormone widget shows your chosen estimate, an estimate graph, or a lab result with its measurement time on your home screen. Android receives the details it needs to draw the tile. The widget opts out of Android lock-screen hosting. The tracker encrypts its local copy of the readings using Android Keystore and deletes that copy when you remove the last hormone widget. It stores the display choices, including the reading, background, and app language, in unencrypted app-private preferences.
+The hormone widget shows your chosen estimate, an estimate graph, or a lab result with its measurement time on your home screen. Android receives the details it needs to draw the tile. The widget opts out of Android lock-screen hosting. The tracker encrypts the local cache of readings using Android Keystore and attempts to delete it when you remove the last hormone widget. If deletion fails, any remaining cache stays encrypted in the app’s private storage. The selected data source, background, and app language are stored in unencrypted app-private preferences.
 
 When you choose to download an update, Android requests the APK from the project's public GitHub release. Android handles the download and asks before installing an update.
 
