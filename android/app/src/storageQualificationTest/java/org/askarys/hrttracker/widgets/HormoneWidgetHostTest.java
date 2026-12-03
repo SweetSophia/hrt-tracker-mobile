@@ -2,6 +2,7 @@ package org.askarys.hrttracker.widgets;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assume.assumeTrue;
 
@@ -192,12 +193,19 @@ public final class HormoneWidgetHostTest {
     private static void assertGraphProportions(ImageView graph) {
         assertEquals(View.VISIBLE, graph.getVisibility());
         Drawable drawable = graph.getDrawable();
+        assertNotNull(drawable);
         assertTrue(drawable.getIntrinsicWidth() > 0 && drawable.getIntrinsicHeight() > 0);
         RectF drawn = new RectF(drawable.getBounds());
         graph.getImageMatrix().mapRect(drawn);
         assertTrue(drawn.width() > 0 && drawn.height() > 0);
         float bitmapRatio = (float) drawable.getIntrinsicWidth() / drawable.getIntrinsicHeight();
         assertEquals(bitmapRatio, drawn.width() / drawn.height(), 0.02f);
+        // ImageView translates by its padding before applying this matrix.
+        int contentWidth = graph.getWidth() - graph.getPaddingLeft() - graph.getPaddingRight();
+        int contentHeight = graph.getHeight() - graph.getPaddingTop() - graph.getPaddingBottom();
+        assertTrue("Graph drawing exceeds its content area: " + drawn,
+            drawn.left >= -1f && drawn.top >= -1f && drawn.right <= contentWidth + 1f
+                && drawn.bottom <= contentHeight + 1f);
     }
 
     @Test public void modelTimestampDisplaysTheRefreshDeadline() throws Exception {
