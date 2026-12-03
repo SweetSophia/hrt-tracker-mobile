@@ -51,7 +51,7 @@ security-sensitive change without review.
 Frontend and Worker:
 
 ```bash
-npx tsc --noEmit
+npm run typecheck
 npm run lint
 npm run format:check
 npm test
