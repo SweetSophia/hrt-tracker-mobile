@@ -13,7 +13,7 @@ function stringRequest(body: string): Request {
     });
 }
 
-function byteRequest(bytes: Uint8Array): Request {
+function byteRequest(bytes: Uint8Array<ArrayBuffer>): Request {
     return new Request('https://example.com/api/test', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },

@@ -49,10 +49,10 @@ jobs:
 
       - name: Typecheck
         # Covers the web app and worker.ts alike.
-        run: npx tsc --noEmit
+        run: npm run typecheck
 
       - name: Mobile harness typecheck
-        run: npx tsc --noEmit -p tsconfig.mobile-tests.json
+        run: npm run typecheck -- -p tsconfig.mobile-tests.json
 
       - name: Unit tests
         # Dose and concentration math in logic.ts; see tests/.

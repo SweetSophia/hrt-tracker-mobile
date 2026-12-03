@@ -391,7 +391,7 @@ Treat these as hard constraints, not suggestions:
 | Change UI copy or add a string  | `src/i18n/locales/*.ts` (the language that changes), `src/i18n/translations.ts` (assembly), `src/i18n/share.ts` for share pages                       | `npx vitest run tests/translations.test.ts`, `npm run build`            |
 | Add or change a screen          | `src/pages/`, `src/App.tsx`, `src/hooks/useAppNavigation.ts` (`ViewKey`, `VIEW_ORDER`, `VIEW_TAB`), translations                                      | typecheck, unit tests, `npm run build`, Playwright if user-visible      |
 | Change visual design            | `design/system/README.md`, `src/styles/oyama-tokens.css`, existing components                                                                         | visual check at phone and desktop widths; no hard-coded tokens          |
-| Add an API endpoint             | `worker.ts` (correct route group), `src/services/apiClient.ts`, client service, docs if public                                                        | `npx tsc --noEmit`, `tests/routes.test.ts`, hardening/cache tests       |
+| Add an API endpoint             | `worker.ts` (correct route group), `src/services/apiClient.ts`, client service, docs if public                                                        | `npm run typecheck`, `tests/routes.test.ts`, hardening/cache tests      |
 | Change the database             | New file in `migrations/`, `worker.ts` queries, tests                                                                                                 | fresh local D1 + upgrade path; `tests/workerHardening.test.ts`          |
 | Change backup format            | `src/utils/backupState.ts`, `backupBundle.ts`, `backupImport.ts`, `syncMerge.ts`, `backupWarnings.ts`, `backupPolicy.ts`, `docs/backup-schema-audit/` | `backupBundle`, `backupImport`, `backupState`, `backupWarnings` tests   |
 | Change share format or crypto   | `src/services/shareCrypto.ts`, `shareSnapshot.ts`, `sharing.ts`, `shareSnapshotSchema.ts`, `shareExpiry.ts`                                           | `shareCrypto`, `shareExpiry`, `sharePasswordLockout`, `f2f`/share tests |
@@ -419,7 +419,8 @@ npm run wrangler:migrate:local
 npm run wrangler:dev        # build + Worker on :8787
 npm run dev                 # second terminal; Vite proxies /api to :8787
 
-npx tsc --noEmit
+npm run typecheck
+npm run typecheck -- -p tsconfig.mobile-tests.json
 npm run lint
 npm run format:check
 npm test
@@ -428,13 +429,18 @@ npm run test:e2e:mobile     # builds and previews the mobile bundle with Chromiu
 python3 scripts/set_version.py --check
 ```
 
+The `typecheck` script invokes TypeScript 7 directly through the
+`typescript-native` alias. ESLint and Capacitor load the TypeScript 6 JavaScript
+API through the `typescript` dependency. The compatibility package also
+installs the classic `tsc`, so use the script to select TypeScript 7.
+
 ### CI gates
 
 The `CI` workflow (`.github/workflows/ci.yml`) runs two jobs:
 
 | Job                 | Gates                                                                                        |
 | ------------------- | -------------------------------------------------------------------------------------------- |
-| Typecheck and build | version agreement, lint, Prettier check, `tsc --noEmit`, unit tests, production build        |
+| Typecheck and build | version agreement, lint, Prettier check, `npm run typecheck`, unit tests, production build   |
 | Browser E2E         | Playwright against the web app and a local Worker, plus Playwright against the mobile bundle |
 
 Separate workflows cover CodeQL, desktop builds, Docker publishing, and

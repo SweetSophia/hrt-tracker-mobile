@@ -28,7 +28,7 @@ export function randomHex(byteCount: number): string {
     return hex(crypto.getRandomValues(new Uint8Array(byteCount)));
 }
 
-export async function sha256Hex(value: Uint8Array | string): Promise<string> {
+export async function sha256Hex(value: Uint8Array<ArrayBuffer> | string): Promise<string> {
     const bytes = typeof value === 'string' ? encoder.encode(value) : value;
     return hex(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)));
 }
@@ -48,7 +48,7 @@ export function b64encode(bytes: Uint8Array): string {
     return btoa(text);
 }
 
-export function b64decode(value: string): Uint8Array | null {
+export function b64decode(value: string): Uint8Array<ArrayBuffer> | null {
     try {
         return Uint8Array.from(atob(value), char => char.charCodeAt(0));
     } catch {

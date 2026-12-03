@@ -210,7 +210,7 @@ npm run tauri:dev
    **本地自查**，执行与 CI 相同的检查：
 
    ```bash
-   npx tsc --noEmit                    # typecheck the app and worker.ts 类型检查
+   npm run typecheck                   # typecheck the app and worker.ts 类型检查
    npm run lint                        # ESLint: errors fail CI, please add no new warnings 代码检查：错误会让 CI 失败，请不要新增警告
    npm run format:check                # Prettier; `npm run format` fixes it 格式检查，可用 `npm run format` 修正
    npm test                            # unit tests for the dose math 剂量计算单元测试
@@ -348,9 +348,9 @@ the fallback text.
    都读取 `LANG_CODES`，第 1 步已一并覆盖。
 
 The typechecker points out any `Record<Lang, …>` you missed, so run
-`npx tsc --noEmit` when you are done.
+`npm run typecheck` when you are done.
 
-如果遗漏了某个 `Record<Lang, …>`，类型检查会指出来，完成后请运行 `npx tsc --noEmit`。
+如果遗漏了某个 `Record<Lang, …>`，类型检查会指出来，完成后请运行 `npm run typecheck`。
 
 ---
 
