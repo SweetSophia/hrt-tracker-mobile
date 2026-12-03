@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="hormone_widget_background">#282032</color>
+    <color name="hormone_widget_background">@color/hormone_widget_background_dark</color>
     <color name="hormone_widget_text">#F5ECFA</color>
     <color name="hormone_widget_line">#D8ABE8</color>
 </resources>

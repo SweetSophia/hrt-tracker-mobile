@@ -5,7 +5,9 @@
     <string name="hormone_widget_as_of">As of %1$s</string>
     <string name="hormone_widget_refresh_after">Refresh after %1$s</string>
     <string name="hormone_widget_history">Last 24 hours</string>
-    <color name="hormone_widget_background">#F3EDF7</color>
+    <color name="hormone_widget_background_light">#F3EDF7</color>
+    <color name="hormone_widget_background_dark">#282032</color>
+    <color name="hormone_widget_background">@color/hormone_widget_background_light</color>
     <color name="hormone_widget_text">#30213C</color>
     <color name="hormone_widget_line">#734694</color>
     <string name="hormone_widget_settings">Widget settings</string>

@@ -3,7 +3,7 @@
     <string name="hormone_widget_name">Hormon tahmini</string>
     <string name="hormone_widget_refresh">Yenilemek için dokun</string>
     <string name="hormone_widget_as_of">%1$s itibarıyla</string>
-    <string name="hormone_widget_refresh_after">%1$s sonrasında yenileyin</string>
+    <string name="hormone_widget_refresh_after">%1$s sonrası yenile</string>
     <string name="hormone_widget_history">Son 24 saat</string>
     <string name="hormone_widget_settings">Widget ayarları</string>
     <string name="hormone_widget_data">Gösterilen değer</string>

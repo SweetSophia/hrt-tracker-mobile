@@ -3,12 +3,18 @@ package org.askarys.hrttracker.widgets;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
+import static org.junit.Assume.assumeTrue;
 
 import android.content.Context;
 import android.content.res.Configuration;
+import android.graphics.Color;
+import android.graphics.Matrix;
 import android.graphics.drawable.GradientDrawable;
+import android.icu.util.TimeZone;
+import android.os.Build;
 import android.view.View;
 import android.widget.FrameLayout;
+import android.widget.ImageView;
 import android.widget.RemoteViews;
 import android.widget.TextView;
 import androidx.test.platform.app.InstrumentationRegistry;
@@ -21,6 +27,29 @@ import org.junit.Test;
 
 public final class HormoneWidgetHostTest {
     private static final long MODEL_TIME = 1796126400000L;
+
+    @Test public void defaultThemeResolvesColorsWhenAppliedInNightMode() throws Exception {
+        assumeTrue(Build.VERSION.SDK_INT >= Build.VERSION_CODES.S);
+        var instrumentation = InstrumentationRegistry.getInstrumentation();
+        Context base = instrumentation.getTargetContext();
+        Context day = withNightMode(base, Configuration.UI_MODE_NIGHT_NO);
+        Context night = withNightMode(base, Configuration.UI_MODE_NIGHT_YES);
+        RemoteViews tile = HormoneWidgetProvider.layout(day, false, HormoneWidgetOptions.Source.AUTOMATIC,
+            null, R.string.hormone_widget_refresh, null, null, null);
+        instrumentation.runOnMainSync(() -> {
+            View host = tile.apply(night, new FrameLayout(night));
+            TextView status = host.findViewById(R.id.hormone_widget_status);
+            assertEquals(night.getColor(R.color.hormone_widget_background),
+                ((GradientDrawable) host.getBackground()).getColor().getDefaultColor());
+            assertEquals(night.getColor(R.color.hormone_widget_text), status.getCurrentTextColor());
+        });
+    }
+
+    private static Context withNightMode(Context base, int mode) {
+        Configuration config = new Configuration(base.getResources().getConfiguration());
+        config.uiMode = (config.uiMode & ~Configuration.UI_MODE_NIGHT_MASK) | mode;
+        return base.createConfigurationContext(config);
+    }
 
     @Test public void reapplyClearsPreviousReadingAndRestoresDefaultStyle() throws Exception {
         var instrumentation = InstrumentationRegistry.getInstrumentation();
@@ -91,31 +120,82 @@ public final class HormoneWidgetHostTest {
     }
 
     @Test public void talksAboutPlottedPointsEvenWithPartialHistory() throws Exception {
-        Context base = InstrumentationRegistry.getInstrumentation().getTargetContext();
-        Configuration config = new Configuration(base.getResources().getConfiguration());
-        config.setLocale(Locale.ENGLISH);
-        Context context = base.createConfigurationContext(config);
-        int description = HormoneWidgetGraph.description(new JSONArray("[[0.5,0],[1,1]]"));
-        assertEquals("The last plotted estimate is higher than the first.", context.getString(description));
-    }
-
-    @Test public void modelTimestampDisplaysTheRefreshDeadline() throws Exception {
         var instrumentation = InstrumentationRegistry.getInstrumentation();
         Context base = instrumentation.getTargetContext();
         Configuration config = new Configuration(base.getResources().getConfiguration());
         config.setLocale(Locale.ENGLISH);
         Context context = base.createConfigurationContext(config);
-        long asOf = System.currentTimeMillis();
-        RemoteViews tile = HormoneWidgetProvider.layout(context, false, HormoneWidgetOptions.Source.ESTRADIOL,
-            reading("48.0 pg/mL", asOf), R.string.hormone_widget_refresh, null, null, null);
+        Context day = withNightMode(context, Configuration.UI_MODE_NIGHT_NO);
+        Context night = withNightMode(context, Configuration.UI_MODE_NIGHT_YES);
+        JSONArray points = new JSONArray("[[0.5,0],[1,1]]");
+        JSONObject estimate = reading("48.0 pg/mL", MODEL_TIME);
+        RemoteViews wide = HormoneWidgetProvider.layout(day, true, HormoneWidgetOptions.Source.ESTRADIOL,
+            estimate, R.string.hormone_widget_refresh, null, null, null);
+        HormoneWidgetProvider.bindGraph(day, wide, HormoneWidgetGraph.draw(points, Color.WHITE), points, null);
+        DoseWidgetAppearance.Style dark = DoseWidgetAppearance.styleOf(day, DoseWidgetAppearance.DARK);
+        RemoteViews themed = HormoneWidgetProvider.layout(day, true, HormoneWidgetOptions.Source.ESTRADIOL,
+            estimate, R.string.hormone_widget_refresh, dark, null, null);
+        HormoneWidgetProvider.bindGraph(day, themed, HormoneWidgetGraph.draw(points, dark.nameColor), points, dark);
         instrumentation.runOnMainSync(() -> {
-            View host = tile.apply(context, new FrameLayout(context));
-            TextView time = host.findViewById(R.id.hormone_widget_time);
-            String deadline = "Refresh after " + HormoneWidgetLocale.timestamp(context, asOf + 3_600_000);
-            assertEquals(deadline, time.getText().toString());
-            assertEquals("As of " + HormoneWidgetLocale.timestamp(context, asOf) + "\n" + deadline,
-                time.getContentDescription().toString());
+            View host = wide.apply(night, new FrameLayout(night));
+            measure(night, host, 280, 300);
+            ImageView graph = host.findViewById(R.id.hormone_widget_graph);
+            assertEquals("Last 24 hours\nThe last plotted estimate is higher than the first.",
+                graph.getContentDescription().toString());
+            float[] transform = new float[9];
+            graph.getImageMatrix().getValues(transform);
+            assertEquals(transform[Matrix.MSCALE_X], transform[Matrix.MSCALE_Y], 0.0001f);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                assertEquals(night.getColor(R.color.hormone_widget_line), graph.getImageTintList().getDefaultColor());
+                themed.reapply(night, host);
+                assertTrue(graph.getImageTintList() == null);
+            }
         });
+    }
+
+    @Test public void modelTimestampDisplaysTheRefreshDeadline() throws Exception {
+        var instrumentation = InstrumentationRegistry.getInstrumentation();
+        Context base = instrumentation.getTargetContext();
+        Calendar past = Calendar.getInstance();
+        past.set(2020, Calendar.DECEMBER, 30, 23, 59, 0);
+        long asOf = past.getTimeInMillis();
+        String[] tags = { "en-US", "tr-TR", "de-DE", "zh-CN", "zh-TW", "yue-Hant-HK", "ja", "ko", "ru", "uk" };
+        for (String tag : tags) {
+            Locale locale = Locale.forLanguageTag(tag);
+            Configuration config = new Configuration(base.getResources().getConfiguration());
+            config.setLocale(locale);
+            config.fontScale = 2f;
+            Context context = base.createConfigurationContext(config);
+            RemoteViews tile = HormoneWidgetProvider.layout(context, false, HormoneWidgetOptions.Source.ESTRADIOL,
+                reading("48.0 pg/mL", asOf), R.string.hormone_widget_refresh, null, null, null);
+            instrumentation.runOnMainSync(() -> {
+                View host = tile.apply(context, new FrameLayout(context));
+                measureCompact(context, host);
+                TextView time = host.findViewById(R.id.hormone_widget_time);
+                String deadline = context.getString(R.string.hormone_widget_refresh_after,
+                    HormoneWidgetLocale.estimateTimestamp(context, asOf + 3_600_000));
+                assertEquals(deadline, time.getText().toString());
+                assertTrue(deadline, deadline.contains("31"));
+                String sample = context.getString(R.string.hormone_widget_as_of,
+                    HormoneWidgetLocale.estimateTimestamp(context, asOf));
+                assertEquals(sample + "\n" + deadline, time.getContentDescription().toString());
+                assertCompleteText(time);
+            });
+        }
+    }
+
+    @Test public void estimateTimesSeparateTheTwoOccurrencesOfTheFallBackHour() {
+        Calendar utc = Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC"));
+        utc.clear();
+        utc.set(2026, Calendar.NOVEMBER, 1, 5, 30);
+        long first = utc.getTimeInMillis();
+        TimeZone zone = TimeZone.getTimeZone("America/New_York");
+        String early = HormoneWidgetLocale.estimateTimestamp(Locale.US, zone, false, first);
+        String late = HormoneWidgetLocale.estimateTimestamp(Locale.US, zone, false, first + 3_600_000);
+        assertTrue(early, early.contains("11/1") && early.contains("1:30") && early.contains("GMT-4"));
+        assertTrue(late, late.contains("11/1") && late.contains("1:30") && late.contains("GMT-5"));
+        String normal = HormoneWidgetLocale.estimateTimestamp(Locale.US, zone, true, first + 7_200_000);
+        assertTrue(normal, normal.contains("11/1") && normal.contains("02:30") && !normal.contains("GMT"));
     }
 
     @Test public void pendingOnlyRetainsFreshEstimatesForTheSameInputs() throws Exception {
@@ -182,8 +262,12 @@ public final class HormoneWidgetHostTest {
     }
 
     private static void measureCompact(Context context, View host) {
-        int width = dp(context, HormoneWidgetProvider.WIDTH_DP);
-        int height = dp(context, HormoneWidgetProvider.HEIGHT_DP);
+        measure(context, host, HormoneWidgetProvider.WIDTH_DP, HormoneWidgetProvider.HEIGHT_DP);
+    }
+
+    private static void measure(Context context, View host, int widthDp, int heightDp) {
+        int width = dp(context, widthDp);
+        int height = dp(context, heightDp);
         host.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
             View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY));
         host.layout(0, 0, width, height);

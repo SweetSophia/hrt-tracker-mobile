@@ -43,7 +43,7 @@ final class HormoneWidgetGraph {
     static Bitmap draw(JSONArray series, int color) {
         if (!valid(series)) return null;
         final int width = 480;
-        final int height = 88;
+        final int height = 160;
         Path path = new Path();
         float x = 0;
         float y = 0;
@@ -60,13 +60,13 @@ final class HormoneWidgetGraph {
         Canvas canvas = new Canvas(bitmap);
         Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
         paint.setColor(color);
-        paint.setStrokeWidth(4);
+        paint.setStrokeWidth(6);
         paint.setStrokeJoin(Paint.Join.ROUND);
         paint.setStrokeCap(Paint.Cap.ROUND);
         paint.setStyle(Paint.Style.STROKE);
         canvas.drawPath(path, paint);
         paint.setStyle(Paint.Style.FILL);
-        canvas.drawCircle(x, y, 5, paint);
+        canvas.drawCircle(x, y, 7, paint);
         return bitmap;
     }
 

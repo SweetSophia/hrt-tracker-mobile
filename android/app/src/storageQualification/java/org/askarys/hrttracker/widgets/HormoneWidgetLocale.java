@@ -2,9 +2,12 @@ package org.askarys.hrttracker.widgets;
 
 import android.content.Context;
 import android.content.res.Configuration;
+import android.icu.text.SimpleDateFormat;
+import android.icu.util.Calendar;
+import android.icu.util.GregorianCalendar;
+import android.icu.util.TimeZone;
 import android.text.format.DateFormat;
 import android.text.format.DateUtils;
-import java.text.SimpleDateFormat;
 import java.util.Date;
 import java.util.Locale;
 
@@ -45,6 +48,38 @@ final class HormoneWidgetLocale {
         String skeleton = DateFormat.is24HourFormat(context) ? "Hm" : "hm";
         if (!DateUtils.isToday(asOf)) skeleton = "yMd" + skeleton;
         return new SimpleDateFormat(DateFormat.getBestDateTimePattern(locale, skeleton), locale).format(new Date(asOf));
+    }
+
+    static String estimateTimestamp(Context context, long instant) {
+        Locale locale = context.getResources().getConfiguration().getLocales().get(0);
+        return estimateTimestamp(locale, TimeZone.getDefault(), DateFormat.is24HourFormat(context), instant);
+    }
+
+    static String estimateTimestamp(Locale locale, TimeZone zone, boolean use24Hour, long instant) {
+        String skeleton = use24Hour ? "MdHm" : "Mdhm";
+        if (repeatedWallTime(instant, zone)) skeleton += "O";
+        SimpleDateFormat formatter = new SimpleDateFormat(DateFormat.getBestDateTimePattern(locale, skeleton), locale);
+        formatter.setTimeZone(zone);
+        return formatter.format(new Date(instant));
+    }
+
+    private static boolean repeatedWallTime(long instant, TimeZone zone) {
+        GregorianCalendar wall = new GregorianCalendar(zone);
+        wall.setTimeInMillis(instant);
+        int year = wall.get(Calendar.YEAR);
+        int month = wall.get(Calendar.MONTH);
+        int day = wall.get(Calendar.DAY_OF_MONTH);
+        int hour = wall.get(Calendar.HOUR_OF_DAY);
+        int minute = wall.get(Calendar.MINUTE);
+        int second = wall.get(Calendar.SECOND);
+        wall.clear();
+        wall.setRepeatedWallTimeOption(Calendar.WALLTIME_FIRST);
+        wall.set(year, month, day, hour, minute, second);
+        long first = wall.getTimeInMillis();
+        wall.clear();
+        wall.setRepeatedWallTimeOption(Calendar.WALLTIME_LAST);
+        wall.set(year, month, day, hour, minute, second);
+        return first != wall.getTimeInMillis();
     }
 
     private HormoneWidgetLocale() {}

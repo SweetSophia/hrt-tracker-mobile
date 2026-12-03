@@ -3,7 +3,7 @@
     <string name="hormone_widget_name">荷爾蒙濃度估算</string>
     <string name="hormone_widget_refresh">點一下重新整理</string>
     <string name="hormone_widget_as_of">截至 %1$s</string>
-    <string name="hormone_widget_refresh_after">請在 %1$s 後重新整理</string>
+    <string name="hormone_widget_refresh_after">%1$s 後更新</string>
     <string name="hormone_widget_history">過去 24 小時</string>
     <string name="hormone_widget_settings">小工具設定</string>
     <string name="hormone_widget_data">顯示內容</string>

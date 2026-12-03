@@ -3,7 +3,7 @@
     <string name="hormone_widget_name">激素水平估算</string>
     <string name="hormone_widget_refresh">点击刷新</string>
     <string name="hormone_widget_as_of">截至 %1$s</string>
-    <string name="hormone_widget_refresh_after">请在 %1$s 后刷新</string>
+    <string name="hormone_widget_refresh_after">%1$s 后刷新</string>
     <string name="hormone_widget_history">过去 24 小时</string>
     <string name="hormone_widget_settings">小组件设置</string>
     <string name="hormone_widget_data">显示内容</string>

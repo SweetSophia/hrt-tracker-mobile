@@ -8,6 +8,7 @@ import android.appwidget.AppWidgetProviderInfo;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
+import android.content.res.Configuration;
 import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.net.Uri;
@@ -29,7 +30,7 @@ import org.json.JSONObject;
 public final class HormoneWidgetProvider extends AppWidgetProvider {
     private static final long MAX_AGE_MS = 60 * 60_000L;
     static final int WIDTH_DP = 200;
-    static final int HEIGHT_DP = 164;
+    static final int HEIGHT_DP = 184;
     private static final String EXPIRY = "org.askarys.hrttracker.HORMONE_WIDGET_EXPIRY";
     private static final String RECORDS = "records:v1:[\"offline\",\"local\"]";
     private static final String PREFERENCES = "preferences:v1";
@@ -223,17 +224,15 @@ public final class HormoneWidgetProvider extends AppWidgetProvider {
             int emptyLabel = emptyLabel(estimate, source);
             RemoteViews compact = layout(localized, false, source, reading, emptyLabel, style, target, settings);
             JSONArray series = reading == null || source.lab ? null : reading.optJSONArray("series");
-            Bitmap graph = HormoneWidgetGraph.draw(series,
-                style == null ? context.getColor(R.color.hormone_widget_line) : style.nameColor);
+            int graphColor = followsHostTheme(style) ? Color.WHITE
+                : style == null ? context.getColor(R.color.hormone_widget_line) : style.nameColor;
+            Bitmap graph = HormoneWidgetGraph.draw(series, graphColor);
             if (graph == null) {
                 manager.updateAppWidget(id, compact);
                 continue;
             }
             RemoteViews wide = layout(localized, true, source, reading, emptyLabel, style, target, settings);
-            wide.setImageViewBitmap(R.id.hormone_widget_graph, graph);
-            wide.setContentDescription(R.id.hormone_widget_graph, localized.getText(HormoneWidgetGraph.description(series)));
-            wide.setViewVisibility(R.id.hormone_widget_graph, View.VISIBLE);
-            wide.setViewVisibility(R.id.hormone_widget_history, View.VISIBLE);
+            bindGraph(localized, wide, graph, series, style);
             // Full updates let the launcher release the previous graph bitmap.
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 manager.updateAppWidget(id, new RemoteViews(Map.of(
@@ -249,6 +248,38 @@ public final class HormoneWidgetProvider extends AppWidgetProvider {
             }
         }
         scheduleRefresh(context, next);
+    }
+
+    private static boolean followsHostTheme(DoseWidgetAppearance.Style style) {
+        return Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && style == null;
+    }
+
+    static void bindGraph(Context context, RemoteViews view, Bitmap graph, JSONArray series,
+        DoseWidgetAppearance.Style style) {
+        view.setImageViewBitmap(R.id.hormone_widget_graph, graph);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            view.setColorStateList(R.id.hormone_widget_graph, "setImageTintList",
+                followsHostTheme(style) ? R.color.hormone_widget_line : 0);
+        }
+        view.setContentDescription(R.id.hormone_widget_graph,
+            context.getString(R.string.hormone_widget_history) + "\n"
+                + context.getText(HormoneWidgetGraph.description(series)));
+        view.setViewVisibility(R.id.hormone_widget_graph, View.VISIBLE);
+        view.setViewVisibility(R.id.hormone_widget_history, View.VISIBLE);
+    }
+
+    private static int background(Context context, DoseWidgetAppearance.Style style) {
+        if (style != null) return style.backgroundRes;
+        if (followsHostTheme(style)) return R.drawable.hormone_widget_background;
+        // Older hosts can replay only resolved text colors. Keep the matching surface with them.
+        int mode = context.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK;
+        return mode == Configuration.UI_MODE_NIGHT_YES ? R.drawable.hormone_widget_background_legacy_dark
+            : R.drawable.hormone_widget_background_legacy_light;
+    }
+
+    private static void setTextColor(RemoteViews view, int id, int color, DoseWidgetAppearance.Style style) {
+        if (followsHostTheme(style)) view.setColor(id, "setTextColor", R.color.hormone_widget_text);
+        else view.setTextColor(id, color);
     }
 
     private static void scheduleRefresh(Context context, long next) {
@@ -283,15 +314,15 @@ public final class HormoneWidgetProvider extends AppWidgetProvider {
         int nameColor = style == null ? context.getColor(R.color.hormone_widget_text) : style.nameColor;
         int timeColor = style == null ? nameColor : style.timeColor;
         view.setInt(wide ? R.id.hormone_widget_wide_root : R.id.hormone_widget_root,
-            "setBackgroundResource", style == null ? R.drawable.hormone_widget_background : style.backgroundRes);
-        view.setTextColor(R.id.hormone_widget_title, nameColor);
-        view.setTextColor(R.id.hormone_widget_reading, nameColor);
-        view.setTextColor(R.id.hormone_widget_status, nameColor);
-        view.setTextColor(R.id.hormone_widget_settings, nameColor);
-        view.setTextColor(R.id.hormone_widget_time, timeColor);
+            "setBackgroundResource", background(context, style));
+        setTextColor(view, R.id.hormone_widget_title, nameColor, style);
+        setTextColor(view, R.id.hormone_widget_reading, nameColor, style);
+        setTextColor(view, R.id.hormone_widget_status, nameColor, style);
+        setTextColor(view, R.id.hormone_widget_settings, nameColor, style);
+        setTextColor(view, R.id.hormone_widget_time, timeColor, style);
         view.setContentDescription(R.id.hormone_widget_settings, context.getText(R.string.hormone_widget_settings));
         if (wide) {
-            view.setTextColor(R.id.hormone_widget_history, timeColor);
+            setTextColor(view, R.id.hormone_widget_history, timeColor, style);
             view.setTextViewText(R.id.hormone_widget_history, context.getText(R.string.hormone_widget_history));
         }
         int title = source == HormoneWidgetOptions.Source.AUTOMATIC ? R.string.hormone_widget_name : source.label;
@@ -308,9 +339,9 @@ public final class HormoneWidgetProvider extends AppWidgetProvider {
                 view.setContentDescription(R.id.hormone_widget_time, null);
             } else {
                 String deadline = context.getString(R.string.hormone_widget_refresh_after,
-                    HormoneWidgetLocale.timestamp(context, asOf + MAX_AGE_MS));
+                    HormoneWidgetLocale.estimateTimestamp(context, asOf + MAX_AGE_MS));
                 String sampleTime = context.getString(R.string.hormone_widget_as_of,
-                    HormoneWidgetLocale.timestamp(context, asOf));
+                    HormoneWidgetLocale.estimateTimestamp(context, asOf));
                 view.setTextViewText(R.id.hormone_widget_time, deadline);
                 view.setContentDescription(R.id.hormone_widget_time, sampleTime + "\n" + deadline);
             }

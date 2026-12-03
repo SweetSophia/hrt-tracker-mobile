@@ -1,6 +1,5 @@
 package org.askarys.hrttracker.widgets;
 
-import android.app.Activity;
 import android.appwidget.AppWidgetManager;
 import android.content.Context;
 import android.content.Intent;
@@ -13,11 +12,12 @@ import android.widget.RadioButton;
 import android.widget.RadioGroup;
 import android.widget.ScrollView;
 import android.widget.TextView;
+import androidx.appcompat.app.AppCompatActivity;
 import org.askarys.hrttracker.spike.R;
 import org.askarys.hrttracker.storage.HrtNativeStoragePlugin;
 
 /** Each tile owns its display source and background. Configuration never reads the health record. */
-public final class HormoneWidgetConfigure extends Activity {
+public final class HormoneWidgetConfigure extends AppCompatActivity {
     private int id;
     private HormoneWidgetOptions.Source source;
     private String theme;

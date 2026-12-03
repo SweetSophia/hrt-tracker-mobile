@@ -14,7 +14,7 @@
     <string name="hormone_widget_cyproterone">Cyproteron-Schätzwert</string>
     <string name="hormone_widget_estradiol_lab">Estradiol-Laborwert</string>
     <string name="hormone_widget_testosterone_lab">Testosteron-Laborwert</string>
-    <string name="hormone_widget_measured">Gemessen am %1$s</string>
+    <string name="hormone_widget_measured">Gemessen: %1$s</string>
     <string name="hormone_widget_no_lab">Kein Laborwert</string>
     <string name="hormone_widget_unavailable">In diesem Modus nicht verfügbar</string>
     <string name="hormone_widget_default_theme">App-Standard</string>
