@@ -1,0 +1,14 @@
+<resources>
+    <string name="widget_name">Приём по расписанию</string>
+    <string name="widget_choose">Выберите препарат и время</string>
+    <string name="widget_configure">Настроить виджет</string>
+    <string name="widget_open">Открыть трекер</string>
+    <string name="widget_empty">Откройте трекер и задайте время приёма в разделе «План приёма».</string>
+    <string name="widget_background">Фон</string>
+    <string name="widget_theme_light">Светлый</string>
+    <string name="widget_theme_dark">Тёмный</string>
+    <string name="widget_theme_glass_light">Полупрозрачный белый</string>
+    <string name="widget_theme_glass_dark">Полупрозрачный чёрный</string>
+    <string name="widget_save">Сохранить</string>
+    <string name="widget_preview_action">Записать приём</string>
+</resources>

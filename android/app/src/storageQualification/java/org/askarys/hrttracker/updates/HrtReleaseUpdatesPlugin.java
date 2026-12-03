@@ -1,14 +1,17 @@
 package org.askarys.hrttracker.updates;
 
+import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Bundle;
+import androidx.activity.result.ActivityResult;
 import androidx.webkit.WebViewFeature;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
+import com.getcapacitor.annotation.ActivityCallback;
 import com.getcapacitor.annotation.CapacitorPlugin;
 import java.io.IOException;
 import java.util.Collections;
@@ -24,11 +27,27 @@ import org.json.JSONObject;
 @CapacitorPlugin(name = "HrtReleaseUpdates")
 public final class HrtReleaseUpdatesPlugin extends Plugin {
     private static final String PREFS = "hrt_release_updates";
+    private static final String DOWNLOAD_UNAVAILABLE = "UPDATE_DOWNLOAD_UNAVAILABLE";
     private final ExecutorService io = Executors.newSingleThreadExecutor();
     private final ExecutorService network = Executors.newSingleThreadExecutor();
+    private final ExecutorService downloadIo = Executors.newSingleThreadExecutor();
     private volatile boolean destroyed;
     private boolean supported;
     private ReleaseUpdateEngine engine;
+    private ReleaseApkDownloads downloads;
+    private PendingDownload pendingDownload; // Owned by the main thread.
+
+    private static final class PendingDownload {
+        final PluginCall call;
+        final ReleaseApkDownloads.Transfer transfer;
+
+        PendingDownload(PluginCall call, ReleaseApkDownloads.Transfer transfer) {
+            this.call = call;
+            this.transfer = transfer;
+        }
+    }
+
+    private interface DownloadWork { void run() throws IOException; }
 
     @Override public void load() {
         bridge.getWebView().removeJavascriptInterface("androidBridge");
@@ -37,6 +56,7 @@ public final class HrtReleaseUpdatesPlugin extends Plugin {
             && bridge.getAllowedOriginRules().equals(Collections.singleton("https://localhost"));
         engine = new ReleaseUpdateEngine(new AndroidReleasePreferences(getContext(), PREFS),
             System::currentTimeMillis, new GitHubReleaseFetcher(), installedVersion(getContext()));
+        downloads = new ReleaseApkDownloads(getContext());
     }
 
     private boolean allowed() {
@@ -80,6 +100,82 @@ public final class HrtReleaseUpdatesPlugin extends Plugin {
             if (url == null) { reject(call, "RELEASE_PAGE_UNAVAILABLE"); return; }
             bridge.executeOnMainThread(() -> launchReleasePage(call, url));
         });
+    }
+
+    @PluginMethod public void downloadRelease(PluginCall call) {
+        String version = call.getString("version");
+        bridge.executeOnMainThread(() -> {
+            if (!allowed() || !bridge.getApp().isActive() || pendingDownload != null || !ReleaseCatalog.isVersion(version)) {
+                reject(call, DOWNLOAD_UNAVAILABLE);
+                return;
+            }
+            PendingDownload operation = new PendingDownload(call, downloads.forVersion(version));
+            pendingDownload = operation;
+            runDownload(operation, () -> {
+                if (!engine.canDownload(version)) throw new IOException("The requested release is unavailable.");
+                // A later catalog refresh can update the notice while the user saves this release.
+                operation.transfer.stage();
+                bridge.executeOnMainThread(() -> launchSavePicker(operation));
+            });
+        });
+    }
+
+    private void launchSavePicker(PendingDownload operation) {
+        if (pendingDownload != operation) return;
+        if (!allowed() || !bridge.getApp().isActive() || getActivity().isFinishing()) {
+            finishDownload(operation, null);
+            return;
+        }
+        try {
+            startActivityForResult(operation.call, operation.transfer.saveIntent(), "saveSelectedApk");
+        } catch (RuntimeException | LinkageError unavailable) {
+            finishDownload(operation, null);
+        }
+    }
+
+    @ActivityCallback private void saveSelectedApk(PluginCall call, ActivityResult result) {
+        PendingDownload operation = pendingDownload;
+        // A recreated activity has no verified APK or live request to resume.
+        if (operation == null || operation.call != call) return;
+        if (!allowed()) {
+            finishDownload(operation, null);
+        } else if (result.getResultCode() == Activity.RESULT_CANCELED) {
+            finishDownload(operation, "cancelled");
+        } else if (result.getResultCode() == Activity.RESULT_OK && result.getData() != null) {
+            Uri uri = result.getData().getData();
+            runDownload(operation, () -> {
+                operation.transfer.save(getContext().getContentResolver(), uri);
+                bridge.executeOnMainThread(() -> finishDownload(operation, "saved"));
+            });
+        } else {
+            finishDownload(operation, null);
+        }
+    }
+
+    private void runDownload(PendingDownload operation, DownloadWork work) {
+        try {
+            downloadIo.execute(() -> {
+                try {
+                    work.run();
+                } catch (IOException | RuntimeException | LinkageError unavailable) {
+                    bridge.executeOnMainThread(() -> finishDownload(operation, null));
+                }
+            });
+        } catch (RejectedExecutionException closed) {
+            finishDownload(operation, null);
+        }
+    }
+
+    private void finishDownload(PendingDownload operation, String outcome) {
+        if (pendingDownload != operation) return;
+        pendingDownload = null;
+        operation.transfer.close();
+        try {
+            if (outcome != null && allowed()) operation.call.resolve(new JSObject().put("outcome", outcome));
+            else reject(operation.call, DOWNLOAD_UNAVAILABLE);
+        } finally {
+            bridge.releaseCall(operation.call);
+        }
     }
 
     private void launchReleasePage(PluginCall call, String url) {
@@ -155,6 +251,8 @@ public final class HrtReleaseUpdatesPlugin extends Plugin {
     @Override protected void handleOnDestroy() {
         destroyed = true;
         if (engine != null) engine.retire();
+        if (pendingDownload != null) finishDownload(pendingDownload, null);
+        downloadIo.shutdownNow();
         io.shutdown();
         network.shutdown();
     }

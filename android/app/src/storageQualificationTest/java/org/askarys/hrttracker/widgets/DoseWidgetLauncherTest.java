@@ -1,0 +1,374 @@
+package org.askarys.hrttracker.widgets;
+
+import static androidx.test.espresso.Espresso.onView;
+import static androidx.test.espresso.action.ViewActions.click;
+import static androidx.test.espresso.action.ViewActions.scrollTo;
+import static androidx.test.espresso.assertion.ViewAssertions.matches;
+import static androidx.test.espresso.matcher.ViewMatchers.isEnabled;
+import static androidx.test.espresso.matcher.ViewMatchers.withText;
+import static org.hamcrest.Matchers.not;
+import static org.junit.Assert.*;
+
+import android.app.Activity;
+import android.appwidget.AppWidgetHost;
+import android.appwidget.AppWidgetHostView;
+import android.appwidget.AppWidgetManager;
+import android.appwidget.AppWidgetProviderInfo;
+import android.content.ComponentName;
+import android.content.Context;
+import android.content.Intent;
+import android.content.res.Configuration;
+import android.graphics.Rect;
+import android.os.Bundle;
+import android.os.SystemClock;
+import android.view.View;
+import android.view.ViewConfiguration;
+import android.widget.LinearLayout;
+import android.widget.RemoteViews;
+import android.widget.TextView;
+import androidx.lifecycle.Lifecycle;
+import androidx.test.core.app.ActivityScenario;
+import androidx.test.filters.SdkSuppress;
+import androidx.test.platform.app.InstrumentationRegistry;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.TimeZone;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
+import org.askarys.hrttracker.reminders.ReminderSchedule;
+import org.askarys.hrttracker.spike.R;
+import org.askarys.hrttracker.storage.NativeSecretStore;
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
+import org.junit.Test;
+
+public class DoseWidgetLauncherTest {
+    @Test
+    @SdkSuppress(minSdkVersion = 36)
+    public void installedDoseWidgetAllowsHomeScreenAndOptsOutOfKeyguard() {
+        Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
+        ComponentName provider = new ComponentName(context, DoseWidgetProvider.class);
+        AppWidgetProviderInfo info = AppWidgetManager.getInstance(context).getInstalledProviders().stream()
+            .filter(widget -> provider.equals(widget.provider))
+            .findFirst().orElseThrow(() -> new AssertionError("Dose widget provider is missing"));
+
+        assertTrue("The dose widget must be available on the home screen",
+            (info.widgetCategory & AppWidgetProviderInfo.WIDGET_CATEGORY_HOME_SCREEN) != 0);
+        assertEquals(0, info.widgetCategory & AppWidgetProviderInfo.WIDGET_CATEGORY_KEYGUARD);
+        assertTrue("The dose widget must explicitly opt out of the lock screen",
+            (info.widgetCategory & AppWidgetProviderInfo.WIDGET_CATEGORY_NOT_KEYGUARD) != 0);
+    }
+
+    @Test
+    @SdkSuppress(minSdkVersion = 29) // UiAutomation.adoptShellPermissionIdentity
+    public void pinnedEveningTileShowsItsSkipWhenTravelReturnsToTheOldSchedule() throws Exception {
+        try (WidgetFixture tile = new WidgetFixture()) {
+            tile.bindToProvider();
+            DoseWidgetState.IO.submit(() -> {
+                TimeZone original = TimeZone.getDefault();
+                try {
+                    TimeZone source = TimeZone.getTimeZone("Pacific/Kiritimati");
+                    TimeZone destination = TimeZone.getTimeZone("Etc/GMT+12");
+                    long now = Instant.parse("2026-03-05T10:30:00Z").toEpochMilli();
+                    int day = ReminderSchedule.dayAt(now, destination);
+                    JSONObject item = new JSONObject().put("key", "synthetic-travel").put("label", "Test medication")
+                        .put("times", new JSONArray().put("08:00"))
+                        .put("rules", new JSONArray()
+                            .put(new JSONObject().put("minuteOfDay", 1200).put("intervalDays", 1)
+                                .put("firstDay", day).put("untilDay", day + 1))
+                            .put(new JSONObject().put("minuteOfDay", 480).put("intervalDays", 1)
+                                .put("firstDay", day + 1)))
+                        .put("historyAt", new JSONArray())
+                        .put("rows", new JSONArray().put(new JSONObject().put("state", "skipped")
+                            .put("slot", LocalDate.ofEpochDay(day) + "T20:00")
+                            .put("ms", ReminderSchedule.atTime(day, 1200, source))));
+                    JSONObject snapshot = new JSONObject().put("items", new JSONArray().put(item))
+                        .put("labels", new JSONObject().put("skipped", "Skipped").put("configure", "Configure"));
+                    tile.state.bind(tile.id, "synthetic-travel", "20:00");
+                    TimeZone.setDefault(source);
+                    tile.state.publish(snapshot);
+                    TimeZone.setDefault(destination);
+                    assertEquals("Skipped", tile.renderedAction(now));
+
+                    TimeZone.setDefault(source);
+                    assertEquals("Configure", tile.renderedAction(now));
+                } finally {
+                    TimeZone.setDefault(original);
+                }
+                return null;
+            }).get(10, TimeUnit.SECONDS);
+        }
+    }
+
+    @Test
+    @SdkSuppress(minSdkVersion = 29)
+    public void changingBackgroundKeepsThePinnedMedicationAndTime() throws Exception {
+        int day = ReminderSchedule.dayAt(System.currentTimeMillis(), TimeZone.getDefault());
+        JSONObject retained = new JSONObject().put("key", "evening").put("label", "Evening test medication")
+            .put("times", new JSONArray())
+            .put("historyAt", new JSONArray())
+            .put("rules", new JSONArray().put(new JSONObject().put("minuteOfDay", 1200).put("intervalDays", 1)
+                .put("firstDay", day - 1).put("untilDay", day + 2)));
+        JSONObject other = new JSONObject().put("key", "morning").put("label", "Other test medication")
+            .put("times", new JSONArray().put("09:00"));
+        JSONObject current = new JSONObject(retained.toString()).put("times", new JSONArray().put("20:00"));
+        for (JSONArray items : new JSONArray[] { new JSONArray().put(other).put(retained),
+                                                new JSONArray().put(retained),
+                                                new JSONArray().put(other).put(current) }) {
+            try (WidgetFixture tile = new WidgetFixture()) {
+                tile.bindToProvider();
+                JSONObject snapshot = configurationSnapshot(items);
+                DoseWidgetState.IO.submit(() -> {
+                    tile.state.bind(tile.id, "evening", "20:00");
+                    tile.state.publish(snapshot);
+                    return null;
+                }).get(10, TimeUnit.SECONDS);
+                try (ActivityScenario<DoseWidgetConfigure> activity =
+                         ActivityScenario.launchActivityForResult(tile.configureIntent())) {
+                    waitForWidgetIo();
+                    activateControl(activity, "Dark test style");
+                    activateControl(activity, "Save test tile");
+                    waitForWidgetIo();
+                    assertSaved(activity, tile.id);
+                }
+                JSONObject binding = tile.state.binding(tile.id);
+                assertEquals("evening", binding.getString("key"));
+                assertEquals("20:00", binding.getString("time"));
+                assertEquals(DoseWidgetAppearance.DARK, DoseWidgetState.theme(binding));
+            }
+        }
+    }
+
+    @Test
+    @SdkSuppress(minSdkVersion = 29)
+    public void aChosenDoseCanBeSavedWhenItReturnsAfterReload() throws Exception {
+        try (WidgetFixture tile = new WidgetFixture()) {
+            tile.bindToProvider();
+            JSONObject morning = new JSONObject().put("key", "morning").put("label", "Morning test medication")
+                .put("times", new JSONArray().put("08:00"));
+            JSONObject evening = new JSONObject().put("key", "evening").put("label", "Evening test medication")
+                .put("times", new JSONArray().put("20:00"));
+            JSONObject full = configurationSnapshot(new JSONArray().put(morning).put(evening));
+            tile.publish(full);
+            try (ActivityScenario<DoseWidgetConfigure> activity =
+                     ActivityScenario.launchActivityForResult(tile.configureIntent())) {
+                waitForWidgetIo();
+                onView(withText("Evening test medication")).perform(scrollTo(), click());
+                activity.moveToState(Lifecycle.State.CREATED);
+                tile.publish(configurationSnapshot(new JSONArray().put(morning)));
+                activity.moveToState(Lifecycle.State.RESUMED);
+                waitForWidgetIo();
+                onView(withText("Save test tile")).check(matches(not(isEnabled())));
+
+                activity.moveToState(Lifecycle.State.CREATED);
+                tile.publish(full);
+                activity.moveToState(Lifecycle.State.RESUMED);
+                waitForWidgetIo();
+                onView(withText("Save test tile")).check(matches(isEnabled())).perform(click());
+                waitForWidgetIo();
+                assertSaved(activity, tile.id);
+            }
+            JSONObject binding = tile.state.binding(tile.id);
+            assertEquals("evening", binding.getString("key"));
+            assertEquals("20:00", binding.getString("time"));
+        }
+    }
+
+    private static JSONObject configurationSnapshot(JSONArray items) throws JSONException {
+        return new JSONObject().put("items", items)
+            .put("labels", new JSONObject().put("themeDark", "Dark test style").put("save", "Save test tile"));
+    }
+
+    private static void assertSaved(ActivityScenario<DoseWidgetConfigure> activity, int widgetId) {
+        var result = activity.getResult();
+        assertEquals(Activity.RESULT_OK, result.getResultCode());
+        assertNotNull(result.getResultData());
+        assertEquals(widgetId, result.getResultData().getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, -1));
+    }
+
+    private static void activateControl(ActivityScenario<DoseWidgetConfigure> activity, String label) {
+        activity.onActivity(screen -> {
+            ArrayList<View> labels = new ArrayList<>();
+            screen.getWindow().getDecorView().findViewsWithText(labels, label, View.FIND_VIEWS_WITH_TEXT);
+            assertEquals("Visible label count for " + label, 1, labels.size());
+            View text = labels.get(0);
+            View control = text.isClickable() ? text : (View) text.getParent();
+            assertTrue(control.isShown() && control.isEnabled() && control.performClick());
+        });
+    }
+
+    private static void waitForWidgetIo() throws Exception {
+        DoseWidgetState.IO.submit(() -> {}).get(10, TimeUnit.SECONDS);
+        InstrumentationRegistry.getInstrumentation().waitForIdleSync();
+    }
+
+    private static final class WidgetFixture implements AutoCloseable {
+        final Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
+        final DoseWidgetState state = new DoseWidgetState(context);
+        final AppWidgetHost host = new AppWidgetHost(context, 47);
+        final AppWidgetManager manager = AppWidgetManager.getInstance(context);
+        final int id;
+        private final NativeSecretStore files = new NativeSecretStore(context, "dose-widgets");
+        private final String oldSnapshot;
+
+        WidgetFixture() throws Exception {
+            oldSnapshot = DoseWidgetState.IO.submit(() -> files.get("snapshot")).get(10, TimeUnit.SECONDS);
+            id = host.allocateAppWidgetId();
+        }
+
+        void bindToProvider() {
+            var automation = InstrumentationRegistry.getInstrumentation().getUiAutomation();
+            automation.adoptShellPermissionIdentity("android.permission.BIND_APPWIDGET");
+            try {
+                assertTrue(manager.bindAppWidgetIdIfAllowed(id, new ComponentName(context, DoseWidgetProvider.class)));
+            } finally {
+                automation.dropShellPermissionIdentity();
+            }
+        }
+
+        Intent configureIntent() {
+            return new Intent(context, DoseWidgetConfigure.class).putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id);
+        }
+
+        void publish(JSONObject snapshot) throws Exception {
+            DoseWidgetState.IO.submit(() -> {
+                state.publish(snapshot);
+                return null;
+            }).get(10, TimeUnit.SECONDS);
+        }
+
+        String renderedAction(long now) throws Exception {
+            DoseWidgetProvider.renderWidgets(context, manager, new int[] {id}, () -> now);
+            AtomicReference<String> label = new AtomicReference<>();
+            InstrumentationRegistry.getInstrumentation().runOnMainSync(() -> {
+                TextView action = host.createView(context, id, manager.getAppWidgetInfo(id))
+                    .findViewById(R.id.widget_primary);
+                if (action != null) label.set(action.getText().toString());
+            });
+            return label.get();
+        }
+
+        @Override public void close() throws Exception {
+            try {
+                DoseWidgetState.IO.submit(() -> {
+                    try {
+                        if (oldSnapshot == null) files.remove("snapshot");
+                        else files.set("snapshot", oldSnapshot);
+                    } finally {
+                        state.remove(id);
+                    }
+                    return null;
+                }).get(10, TimeUnit.SECONDS);
+            } finally {
+                host.deleteAppWidgetId(id);
+            }
+        }
+    }
+
+    @Test
+    public void cachedFutureHistoryEntryBecomesEditableAtItsRecordedTime() throws Exception {
+        JSONObject row = new JSONObject().put("state", "scheduled").put("ms", 80).put("reviewAt", 140)
+            .put("eventAt", 95).put("eventId", "history-dose");
+        assertEquals(80L, DoseWidgetProvider.nextRefreshAt(row, 79, 200));
+        assertEquals(95L, DoseWidgetProvider.nextRefreshAt(row, 94, 200));
+        assertEquals("upcoming", DoseWidgetState.primary(row, 94));
+        String primary = DoseWidgetState.primary(row, 95);
+        assertEquals("logged", primary);
+        assertEquals("edit", DoseWidgetState.action("edit", primary, false, "history-dose", row.getString("eventId")));
+        assertNull(DoseWidgetState.action("log", primary, false, null, "history-dose"));
+        assertNull(DoseWidgetState.action("undo", primary, false, "history-dose", "history-dose"));
+        assertEquals(140L, DoseWidgetProvider.nextRefreshAt(row, 95, 200));
+        row.put("state", "logged");
+        assertEquals("upcoming", DoseWidgetState.primary(row, 94));
+        row.remove("eventAt");
+        assertEquals("logged", DoseWidgetState.primary(row, 95));
+        row.put("state", "scheduled");
+        assertEquals("upcoming", DoseWidgetState.primary(row, 95));
+    }
+
+    @Test
+    @SdkSuppress(minSdkVersion = 31)
+    public void launcherPicksCompactWideAndBothTallSizes() {
+        var instrumentation = InstrumentationRegistry.getInstrumentation();
+        var context = instrumentation.getTargetContext();
+        instrumentation.runOnMainSync(() -> {
+            String pkg = context.getPackageName();
+            RemoteViews variants = DoseWidgetProvider.responsiveLayouts(
+                new RemoteViews(pkg, R.layout.dose_widget_compact),
+                new RemoteViews(pkg, R.layout.dose_widget_wide),
+                new RemoteViews(pkg, R.layout.dose_widget));
+            AppWidgetHostView host = new AppWidgetHostView(context);
+            host.setPadding(0, 0, 0, 0);
+            host.updateAppWidget(variants);
+            resize(context, host, 110, 56);
+            View primary = host.findViewById(R.id.widget_primary);
+            Rect button = new Rect();
+            primary.getDrawingRect(button);
+            host.offsetDescendantRectToMyCoords(primary, button);
+            assertTrue("The whole button must fit the declared minimum height", button.bottom <= host.getHeight());
+            resize(context, host, 150, 76);
+            assertEquals(LinearLayout.VERTICAL, root(host).getOrientation());
+            assertNotSame(root(host), host.findViewById(R.id.widget_status_inline).getParent());
+            resize(context, host, 245, 76);
+            assertEquals(LinearLayout.HORIZONTAL, root(host).getOrientation());
+            resize(context, host, 150, 145);
+            assertSame("Narrow/tall must expose the separate status row", root(host),
+                host.findViewById(R.id.widget_status_inline).getParent());
+            resize(context, host, 245, 145);
+            assertSame(root(host), host.findViewById(R.id.widget_status_inline).getParent());
+        });
+    }
+
+    @Test
+    public void legacyHostUsesTheAvailableSpaceInEachOrientation() {
+        var instrumentation = InstrumentationRegistry.getInstrumentation();
+        var context = instrumentation.getTargetContext();
+        instrumentation.runOnMainSync(() -> {
+            Bundle bounds = new Bundle();
+            bounds.putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 150);
+            bounds.putInt(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH, 245);
+            bounds.putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 76);
+            bounds.putInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 145);
+            RemoteViews variants = DoseWidgetProvider.legacyLayouts(bounds, mode ->
+                new RemoteViews(context.getPackageName(), DoseWidgetAppearance.layoutResource(mode)));
+            var orientation = new Configuration(context.getResources().getConfiguration());
+            orientation.orientation = Configuration.ORIENTATION_PORTRAIT;
+            View portrait = variants.apply(context.createConfigurationContext(orientation), null);
+            assertSame(portrait, portrait.findViewById(R.id.widget_status_inline).getParent());
+            orientation.orientation = Configuration.ORIENTATION_LANDSCAPE;
+            var landscape = (LinearLayout) variants.apply(context.createConfigurationContext(orientation), null);
+            assertEquals(LinearLayout.HORIZONTAL, landscape.getOrientation());
+        });
+    }
+
+    @Test
+    public void repeatedTapCannotUndoJustLoggedDoseOrClaimTheSameCommandTwice() throws Exception {
+        String slot = "2026-12-02T08:00";
+        String token = DoseWidgetState.enqueue(11, "example", slot, "log", null);
+        assertNotNull(token);
+        assertNull("Duplicate tiles must share one pending command",
+            DoseWidgetState.enqueue(12, "example", slot, "log", null));
+        assertEquals(token, DoseWidgetState.take().getString("token"));
+        assertTrue(DoseWidgetState.finish(token));
+        assertNull(DoseWidgetState.enqueue(11, "example", slot, "undo", "saved"));
+        assertNull(DoseWidgetState.enqueue(11, "example", slot, "edit", "saved"));
+        SystemClock.sleep(ViewConfiguration.getDoubleTapTimeout() + 10);
+        assertNotNull("A deliberate later Undo still works", DoseWidgetState.enqueue(11, "example", slot, "undo", "saved"));
+        assertTrue(DoseWidgetState.finish(DoseWidgetState.take().getString("token")));
+    }
+
+    private static LinearLayout root(AppWidgetHostView host) {
+        return host.findViewById(R.id.widget_root);
+    }
+
+    private static void resize(Context context, AppWidgetHostView host, int widthDp, int heightDp) {
+        float density = context.getResources().getDisplayMetrics().density;
+        int w = Math.round(widthDp * density);
+        int h = Math.round(heightDp * density);
+        host.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY));
+        host.layout(0, 0, w, h);
+    }
+}

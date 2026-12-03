@@ -84,6 +84,11 @@ final class ReleaseUpdateEngine {
         }
     }
 
+    boolean canDownload(String version) {
+        // The preference read can wait for an in-flight write. Check retirement after it.
+        return canOpen(version) && !retired;
+    }
+
     private String available() {
         String cached = prefs.get(KEY_AVAILABLE);
         return ReleaseCatalog.isNewer(cached, installedVersion) ? cached : null;

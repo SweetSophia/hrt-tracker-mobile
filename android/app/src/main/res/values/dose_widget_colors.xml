@@ -1,0 +1,27 @@
+<resources>
+    <color name="dose_widget_cta_text">#FFFFFF</color>
+
+    <color name="dose_widget_light_name">#2B231E</color>
+    <color name="dose_widget_light_time">#6E5F57</color>
+    <color name="dose_widget_light_logged">#266B53</color>
+    <color name="dose_widget_light_muted">#5F5149</color>
+    <color name="dose_widget_light_secondary">#7F3D2D</color>
+
+    <color name="dose_widget_dark_name">#F5EFEA</color>
+    <color name="dose_widget_dark_time">#B0A69F</color>
+    <color name="dose_widget_dark_logged">#84D3B1</color>
+    <color name="dose_widget_dark_muted">#B5ABA4</color>
+    <color name="dose_widget_dark_secondary">#E6AC9B</color>
+
+    <color name="dose_widget_glass_light_name">#1B1715</color>
+    <color name="dose_widget_glass_light_time">#3E3530</color>
+    <color name="dose_widget_glass_light_logged">#1D5D46</color>
+    <color name="dose_widget_glass_light_muted">#3E3530</color>
+    <color name="dose_widget_glass_light_secondary">#723425</color>
+
+    <color name="dose_widget_glass_dark_name">#FFFFFF</color>
+    <color name="dose_widget_glass_dark_time">#D9D2CD</color>
+    <color name="dose_widget_glass_dark_logged">#9BE4C4</color>
+    <color name="dose_widget_glass_dark_muted">#E6DFDA</color>
+    <color name="dose_widget_glass_dark_secondary">#FFFFFF</color>
+</resources>

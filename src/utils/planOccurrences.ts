@@ -15,6 +15,7 @@ export function localPlanDay(ms: number): string {
 const dayNumber = (day: string): number => Date.parse(`${day}T00:00:00Z`) / DAY_MS;
 const dayString = (day: number): string => new Date(day * DAY_MS).toISOString().slice(0, 10);
 export const followingPlanDay = (day: string): string => dayString(dayNumber(day) + 1);
+export const previousPlanDay = (day: string): string => dayString(dayNumber(day) - 1);
 
 const isPlanDay = (value: unknown): value is string => {
     if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
@@ -47,6 +48,8 @@ export interface PlanOccurrenceOutcome {
     slot: string;
     /** Null is a skip. A recorded dose is identified by its existing event ID. */
     eventId: string | null;
+    /** Exact write receipt for the tile's Undo action, retained through process restarts. */
+    widgetUndo?: { savedAt: number; pairedRemoval: boolean };
 }
 
 export interface PlanOccurrence {
@@ -96,7 +99,7 @@ export function readPlanSchedule(value: unknown, expected: Rhythm): PlanSchedule
 
 export function readPlanOutcomes(value: unknown): PlanOccurrenceOutcome[] | undefined {
     if (!Array.isArray(value)) return undefined;
-    const outcomes = new Map<string, string | null>();
+    const outcomes = new Map<string, PlanOccurrenceOutcome>();
     const linkedEvents = new Set<string>();
     for (const raw of value as unknown[]) {
         if (!isObject(raw)) return undefined;
@@ -113,9 +116,21 @@ export function readPlanOutcomes(value: unknown): PlanOccurrenceOutcome[] | unde
         const linked = typeof eventId === 'string' && eventId ? eventId : null;
         if (eventId !== null && (!linked || linkedEvents.has(linked))) return undefined;
         if (linked) linkedEvents.add(linked);
-        outcomes.set(slot, linked);
+        const receipt = raw.widgetUndo;
+        const outcome: PlanOccurrenceOutcome = { slot, eventId: linked };
+        if (
+            linked &&
+            isObject(receipt) &&
+            typeof receipt.savedAt === 'number' &&
+            Number.isSafeInteger(receipt.savedAt) &&
+            receipt.savedAt > 0 &&
+            typeof receipt.pairedRemoval === 'boolean'
+        ) {
+            outcome.widgetUndo = { savedAt: receipt.savedAt, pairedRemoval: receipt.pairedRemoval };
+        }
+        outcomes.set(slot, outcome);
     }
-    return [...outcomes].map(([slot, eventId]) => ({ slot, eventId }));
+    return [...outcomes.values()];
 }
 
 export function canChooseFirstPlanDay(
@@ -203,6 +218,21 @@ export function nextClockSlot(series: PlanClockSeries, fromDay: string): { day: 
     return { day: dayString(series.firstDay + cycles * series.intervalDays), time: series.time };
 }
 
+/** A native recurrence starts on a real occurrence and stops before the next plan revision. */
+export interface PlanClockRule {
+    firstDay: number;
+    untilDay: number | null;
+    intervalDays: number;
+    minuteOfDay: number;
+}
+
+export function planClockRule(series: PlanClockSeries, effectiveOn: string, end?: string): PlanClockRule | undefined {
+    const firstDay = dayNumber(nextClockSlot(series, effectiveOn).day);
+    const untilDay = end ? dayNumber(end) : null;
+    if (untilDay !== null && firstDay >= untilDay) return;
+    return { firstDay, untilDay, intervalDays: series.intervalDays, minuteOfDay: minutesOf(series.time) };
+}
+
 function occurrence(itemId: string, day: string, time: string): PlanOccurrence {
     const slot = `${day}T${time}`;
     // Date chooses the earlier copy of a repeated wall time and advances a missing time by the gap.
@@ -219,7 +249,7 @@ export function planOccurrencesOn(item: ScheduledItem, day: string): PlanOccurre
 
 /** Keep the day's appointments and include any previous slot shifted into today by a clock gap. */
 function agendaOccurrencesOn(item: ScheduledItem, day: string): PlanOccurrence[] {
-    const previousDay = dayString(dayNumber(day) - 1);
+    const previousDay = previousPlanDay(day);
     const shifted = planOccurrencesOn(item, previousDay).filter(slot => localPlanDay(slot.ms) === day);
     return [...shifted, ...planOccurrencesOn(item, day)];
 }

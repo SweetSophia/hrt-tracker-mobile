@@ -8,7 +8,11 @@ HRT Tracker for Android works offline. The app stores dose and lab records in a 
 
 Automatic update checks are off by default. If you turn them on or tap **Check for updates** in **Settings → About**, the app requests public release information from GitHub. The request carries no health records. GitHub can see the IP address used for the request.
 
-Dose reminders are off by default. When enabled, the app stores local recurrence times, dates to skip, opaque identifiers, and a local record revision in plain text in Android's app-private preferences. The revision helps Android discard outdated schedules. Turning off reminders stops scheduling and removes this data. If Android cannot finish removing the data, Settings shows that cleanup is pending and lets you retry. Notifications use generic wording and Android may show the app name. The notification opens the tracker for confirmation. Dose and medication details stay in the encrypted record store.
+Dose reminders are off by default. When enabled, the app stores local recurrence times, dates to skip, opaque identifiers, and a local record revision in plain text in Android's app-private preferences. The revision helps Android discard outdated schedules. Turning off reminders stops scheduling and removes this data. If Android cannot finish removing the data, Settings shows that cleanup is pending and lets you retry. Notifications use generic wording and Android may show the app name. The notification opens the tracker for confirmation. Reminder notifications omit medication names and doses.
+
+Adding a dose widget makes the selected medication name, scheduled time, and logging status visible on your home screen. Android receives those details to display the tile. The tracker encrypts its local widget data using Android Keystore.
+
+When you choose to download an update, Android requests the APK from the project's public GitHub release. Android handles the download and asks before installing an update.
 
 ## Upstream web app
 

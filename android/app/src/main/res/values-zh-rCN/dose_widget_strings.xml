@@ -1,0 +1,14 @@
+<resources>
+    <string name="widget_name">计划用药</string>
+    <string name="widget_choose">选择药物和用药时间</string>
+    <string name="widget_configure">设置小组件</string>
+    <string name="widget_open">打开应用</string>
+    <string name="widget_empty">请先打开应用，在用药方案中设置用药时间。</string>
+    <string name="widget_background">背景</string>
+    <string name="widget_theme_light">浅色</string>
+    <string name="widget_theme_dark">深色</string>
+    <string name="widget_theme_glass_light">半透明白</string>
+    <string name="widget_theme_glass_dark">半透明黑</string>
+    <string name="widget_save">保存</string>
+    <string name="widget_preview_action">记录用药</string>
+</resources>

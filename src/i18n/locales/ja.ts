@@ -1,4 +1,6 @@
 import { APPEARANCE_COPY } from '../appearanceCopy';
+import { HELP_COPY } from '../helpCopy';
+import { DOSE_WIDGET_COPY } from '../doseWidgetCopy';
 import { MOBILE_CREDITS } from '../mobileCredits';
 import { REGIMEN_FORMS } from '../regimenForms';
 import { REPORT_COPY } from '../reportCopy';
@@ -8,6 +10,8 @@ export const JA = {
     ...APPEARANCE_COPY.ja,
     ...REGIMEN_FORMS.ja,
     ...REPORT_COPY.ja,
+    ...HELP_COPY.ja,
+    ...DOSE_WIDGET_COPY.ja,
     'storage.startup_title': '端末内の記録を開けませんでした',
     'storage.startup_retry': '再読み込み',
     'storage.startup_detail':
@@ -202,6 +206,11 @@ export const JA = {
     'androidUpdate.automatic': '自動で更新を確認',
     'androidUpdate.automaticDescription': 'アプリを開くとき、GitHub の公開リリース情報を 1 日 1 回まで確認します。',
     'androidUpdate.view': 'リリースを見る',
+    'androidUpdate.download': 'ダウンロード',
+    'androidUpdate.downloadError': '更新をダウンロードできませんでした。もう一度お試しください。',
+    'androidUpdate.downloading': 'HRT Tracker {version} をダウンロード中…',
+    'androidUpdate.saved':
+        'HRT Tracker {version} を保存しました。ファイル管理アプリで APK を開いてインストールできます。',
     'app.title': 'HRT Tracker',
     'nav.history': '記録',
     'nav.lab': '検査',

@@ -1,4 +1,6 @@
 import { APPEARANCE_COPY } from '../appearanceCopy';
+import { HELP_COPY } from '../helpCopy';
+import { DOSE_WIDGET_COPY } from '../doseWidgetCopy';
 import { MOBILE_CREDITS } from '../mobileCredits';
 import { REGIMEN_FORMS } from '../regimenForms';
 import { REPORT_COPY } from '../reportCopy';
@@ -10,6 +12,8 @@ export const YUE = {
     ...APPEARANCE_COPY.yue,
     ...REGIMEN_FORMS.yue,
     ...REPORT_COPY.yue,
+    ...HELP_COPY.yue,
+    ...DOSE_WIDGET_COPY.yue,
     'export.pdf.title': 'HRT 記錄報告',
     'export.pdf.generated_on': '報告日期：',
     'export.pdf.history': '用藥記錄',
@@ -238,6 +242,10 @@ export const YUE = {
     'androidUpdate.automatic': '自動檢查更新',
     'androidUpdate.automaticDescription': '每次開 App，最多每日一次向 GitHub 查詢公開嘅版本資訊。',
     'androidUpdate.view': '查看發布',
+    'androidUpdate.download': '下載',
+    'androidUpdate.downloadError': '下載唔到更新，請再試一次。',
+    'androidUpdate.downloading': '下載緊 HRT Tracker {version}…',
+    'androidUpdate.saved': 'HRT Tracker {version} 已經儲存咗。喺檔案管理員打開 APK 就可以安裝。',
     'nav.history': '記錄',
     'nav.lab': '檢驗',
     'nav.settings': '設定',

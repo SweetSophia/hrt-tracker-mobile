@@ -1,7 +1,9 @@
+import { HELP_CATEGORIES, visibleHelpCategories } from '../content/help/catalog';
+import { readHelpPlatform } from '../content/help/platform';
 import { getBuildTarget, getCapabilities } from '../platform/runtime';
 import { MOBILE_PROJECT_REPOSITORY, WEB_PROJECT_REPOSITORY } from '../data/projectRepositories';
 import React, { useEffect, useState } from 'react';
-import { ChevronRight, Sliders, Database, Info } from '../components/icons';
+import { Bookmark, ChevronRight, Sliders, Database, Info } from '../components/icons';
 import { Lang } from '../i18n/translations';
 import { AppTheme } from '../constants';
 import { DoseEvent, PKCustomParams } from '../../logic';
@@ -28,6 +30,7 @@ interface SettingsProps {
     events: DoseEvent[];
     showDialog: (type: 'alert' | 'confirm', message: string, onConfirm?: () => void) => void;
     onNavigateToDisclaimer: () => void;
+    onNavigateToHelp: (category: string) => void;
     onNavigateToOpSec: () => void;
     onNavigateToPKDemos?: () => void;
     onNavigateToModelGuide: () => void;
@@ -66,7 +69,7 @@ interface SettingsProps {
     supplyCount: number;
 }
 
-type SettingsCat = 'general' | 'data' | 'about';
+type SettingsCat = 'general' | 'data' | 'help' | 'about';
 type MobileView = 'list' | SettingsCat;
 
 const rowBase = 'w-full min-h-14 flex items-center justify-between gap-4 py-3.5 text-start';
@@ -131,7 +134,7 @@ const SwitchRow: React.FC<{
 };
 
 const AndroidUpdateSection = ({ updates, t }: { updates: AndroidUpdates; t: SettingsProps['t'] }) => {
-    const { state, checking, checkFeedback, pending, failure } = updates;
+    const { state, checking, checkFeedback, pending, failure, download } = updates;
     const available = state?.availableVersion;
     let feedback = '';
     if (checking) feedback = t('androidUpdate.checking');
@@ -141,7 +144,12 @@ const AndroidUpdateSection = ({ updates, t }: { updates: AndroidUpdates; t: Sett
     else if (checkFeedback === 'noRelease') feedback = t('androidUpdate.noRelease');
     else if (checkFeedback === 'checked') feedback = t('androidUpdate.current');
 
-    const settingsError = failure === 'toggle' ? 'androidUpdate.preferenceError' : 'androidUpdate.openError';
+    const settingsError =
+        failure === 'toggle'
+            ? 'androidUpdate.preferenceError'
+            : failure === 'downloadInAbout'
+              ? 'androidUpdate.downloadError'
+              : 'androidUpdate.openError';
     const actionRow = `${rowBase} ${rowBleed} ${rowLabel} disabled:opacity-60`;
     return (
         <div>
@@ -167,6 +175,16 @@ const AndroidUpdateSection = ({ updates, t }: { updates: AndroidUpdates; t: Sett
                     <button
                         type="button"
                         className={actionRow}
+                        onClick={() => updates.downloadRelease(available, 'about')}
+                        disabled={!!pending}
+                    >
+                        {t('androidUpdate.download')}
+                    </button>
+                )}
+                {available && (
+                    <button
+                        type="button"
+                        className={actionRow}
                         onClick={() => updates.openRelease(available, 'about')}
                         disabled={!!pending}
                     >
@@ -178,7 +196,10 @@ const AndroidUpdateSection = ({ updates, t }: { updates: AndroidUpdates; t: Sett
                 {feedback}
             </p>
             <p aria-live="polite" className={`mt-1 text-sm ${muted} empty:mt-0`}>
-                {(failure === 'toggle' || failure === 'openInAbout') && t(settingsError)}
+                {(failure === 'toggle' || failure === 'openInAbout' || failure === 'downloadInAbout') &&
+                    t(settingsError)}
+                {download?.surface === 'about' &&
+                    fill(t(`androidUpdate.${download.status}`), { version: download.version })}
             </p>
         </div>
     );
@@ -259,7 +280,7 @@ const CAT_STYLE_SWATCHES: { id: CatStyle; background: string }[] = [
     { id: 'pink', background: 'var(--pixel-pink)' },
 ];
 
-const CAT_ORDER: readonly SettingsCat[] = ['general', 'data', 'about'];
+const CAT_ORDER: readonly SettingsCat[] = ['general', 'data', 'about', 'help'];
 const MOBILE_ORDER: readonly MobileView[] = ['list', ...CAT_ORDER];
 
 let _savedCat: SettingsCat = 'general';
@@ -270,9 +291,10 @@ let _savedCat: SettingsCat = 'general';
 // should: Back from one of its pages lands in it again, while leaving by a
 // tab drops it, so the Settings tab opens on the list, not on whichever
 // category was open last.
-const mobileViewFromHistory = (): MobileView => {
+const mobileViewFromHistory = (help = true): MobileView => {
     const entry = readNavEntry();
     const cat = entry?.view === 'settings' ? entry.cat : undefined;
+    if (cat === 'help' && !help) return 'list';
     return CAT_ORDER.find(c => c === cat) ?? 'list';
 };
 
@@ -294,6 +316,7 @@ const Settings: React.FC<SettingsProps> = ({
     events,
     showDialog,
     onNavigateToDisclaimer,
+    onNavigateToHelp,
     onNavigateToOpSec,
     onNavigateToPKDemos,
     onNavigateToModelGuide,
@@ -333,8 +356,10 @@ const Settings: React.FC<SettingsProps> = ({
 }) => {
     const { mode } = useHRTMode();
     const { showCats, setShowCats, catStyle, setCatStyle } = usePixelCats();
-    const [cat, setCat] = useState<SettingsCat>(_savedCat);
-    const [mobileView, setMobileView] = useState<MobileView>(mobileViewFromHistory);
+    const helpTopics = visibleHelpCategories(HELP_CATEGORIES, readHelpPlatform());
+    const showHelp = helpTopics.length > 0;
+    const [cat, setCat] = useState<SettingsCat>(_savedCat === 'help' && !showHelp ? 'general' : _savedCat);
+    const [mobileView, setMobileView] = useState<MobileView>(() => mobileViewFromHistory(showHelp));
     // A hint, not a countdown: the row is read when Settings opens. The page
     // behind it always has the live status.
     const [voteClosed] = useState(() => voteStatusAt(Math.floor(Date.now() / 1000)) === 'closed');
@@ -359,7 +384,7 @@ const Settings: React.FC<SettingsProps> = ({
     // and the Settings tab tapped again while a category is open.
     useEffect(() => {
         const onPop = () => {
-            if (readNavEntry()?.view === 'settings') setMobileView(mobileViewFromHistory());
+            if (readNavEntry()?.view === 'settings') setMobileView(mobileViewFromHistory(showHelp));
         };
         const onReselect = (e: Event) => {
             if ((e as CustomEvent<{ view: string }>).detail?.view === 'settings') leaveMobileCat(setMobileView);
@@ -370,7 +395,7 @@ const Settings: React.FC<SettingsProps> = ({
             window.removeEventListener('popstate', onPop);
             window.removeEventListener(TAB_RESELECT, onReselect);
         };
-    }, []);
+    }, [showHelp]);
 
     const navTo = (fn: () => void, forCat: SettingsCat) => {
         _savedCat = forCat;
@@ -401,6 +426,16 @@ const Settings: React.FC<SettingsProps> = ({
             Icon: Info,
             hint: [t('drawer.model_title'), t('transparency.title')].join(t('list.sep')),
         },
+        ...(showHelp
+            ? [
+                  {
+                      id: 'help' as const,
+                      label: t('help.title'),
+                      Icon: Bookmark,
+                      hint: helpTopics.map(topic => t(topic.titleKey)).join(t('list.sep')),
+                  },
+              ]
+            : []),
     ];
 
     // Each category is a stack of sections, each under a short heading in
@@ -652,9 +687,22 @@ const Settings: React.FC<SettingsProps> = ({
     // Called, not mounted as <Component />: a component declared inside render is
     // a new type every render, so React would tear the rows down on each toggle
     // and a keyboard user's focus would drop off the switch they just pressed.
+    const renderHelp = () => (
+        <div className={section}>
+            {helpTopics.map(category => (
+                <NavRow
+                    key={category.id}
+                    label={t(category.titleKey)}
+                    onClick={() => navTo(() => onNavigateToHelp(category.id), 'help')}
+                />
+            ))}
+        </div>
+    );
+
     const catContent = (id: SettingsCat) => {
         if (id === 'general') return renderGeneral();
         if (id === 'data') return renderData();
+        if (id === 'help') return renderHelp();
         return renderAbout();
     };
 

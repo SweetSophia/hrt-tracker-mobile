@@ -16,22 +16,28 @@ import okhttp3.ResponseBody;
 /** One bounded GET using a client isolated from Capacitor's process-wide cookie handler. */
 final class GitHubReleaseFetcher implements ReleaseUpdateEngine.ReleaseFetcher {
     static final int MAX_BYTES = 10 * 1024 * 1024;
+    private static final String USER_AGENT = "hrt-tracker-mobile-android";
+
     // Initialize TLS and the HTTP client only when a check actually runs.
     private static final class Connection {
-        private static final OkHttpClient CLIENT = new OkHttpClient.Builder()
+        private static final OkHttpClient CLIENT = clientBuilder()
+            .callTimeout(15, TimeUnit.SECONDS)
+            .build();
+        private static final Request RELEASES = request(ReleaseCatalog.RELEASES_URL, "application/vnd.github+json");
+    }
+
+    static OkHttpClient.Builder clientBuilder() {
+        return new OkHttpClient.Builder()
             .cookieJar(CookieJar.NO_COOKIES)
             .authenticator(Authenticator.NONE)
             .proxyAuthenticator(Authenticator.NONE)
-            // Restrict metadata requests to the configured GitHub endpoint.
             .followRedirects(false)
-            .retryOnConnectionFailure(false)
-            .callTimeout(15, TimeUnit.SECONDS)
-            .build();
-        private static final Request RELEASES = new Request.Builder()
-            .url(ReleaseCatalog.RELEASES_URL)
-            .header("User-Agent", "hrt-tracker-mobile-android")
-            .header("Accept", "application/vnd.github+json")
-            .build();
+            .followSslRedirects(false)
+            .retryOnConnectionFailure(false);
+    }
+
+    static Request request(String url, String accept) {
+        return new Request.Builder().url(url).header("User-Agent", USER_AGENT).header("Accept", accept).build();
     }
 
     @Override public String fetchLatest() throws IOException {
@@ -43,8 +49,15 @@ final class GitHubReleaseFetcher implements ReleaseUpdateEngine.ReleaseFetcher {
     }
 
     static String readCatalog(InputStream input) throws IOException {
-        InputStream bounded = new CatalogInputStream(input);
-        return ReleaseCatalog.selectLatest(new InputStreamReader(bounded, StandardCharsets.UTF_8.newDecoder()));
+        return ReleaseCatalog.selectLatest(metadataReader(input));
+    }
+
+    static ReleaseCatalog.ApkAsset readTaggedApk(InputStream input, String version) throws IOException {
+        return ReleaseCatalog.readTaggedApk(metadataReader(input), version);
+    }
+
+    private static InputStreamReader metadataReader(InputStream input) {
+        return new InputStreamReader(new CatalogInputStream(input), StandardCharsets.UTF_8.newDecoder());
     }
 
     static final class CatalogTooLargeException extends IOException {

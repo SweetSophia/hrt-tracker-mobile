@@ -29,6 +29,8 @@ import { useRecordController } from '../contexts/RecordsContext';
 import type { BeforeRecordCommit } from '../application/recordController';
 import { getAndroidDoseReminders } from '../platform/capacitor/doseReminders';
 import { recordNamespace } from '../records/scope';
+import { planWidgetMutation } from '../records/widgetCommands';
+import type { WidgetMutation, WidgetResult } from '../utils/doseWidgets';
 import { doseReminderPlanKey } from '../utils/doseReminders';
 import { SyncState, fingerprintState, normalizeSyncState } from '../utils/syncMerge';
 import {
@@ -394,6 +396,17 @@ export const useAppData = (showDialog: ShowDialog, { withPrediction = false }: {
         }
     };
 
+    const changeWidgetDose = async (action: WidgetMutation): Promise<WidgetResult> => {
+        const command = { ...action };
+        const eventId = uuidv4();
+        try {
+            const receipt = await dispatch(context => planWidgetMutation(context, command, eventId, Date.now()));
+            return receipt.active ? receipt.result : 'stale';
+        } catch {
+            return 'failed';
+        }
+    };
+
     // Each confirmation owns its immutable payload and exact snapshot binding.
     // Cancelling drops this closure; there is no shared pending review to consume.
     const prepareImportedData = (parsed: unknown): (() => Promise<boolean>) | null => {
@@ -549,6 +562,7 @@ export const useAppData = (showDialog: ShowDialog, { withPrediction = false }: {
         savePlanItem,
         deletePlanItem,
         changePlanOccurrence,
+        changeWidgetDose,
         currentT,
         currentStatus,
         simulationAhead,

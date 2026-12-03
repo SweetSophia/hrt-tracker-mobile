@@ -1,4 +1,6 @@
 import { APPEARANCE_COPY } from '../appearanceCopy';
+import { HELP_COPY } from '../helpCopy';
+import { DOSE_WIDGET_COPY } from '../doseWidgetCopy';
 import { MOBILE_CREDITS } from '../mobileCredits';
 import { REGIMEN_FORMS } from '../regimenForms';
 import { REPORT_COPY } from '../reportCopy';
@@ -12,6 +14,8 @@ export const TR = {
     ...REGIMEN_FORMS.tr,
     ...TR_CALIBRATION_ROUTES,
     ...REPORT_COPY.tr,
+    ...HELP_COPY.tr,
+    ...DOSE_WIDGET_COPY.tr,
     'storage.startup_title': 'Yerel kayıtlar açılamadı',
     'storage.startup_retry': 'Yeniden yükle',
     'storage.startup_detail':
@@ -208,6 +212,10 @@ export const TR = {
     'androidUpdate.automaticDescription':
         'Uygulama her açıldığında günde en fazla bir kez GitHub üzerindeki herkese açık sürüm bilgilerini kontrol eder.',
     'androidUpdate.view': 'Sürümü görüntüle',
+    'androidUpdate.download': 'İndir',
+    'androidUpdate.downloadError': 'Güncelleme indirilemedi. Tekrar deneyin.',
+    'androidUpdate.downloading': 'HRT Tracker {version} indiriliyor…',
+    'androidUpdate.saved': 'HRT Tracker {version} kaydedildi. Yüklemek için dosya yöneticisinde APK dosyasını açın.',
     'nav.history': 'Geçmiş',
     'nav.lab': 'Tahliller',
     'nav.settings': 'Ayarlar',

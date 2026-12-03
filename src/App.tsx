@@ -57,7 +57,9 @@ import { isSteppingBack } from './hooks/navHistory';
 import { appBackOwners, BACK_PRIORITY } from './application/backNavigation';
 import { hasLauncherShortcutBlocker, useLauncherShortcut } from './hooks/useLauncherShortcut';
 import { useAndroidDoseReminders } from './hooks/useAndroidDoseReminders';
+import { useDoseWidgets } from './hooks/useDoseWidgets';
 import DoseReminderReview from './components/DoseReminderReview';
+import DoseWidgetReview from './components/DoseWidgetReview';
 import { useLiveShareSync } from './hooks/useLiveShareSync';
 import { describeSyncError, useCloudSync } from './hooks/useCloudSync';
 
@@ -102,6 +104,7 @@ import {
     Credits,
     CommunityVote,
     Disclaimer,
+    Help,
     OpSec,
     PKDemos,
     ModelGuide,
@@ -112,6 +115,8 @@ import {
     ShareSettings,
 } from './routes/lazyPages';
 import SiteNoticeBanner from './components/SiteNotice';
+import { HELP_CATEGORIES, visibleHelpCategories } from './content/help/catalog';
+import { readHelpPlatform } from './content/help/platform';
 import { getBuildTarget, getCapabilities } from './platform/runtime';
 import JsDependencyNotice from './components/JsDependencyNotice';
 import UpdatePrompt from './components/UpdatePrompt';
@@ -183,6 +188,7 @@ const AppContent = ({ session }: { session: UiSession }) => {
         savePlanItem,
         deletePlanItem,
         changePlanOccurrence,
+        changeWidgetDose,
         currentT,
         currentStatus,
         simulationAhead,
@@ -389,6 +395,26 @@ const AppContent = ({ session }: { session: UiSession }) => {
             handleViewChange('home');
         },
     );
+    const isWidgetReady = useCallback(
+        () => !showOnboarding && hasCurrentRecords(),
+        [showOnboarding, hasCurrentRecords],
+    );
+    const doseWidgets = useDoseWidgets({
+        isReady: isWidgetReady,
+        isBlocked: () =>
+            isSteppingBack() ||
+            hasLauncherShortcutBlocker() ||
+            (currentView === 'history' && isQuickAddOpen) ||
+            (currentView === 'lab' && isQuickAddLabOpen) ||
+            !!editFromOverview ||
+            appBackOwners.hasActiveOwner(),
+        openEdit: eventId => {
+            setEditFromOverview(eventId);
+            handleViewChange('history');
+        },
+        changeWidgetDose,
+        nowMs: currentTime.getTime(),
+    });
     const reminderBlocked = useSyncExternalStore(
         appBackOwners.subscribe,
         () => !!reminderTarget && appBackOwners.hasActiveOwner(BACK_PRIORITY.form),
@@ -407,6 +433,9 @@ const AppContent = ({ session }: { session: UiSession }) => {
     // off) renders nothing, leaving a blank screen. The browser's Forward can
     // land on one after a sign-out, and an expired sign-in can leave one open,
     // so step up to the page it belongs to.
+    const [helpTopicId, setHelpTopicId] = useState<string>();
+    const helpTopics = visibleHelpCategories(HELP_CATEGORIES, readHelpPlatform());
+    const helpTopic = helpTopics.find(topic => topic.id === helpTopicId) ?? helpTopics[0];
     const pageGone =
         (!token &&
             (currentView === 'share' ||
@@ -422,7 +451,8 @@ const AppContent = ({ session }: { session: UiSession }) => {
             (currentView === 'settings-milk-tea' ||
                 currentView === 'settings-cat-states' ||
                 currentView === 'settings-simulator')) ||
-        (!ageBeta && currentView === 'settings-age');
+        (!ageBeta && currentView === 'settings-age') ||
+        (currentView === 'settings-help' && !helpTopic);
     useEffect(() => {
         if (pageGone) handleViewChange(tabForView(currentView));
     }, [pageGone, currentView, handleViewChange]);
@@ -1088,6 +1118,7 @@ const AppContent = ({ session }: { session: UiSession }) => {
                 {/* Where a prompt goes when nothing on the page was pressed to
                     put it under (contexts/DialogContext.tsx). */}
                 <div id="prompt-slot" className="relative z-30 shrink-0" />
+                {doseWidgets && <DoseWidgetReview {...doseWidgets} />}
 
                 {/* The page area, captured on its own for page moves
                     (motion.css), so the sidebar and the bottom bar stay put,
@@ -1286,6 +1317,10 @@ const AppContent = ({ session }: { session: UiSession }) => {
                                 events={events}
                                 showDialog={showDialog}
                                 onNavigateToDisclaimer={() => handleViewChange('settings-disclaimer')}
+                                onNavigateToHelp={id => {
+                                    setHelpTopicId(id);
+                                    handleViewChange('settings-help');
+                                }}
                                 onNavigateToOpSec={() => handleViewChange('settings-opsec')}
                                 onShowIntro={() => {
                                     session.setOnboardingStep(0);
@@ -1485,6 +1520,10 @@ const AppContent = ({ session }: { session: UiSession }) => {
 
                         {currentView === 'settings-disclaimer' && (
                             <Disclaimer onBack={() => handleViewChange('settings')} />
+                        )}
+
+                        {currentView === 'settings-help' && helpTopic && (
+                            <Help category={helpTopic} onBack={() => handleViewChange('settings')} />
                         )}
 
                         {currentView === 'settings-milk-tea' && devMode && (

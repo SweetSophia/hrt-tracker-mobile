@@ -5,10 +5,14 @@ type CheckPhase = 'fetch' | 'reply';
 interface UpdateFixture {
     attempts: number;
     opened: string[];
+    downloads: string[];
     foreground: () => void;
     setRelease: (version: string | null) => void;
     failCheck: (code?: string) => void;
     failDismiss: () => void;
+    failDownload: () => void;
+    holdDownload: () => void;
+    finishDownload: (outcome: 'saved' | 'cancelled') => void;
     holdNextCheck: (phase: CheckPhase) => void;
     finishCheck: () => void;
 }
@@ -33,6 +37,9 @@ test.beforeEach(async ({ page }) => {
         let release: string | null | undefined;
         let checkFailure: string | null = null;
         let dismissFailure = false;
+        let downloadFailure = false;
+        let downloadGate: Promise<'saved' | 'cancelled'> | undefined;
+        let finishDownload: ((outcome: 'saved' | 'cancelled') => void) | undefined;
         let checkGate: { phase: CheckPhase; wait: Promise<void> } | undefined;
         let releaseGate: (() => void) | undefined;
         const state = {
@@ -62,10 +69,18 @@ test.beforeEach(async ({ page }) => {
         const fixture: UpdateFixture = {
             attempts: 0,
             opened: [],
+            downloads: [],
             foreground: () => foregroundListeners.forEach(listener => listener()),
             setRelease: version => (release = version),
             failCheck: (code = 'UPDATE_CHECK_UNAVAILABLE') => (checkFailure = code),
             failDismiss: () => (dismissFailure = true),
+            failDownload: () => (downloadFailure = true),
+            holdDownload: () => {
+                downloadGate = new Promise(resolve => {
+                    finishDownload = resolve;
+                });
+            },
+            finishDownload: outcome => finishDownload?.(outcome),
             holdNextCheck: phase => {
                 const wait = new Promise<void>(resolve => {
                     releaseGate = resolve;
@@ -99,6 +114,7 @@ test.beforeEach(async ({ page }) => {
                         'checkOnOpen',
                         'dismiss',
                         'openRelease',
+                        'downloadRelease',
                     ]),
                 ],
                 nativeCallback: (
@@ -188,6 +204,16 @@ test.beforeEach(async ({ page }) => {
                             if (options.version !== state.availableVersion) throw new Error('Synthetic open failure');
                             fixture.opened.push(options.version);
                             return;
+                        case 'downloadRelease': {
+                            if (options.version !== state.availableVersion || downloadFailure) {
+                                downloadFailure = false;
+                                throw new Error('Synthetic download failure');
+                            }
+                            fixture.downloads.push(options.version);
+                            const gate = downloadGate;
+                            downloadGate = undefined;
+                            return { outcome: gate ? await gate : 'saved' };
+                        }
                         case 'getState':
                             break;
                         default:
@@ -385,4 +411,82 @@ test('a settled foreground check supersedes the previous manual result', async (
     await expect(page.getByText('No stable Android release found.')).toBeVisible();
     await openForeground(page, '1.2.0');
     await expect(page.getByText('HRT Tracker 1.2.0 is available.')).toHaveCount(2);
+});
+
+test('download starts only from the button and leaves release notes optional', async ({ page }) => {
+    await page.goto('/');
+    await about(page);
+    await page.evaluate(() =>
+        (window as unknown as { updateFixture: UpdateFixture }).updateFixture.setRelease('1.2.0'),
+    );
+    await page.getByRole('button', { name: 'Check for updates', exact: true }).click();
+    await expect(page.getByText('HRT Tracker 1.2.0 is available.')).toBeVisible();
+    await page.evaluate(() => {
+        const { updateFixture } = window as unknown as { updateFixture: UpdateFixture };
+        if (updateFixture.downloads.length !== 0) throw new Error('A check started a download');
+    });
+    await page.getByRole('button', { name: 'Download', exact: true }).click();
+    await expect
+        .poll(() =>
+            page.evaluate(() => (window as unknown as { updateFixture: UpdateFixture }).updateFixture.downloads),
+        )
+        .toEqual(['1.2.0']);
+    await expect(
+        page.getByText('HRT Tracker 1.2.0 was saved. Open the APK in your file manager to install it.'),
+    ).toBeVisible();
+    await page.evaluate(() => {
+        const { updateFixture } = window as unknown as { updateFixture: UpdateFixture };
+        if (updateFixture.opened.length !== 0) throw new Error('Download opened the release notes');
+    });
+    await page.getByRole('button', { name: 'Check for updates', exact: true }).click();
+    await expect(page.getByText(/1\.2\.0 was saved/)).toHaveCount(0);
+    await page.getByRole('button', { name: 'View release', exact: true }).click();
+    await expect
+        .poll(() => page.evaluate(() => (window as unknown as { updateFixture: UpdateFixture }).updateFixture.opened))
+        .toEqual(['1.2.0']);
+    await page.evaluate(() => (window as unknown as { updateFixture: UpdateFixture }).updateFixture.failDownload());
+    await page.getByRole('button', { name: 'Download', exact: true }).click();
+    await expect(page.getByText('Couldn’t download the update. Try again.')).toBeVisible();
+});
+
+test('download feedback follows the requested version across a foreground check and cancellation', async ({ page }) => {
+    await page.goto('/');
+    await about(page);
+    await page.getByRole('switch', { name: 'Automatically check for updates' }).click();
+    await openForeground(page, '1.2.0');
+    await page.evaluate(() => (window as unknown as { updateFixture: UpdateFixture }).updateFixture.holdDownload());
+    const noticeDownload = page.getByRole('button', { name: 'Download', exact: true }).first();
+    await noticeDownload.click();
+    await expect(page.getByText('Downloading HRT Tracker 1.2.0…')).toBeVisible();
+    const check = page.getByRole('button', { name: 'Check for updates', exact: true });
+    await check.click();
+    await expect(check).toBeEnabled();
+    await expect(page.getByText('Downloading HRT Tracker 1.2.0…')).toBeVisible();
+    await openForeground(page, '1.3.0');
+    await expect(page.getByText('HRT Tracker 1.3.0 is available.')).toHaveCount(2);
+    await page.evaluate(() =>
+        (window as unknown as { updateFixture: UpdateFixture }).updateFixture.finishDownload('saved'),
+    );
+    await expect(
+        page.getByText('HRT Tracker 1.2.0 was saved. Open the APK in your file manager to install it.'),
+    ).toBeVisible();
+    await page.evaluate(() => (window as unknown as { updateFixture: UpdateFixture }).updateFixture.holdDownload());
+    await noticeDownload.click();
+    await expect(page.getByText('Downloading HRT Tracker 1.3.0…')).toBeVisible();
+    await page.evaluate(() =>
+        (window as unknown as { updateFixture: UpdateFixture }).updateFixture.finishDownload('cancelled'),
+    );
+    await expect(noticeDownload).toBeEnabled();
+    await expect(page.getByText(/was saved|Couldn’t download the update|Downloading HRT Tracker/)).toHaveCount(0);
+
+    await page.evaluate(() => (window as unknown as { updateFixture: UpdateFixture }).updateFixture.holdDownload());
+    await noticeDownload.click();
+    await openForeground(page, '1.1.0');
+    await expect(page.getByRole('button', { name: 'Later', exact: true })).toHaveCount(0);
+    await page.evaluate(() =>
+        (window as unknown as { updateFixture: UpdateFixture }).updateFixture.finishDownload('saved'),
+    );
+    await expect(
+        page.getByText('HRT Tracker 1.3.0 was saved. Open the APK in your file manager to install it.'),
+    ).toBeVisible();
 });
