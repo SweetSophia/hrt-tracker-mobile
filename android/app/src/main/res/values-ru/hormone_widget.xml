@@ -17,4 +17,7 @@
     <string name="hormone_widget_no_lab">Нет результата анализа</string>
     <string name="hormone_widget_unavailable">Недоступно в этом режиме</string>
     <string name="hormone_widget_default_theme">По умолчанию</string>
+    <string name="hormone_widget_history_higher">За последние 24 часа: уровень в конце выше начального</string>
+    <string name="hormone_widget_history_lower">За последние 24 часа: уровень в конце ниже начального</string>
+    <string name="hormone_widget_history_same">За последние 24 часа: уровень в конце равен начальному</string>
 </resources>

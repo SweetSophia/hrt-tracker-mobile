@@ -2,6 +2,7 @@ package org.askarys.hrttracker.widgets;
 
 import android.app.Activity;
 import android.appwidget.AppWidgetManager;
+import android.content.Context;
 import android.content.Intent;
 import android.content.res.ColorStateList;
 import android.os.Bundle;
@@ -20,6 +21,10 @@ public final class HormoneWidgetConfigure extends Activity {
     private int id;
     private HormoneWidgetOptions.Source source;
     private String theme;
+
+    @Override protected void attachBaseContext(Context base) {
+        super.attachBaseContext(HormoneWidgetLocale.localized(base));
+    }
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);

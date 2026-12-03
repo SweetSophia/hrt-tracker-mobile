@@ -17,4 +17,7 @@
     <string name="hormone_widget_no_lab">検査結果なし</string>
     <string name="hormone_widget_unavailable">このモードでは利用できません</string>
     <string name="hormone_widget_default_theme">アプリの既定</string>
+    <string name="hormone_widget_history_higher">過去24時間：最後の値は最初より高い</string>
+    <string name="hormone_widget_history_lower">過去24時間：最後の値は最初より低い</string>
+    <string name="hormone_widget_history_same">過去24時間：最後の値は最初と同じ</string>
 </resources>

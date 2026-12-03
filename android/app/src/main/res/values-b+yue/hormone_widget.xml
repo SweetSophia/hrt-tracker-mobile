@@ -17,4 +17,7 @@
     <string name="hormone_widget_no_lab">未有化驗結果</string>
     <string name="hormone_widget_unavailable">目前模式用唔到</string>
     <string name="hormone_widget_default_theme">應用程式預設</string>
+    <string name="hormone_widget_history_higher">過去 24 小時：最後比開始時高</string>
+    <string name="hormone_widget_history_lower">過去 24 小時：最後比開始時低</string>
+    <string name="hormone_widget_history_same">過去 24 小時：最後同開始時一樣</string>
 </resources>

@@ -15,9 +15,17 @@ public final class HormoneWidgetTest {
     }
 
     @Test public void graphNeedsBothWidthAndHeight() {
-        assertFalse(HormoneWidgetGraph.fits(180, 56));
-        assertFalse(HormoneWidgetGraph.fits(110, 150));
-        assertTrue(HormoneWidgetGraph.fits(180, 110));
+        assertFalse(HormoneWidgetGraph.fits(210, 164));
+        assertFalse(HormoneWidgetGraph.fits(180, 220));
+        assertTrue(HormoneWidgetGraph.fits(200, 206));
+    }
+
+    @Test public void onlyFreshModelReadingsScheduleARefresh() {
+        long readingTime = 12 * 60 * 60_000L;
+        long expiresAt = readingTime + 60 * 60_000L;
+        assertEquals(expiresAt, HormoneWidgetProvider.expiryFor(readingTime, expiresAt - 1, false));
+        assertEquals(Long.MAX_VALUE, HormoneWidgetProvider.expiryFor(readingTime, expiresAt, false));
+        assertEquals(Long.MAX_VALUE, HormoneWidgetProvider.expiryFor(readingTime, readingTime, true));
     }
 
     @Test public void automaticFollowsModeButAnExplicitSourceDoesNot() {

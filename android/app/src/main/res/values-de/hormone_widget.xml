@@ -17,4 +17,7 @@
     <string name="hormone_widget_no_lab">Kein Laborwert</string>
     <string name="hormone_widget_unavailable">In diesem Modus nicht verfügbar</string>
     <string name="hormone_widget_default_theme">App-Standard</string>
+    <string name="hormone_widget_history_higher">Letzte 24 Stunden: am Ende höher als zu Beginn</string>
+    <string name="hormone_widget_history_lower">Letzte 24 Stunden: am Ende niedriger als zu Beginn</string>
+    <string name="hormone_widget_history_same">Letzte 24 Stunden: am Ende auf dem Ausgangswert</string>
 </resources>

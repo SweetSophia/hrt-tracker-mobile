@@ -17,4 +17,7 @@
     <string name="hormone_widget_no_lab">Результату аналізу немає</string>
     <string name="hormone_widget_unavailable">Недоступно в цьому режимі</string>
     <string name="hormone_widget_default_theme">Типово для застосунку</string>
+    <string name="hormone_widget_history_higher">За останні 24 години: кінцевий рівень вищий за початковий</string>
+    <string name="hormone_widget_history_lower">За останні 24 години: кінцевий рівень нижчий за початковий</string>
+    <string name="hormone_widget_history_same">За останні 24 години: кінцевий рівень дорівнює початковому</string>
 </resources>

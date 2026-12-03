@@ -17,4 +17,7 @@
     <string name="hormone_widget_no_lab">Tahlil sonucu yok</string>
     <string name="hormone_widget_unavailable">Bu modda kullanılamıyor</string>
     <string name="hormone_widget_default_theme">Uygulama varsayılanı</string>
+    <string name="hormone_widget_history_higher">Son 24 saat: son değer başlangıçtan yüksek</string>
+    <string name="hormone_widget_history_lower">Son 24 saat: son değer başlangıçtan düşük</string>
+    <string name="hormone_widget_history_same">Son 24 saat: son değer başlangıçla aynı</string>
 </resources>

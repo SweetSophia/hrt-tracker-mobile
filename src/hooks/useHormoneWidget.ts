@@ -2,6 +2,7 @@ import { Capacitor } from '@capacitor/core';
 import { useEffect } from 'react';
 import { useRecordController } from '../contexts/RecordsContext';
 import { useTranslation } from '../contexts/LanguageContext';
+import { appLocale } from '../i18n/locale';
 import { PREFERENCES_NAMESPACE, recordNamespace } from '../records/scope';
 import { getBuildTarget } from '../platform/runtime';
 import { publishHormoneWidget } from '../platform/capacitor';
@@ -43,13 +44,14 @@ export function useHormoneWidget(
             return;
         const { mode } = state.scope;
         const publishedAt = Date.now();
+        const locale = appLocale() ?? lang;
         const readings: Partial<Record<HormoneWidgetSource, HormoneWidgetReading>> = {
-            'estradiol-lab': hormoneWidgetLab(labs, 'estradiol', publishedAt, lang),
-            'testosterone-lab': hormoneWidgetLab(labs, 'testosterone', publishedAt, lang),
+            'estradiol-lab': hormoneWidgetLab(labs, 'estradiol', publishedAt, locale),
+            'testosterone-lab': hormoneWidgetLab(labs, 'testosterone', publishedAt, locale),
         };
         if (asOf !== undefined && simulation) {
             const add = (analyte: WidgetAnalyte, value: number) => {
-                const reading = hormoneWidgetReading(analyte, value, lang);
+                const reading = hormoneWidgetReading(analyte, value, locale);
                 if (reading)
                     readings[analyte] = {
                         reading,
@@ -65,6 +67,8 @@ export function useHormoneWidget(
         }
         void publishHormoneWidget({
             mode,
+            locale,
+            modelReady: asOf !== undefined,
             publishedAt,
             readings,
             recordRevision: state.snapshots[recordNamespace(state.scope)].revision,

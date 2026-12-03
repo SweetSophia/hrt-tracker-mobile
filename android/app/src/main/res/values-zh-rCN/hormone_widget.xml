@@ -17,4 +17,7 @@
     <string name="hormone_widget_no_lab">暂无化验结果</string>
     <string name="hormone_widget_unavailable">当前模式不可用</string>
     <string name="hormone_widget_default_theme">应用默认</string>
+    <string name="hormone_widget_history_higher">过去 24 小时：结束时的水平比开始时高</string>
+    <string name="hormone_widget_history_lower">过去 24 小时：结束时的水平比开始时低</string>
+    <string name="hormone_widget_history_same">过去 24 小时：结束时的水平和开始时一样</string>
 </resources>

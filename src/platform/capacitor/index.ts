@@ -13,6 +13,8 @@ import type { HormoneWidgetReading, HormoneWidgetSource } from '../../utils/horm
 
 interface HormoneWidgetEstimate {
     mode: 'transfem' | 'transmasc';
+    locale: string;
+    modelReady: boolean;
     publishedAt: number;
     readings: Partial<Record<HormoneWidgetSource, HormoneWidgetReading>>;
     recordRevision: number;

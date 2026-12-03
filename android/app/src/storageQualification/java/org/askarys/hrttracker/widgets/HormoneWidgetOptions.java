@@ -57,8 +57,17 @@ final class HormoneWidgetOptions {
     }
 
     private static SharedPreferences preferences(Context context) {
-        // Only a display source and background are kept here. Readings use encrypted storage.
+        // Only display choices and the app language are kept here. Readings use encrypted storage.
         return context.getSharedPreferences("hormone-widget-options", Context.MODE_PRIVATE);
+    }
+
+    static String language(Context context) {
+        return preferences(context).getString("locale", "");
+    }
+
+    static void setLanguage(Context context, String locale) {
+        SharedPreferences options = preferences(context);
+        if (!locale.isEmpty() && !locale.equals(language(context))) options.edit().putString("locale", locale).apply();
     }
 
     static HormoneWidgetOptions read(Context context, int id) {

@@ -4,11 +4,12 @@ import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.Path;
+import org.askarys.hrttracker.spike.R;
 import org.json.JSONArray;
 
 final class HormoneWidgetGraph {
-    static final int WIDTH_DP = 180;
-    static final int HEIGHT_DP = 110;
+    static final int WIDTH_DP = HormoneWidgetProvider.WIDTH_DP;
+    static final int HEIGHT_DP = HormoneWidgetProvider.HEIGHT_DP + 42;
 
     static boolean fits(int width, int height) {
         return width >= WIDTH_DP && height >= HEIGHT_DP;
@@ -27,6 +28,15 @@ final class HormoneWidgetGraph {
             previous = offset;
         }
         return true;
+    }
+
+    // Called with the points accepted by draw().
+    static int description(JSONArray series) {
+        double start = series.optJSONArray(0).optDouble(1);
+        double end = series.optJSONArray(series.length() - 1).optDouble(1);
+        if (end > start) return R.string.hormone_widget_history_higher;
+        if (end < start) return R.string.hormone_widget_history_lower;
+        return R.string.hormone_widget_history_same;
     }
 
     /** The launcher receives only relative drawing coordinates, with no lab values or dose history. */

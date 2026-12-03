@@ -17,4 +17,7 @@
     <string name="hormone_widget_no_lab">검사 결과 없음</string>
     <string name="hormone_widget_unavailable">현재 모드에서 사용할 수 없음</string>
     <string name="hormone_widget_default_theme">앱 기본값</string>
+    <string name="hormone_widget_history_higher">지난 24시간: 마지막 수치가 처음보다 높음</string>
+    <string name="hormone_widget_history_lower">지난 24시간: 마지막 수치가 처음보다 낮음</string>
+    <string name="hormone_widget_history_same">지난 24시간: 마지막 수치가 처음과 같음</string>
 </resources>
