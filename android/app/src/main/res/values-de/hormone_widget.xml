@@ -1,8 +1,20 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="hormone_widget_name">Hormonschätzung</string>
-    <string name="hormone_widget_label">%1$s (Schätzung)</string>
     <string name="hormone_widget_refresh">Zum Aktualisieren tippen</string>
     <string name="hormone_widget_as_of">Stand: %1$s</string>
     <string name="hormone_widget_history">Letzte 24 Stunden</string>
+    <string name="hormone_widget_settings">Widget-Einstellungen</string>
+    <string name="hormone_widget_data">Anzeige</string>
+    <string name="hormone_widget_data_hint">Schätzwerte folgen dem aktiven Modus. Laboroptionen zeigen den letzten Messwert.</string>
+    <string name="hormone_widget_auto">Automatisch (Übersicht)</string>
+    <string name="hormone_widget_estradiol">Estradiol-Schätzwert</string>
+    <string name="hormone_widget_testosterone">Testosteron-Schätzwert</string>
+    <string name="hormone_widget_cyproterone">Cyproteron-Schätzwert</string>
+    <string name="hormone_widget_estradiol_lab">Estradiol-Laborwert</string>
+    <string name="hormone_widget_testosterone_lab">Testosteron-Laborwert</string>
+    <string name="hormone_widget_measured">Gemessen am %1$s</string>
+    <string name="hormone_widget_no_lab">Kein Laborwert</string>
+    <string name="hormone_widget_unavailable">In diesem Modus nicht verfügbar</string>
+    <string name="hormone_widget_default_theme">App-Standard</string>
 </resources>

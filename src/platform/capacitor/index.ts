@@ -9,15 +9,14 @@ import {
 } from './bridge';
 import { NativeRecordStore } from './recordStore';
 import { NativeSecretStore } from './secretStore';
+import type { HormoneWidgetReading, HormoneWidgetSource } from '../../utils/hormoneWidget';
 
 interface HormoneWidgetEstimate {
     mode: 'transfem' | 'transmasc';
-    hormone: string;
-    reading: string;
-    asOf: number;
+    publishedAt: number;
+    readings: Partial<Record<HormoneWidgetSource, HormoneWidgetReading>>;
     recordRevision: number;
     preferencesRevision: number;
-    series: [number, number][];
 }
 
 interface HrtNativeStoragePlugin {

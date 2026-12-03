@@ -4,6 +4,11 @@
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <application>
+        <activity android:name="org.askarys.hrttracker.widgets.HormoneWidgetConfigure"
+            android:exported="true" android:excludeFromRecents="true" android:taskAffinity=""
+            android:label="@string/hormone_widget_settings" android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" /></intent-filter>
+        </activity>
         <receiver android:name="org.askarys.hrttracker.widgets.HormoneWidgetProvider"
             android:exported="false"
             android:label="@string/hormone_widget_name">

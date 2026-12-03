@@ -14,26 +14,37 @@ final class HormoneWidgetGraph {
         return width >= WIDTH_DP && height >= HEIGHT_DP;
     }
 
+    static boolean valid(JSONArray series) {
+        if (series == null || series.length() < 2 || series.length() > 97) return false;
+        double previous = -1;
+        for (int i = 0; i < series.length(); i++) {
+            JSONArray point = series.optJSONArray(i);
+            if (point == null || point.length() != 2 || !(point.opt(0) instanceof Number)
+                || !(point.opt(1) instanceof Number)) return false;
+            double offset = point.optDouble(0, Double.NaN);
+            double level = point.optDouble(1, Double.NaN);
+            if (!(offset >= 0 && offset <= 1 && offset > previous && level >= 0 && level <= 1)) return false;
+            previous = offset;
+        }
+        return true;
+    }
+
     /** The launcher receives only relative drawing coordinates, with no lab values or dose history. */
     static Bitmap draw(JSONArray series, int color) {
-        if (series == null || series.length() < 2 || series.length() > 97) return null;
+        if (!valid(series)) return null;
         final int width = 480;
         final int height = 88;
         Path path = new Path();
         float x = 0;
         float y = 0;
-        double previous = -1;
         for (int i = 0; i < series.length(); i++) {
             JSONArray point = series.optJSONArray(i);
-            if (point == null || point.length() != 2) return null;
-            double offset = point.optDouble(0, Double.NaN);
-            double level = point.optDouble(1, Double.NaN);
-            if (!(offset >= 0 && offset <= 1 && offset > previous && level >= 0 && level <= 1)) return null;
+            double offset = point.optDouble(0);
+            double level = point.optDouble(1);
             x = 8 + (float) offset * (width - 16);
             y = height - 10 - (float) level * (height - 20);
             if (i == 0) path.moveTo(x, y);
             else path.lineTo(x, y);
-            previous = offset;
         }
         Bitmap bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
         Canvas canvas = new Canvas(bitmap);

@@ -406,10 +406,12 @@ const AppContent = ({ session }: { session: UiSession }) => {
         [showOnboarding, hasCurrentRecords],
     );
     useHormoneWidget(
-        !showOnboarding && modelStatus === 'ready' && modelNowMs === currentTime.getTime(),
-        modelNowMs,
+        !showOnboarding,
+        modelStatus === 'ready' && modelNowMs === currentTime.getTime() ? modelNowMs : undefined,
         currentLevel,
         currentT,
+        currentCPA,
+        labResults,
         simulation,
         calibrationFn,
     );

@@ -1,8 +1,20 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="hormone_widget_name">ホルモン推定値</string>
-    <string name="hormone_widget_label">%1$sの推定値</string>
     <string name="hormone_widget_refresh">タップして更新</string>
     <string name="hormone_widget_as_of">%1$s 時点</string>
     <string name="hormone_widget_history">過去24時間</string>
+    <string name="hormone_widget_settings">ウィジェット設定</string>
+    <string name="hormone_widget_data">表示する値</string>
+    <string name="hormone_widget_data_hint">推定値は現在のモードに従います。検査値は最新の測定結果です。</string>
+    <string name="hormone_widget_auto">自動（概要）</string>
+    <string name="hormone_widget_estradiol">エストラジオール推定値</string>
+    <string name="hormone_widget_testosterone">テストステロン推定値</string>
+    <string name="hormone_widget_cyproterone">シプロテロン推定値</string>
+    <string name="hormone_widget_estradiol_lab">エストラジオール検査値</string>
+    <string name="hormone_widget_testosterone_lab">テストステロン検査値</string>
+    <string name="hormone_widget_measured">測定 %1$s</string>
+    <string name="hormone_widget_no_lab">検査結果なし</string>
+    <string name="hormone_widget_unavailable">このモードでは利用できません</string>
+    <string name="hormone_widget_default_theme">アプリの既定</string>
 </resources>

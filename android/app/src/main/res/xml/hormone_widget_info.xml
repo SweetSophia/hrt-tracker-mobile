@@ -10,4 +10,6 @@
     android:targetCellHeight="1"
     android:resizeMode="horizontal|vertical"
     android:updatePeriodMillis="1800000"
-    android:widgetCategory="home_screen|not_keyguard" />
+    android:widgetCategory="home_screen|not_keyguard"
+    android:widgetFeatures="reconfigurable"
+    android:configure="org.askarys.hrttracker.widgets.HormoneWidgetConfigure" />
