@@ -3,6 +3,7 @@
     <string name="hormone_widget_name">Hormonschätzung</string>
     <string name="hormone_widget_refresh">Zum Aktualisieren tippen</string>
     <string name="hormone_widget_as_of">Stand: %1$s</string>
+    <string name="hormone_widget_refresh_after">Nach %1$s aktualisieren</string>
     <string name="hormone_widget_history">Letzte 24 Stunden</string>
     <string name="hormone_widget_settings">Widget-Einstellungen</string>
     <string name="hormone_widget_data">Anzeige</string>
@@ -17,7 +18,7 @@
     <string name="hormone_widget_no_lab">Kein Laborwert</string>
     <string name="hormone_widget_unavailable">In diesem Modus nicht verfügbar</string>
     <string name="hormone_widget_default_theme">App-Standard</string>
-    <string name="hormone_widget_history_higher">Letzte 24 Stunden: am Ende höher als zu Beginn</string>
-    <string name="hormone_widget_history_lower">Letzte 24 Stunden: am Ende niedriger als zu Beginn</string>
-    <string name="hormone_widget_history_same">Letzte 24 Stunden: am Ende auf dem Ausgangswert</string>
+    <string name="hormone_widget_history_higher">Der letzte dargestellte Schätzwert ist höher als der erste.</string>
+    <string name="hormone_widget_history_lower">Der letzte dargestellte Schätzwert ist niedriger als der erste.</string>
+    <string name="hormone_widget_history_same">Der erste und der letzte dargestellte Schätzwert sind gleich.</string>
 </resources>

@@ -9,6 +9,17 @@ import java.util.Date;
 import java.util.Locale;
 
 final class HormoneWidgetLocale {
+    // Language codes stored in portable preferences before projections carried a locale tag.
+    static String fromStoredLanguage(String language) {
+        switch (language) {
+            case "": case "zh": return "zh-CN";
+            case "yue": return "zh-HK";
+            case "de": return "de-DE";
+            case "zh-TW": case "ja": case "ko": case "tr": case "ru": case "uk": return language;
+            default: return "en";
+        }
+    }
+
     static String resourceTag(String tag) {
         switch (tag) {
             case "zh-HK": return "yue-Hant-HK";
@@ -19,7 +30,10 @@ final class HormoneWidgetLocale {
     }
 
     static Context localized(Context context) {
-        String tag = HormoneWidgetOptions.language(context);
+        return localized(context, HormoneWidgetOptions.language(context));
+    }
+
+    static Context localized(Context context, String tag) {
         if (tag.isEmpty()) return context;
         Configuration config = new Configuration(context.getResources().getConfiguration());
         config.setLocale(Locale.forLanguageTag(tag));

@@ -3,6 +3,7 @@
     <string name="hormone_widget_name">ホルモン推定値</string>
     <string name="hormone_widget_refresh">タップして更新</string>
     <string name="hormone_widget_as_of">%1$s 時点</string>
+    <string name="hormone_widget_refresh_after">%1$s 以降に更新</string>
     <string name="hormone_widget_history">過去24時間</string>
     <string name="hormone_widget_settings">ウィジェット設定</string>
     <string name="hormone_widget_data">表示する値</string>
@@ -17,7 +18,7 @@
     <string name="hormone_widget_no_lab">検査結果なし</string>
     <string name="hormone_widget_unavailable">このモードでは利用できません</string>
     <string name="hormone_widget_default_theme">アプリの既定</string>
-    <string name="hormone_widget_history_higher">過去24時間：最後の値は最初より高い</string>
-    <string name="hormone_widget_history_lower">過去24時間：最後の値は最初より低い</string>
-    <string name="hormone_widget_history_same">過去24時間：最後の値は最初と同じ</string>
+    <string name="hormone_widget_history_higher">グラフの最後の推定値は最初より高くなっています。</string>
+    <string name="hormone_widget_history_lower">グラフの最後の推定値は最初より低くなっています。</string>
+    <string name="hormone_widget_history_same">グラフの最初と最後の推定値は同じです。</string>
 </resources>

@@ -95,6 +95,13 @@ public final class HrtNativeStoragePlugin extends Plugin {
         });
     }
 
+    @PluginMethod public void setHormoneWidgetLocale(PluginCall call) {
+        runOnBundledHost(call, () -> {
+            HormoneWidgetProvider.updateLanguage(getContext(), call.getData().optString("locale"), records);
+            call.resolve();
+        });
+    }
+
     public static void refreshHormoneWidget(Context context, Runnable finished) {
         IO.execute(() -> {
             try (EncryptedRecordStore store =

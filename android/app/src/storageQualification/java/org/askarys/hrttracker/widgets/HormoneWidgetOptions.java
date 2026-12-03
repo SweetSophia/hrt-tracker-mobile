@@ -65,9 +65,11 @@ final class HormoneWidgetOptions {
         return preferences(context).getString("locale", "");
     }
 
-    static void setLanguage(Context context, String locale) {
+    static boolean setLanguage(Context context, String locale) {
+        if (locale.isEmpty() || locale.equals(language(context))) return false;
         SharedPreferences options = preferences(context);
-        if (!locale.isEmpty() && !locale.equals(language(context))) options.edit().putString("locale", locale).apply();
+        options.edit().putString("locale", locale).apply();
+        return true;
     }
 
     static HormoneWidgetOptions read(Context context, int id) {

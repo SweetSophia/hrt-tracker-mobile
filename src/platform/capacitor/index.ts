@@ -24,12 +24,14 @@ interface HormoneWidgetEstimate {
 interface HrtNativeStoragePlugin {
     execute(request: NativeStorageRequest): Promise<NativeStorageResponse>;
     publishHormoneWidget(options: HormoneWidgetEstimate): Promise<void>;
+    setHormoneWidgetLocale(options: { locale: string }): Promise<void>;
 }
 
 let nativeStorage: HrtNativeStoragePlugin | undefined;
 const getNativeStorage = () => (nativeStorage ??= registerPlugin<HrtNativeStoragePlugin>(NATIVE_STORAGE_PLUGIN));
 export const publishHormoneWidget = (estimate: HormoneWidgetEstimate) =>
     getNativeStorage().publishHormoneWidget(estimate);
+export const setHormoneWidgetLocale = (locale: string) => getNativeStorage().setHormoneWidgetLocale({ locale });
 
 export function createNativeStores(): { records: RecordStore; secrets: SecretStore } {
     if (

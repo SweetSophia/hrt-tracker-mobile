@@ -3,6 +3,7 @@
     <string name="hormone_widget_name">Оценка уровня гормона</string>
     <string name="hormone_widget_refresh">Нажмите для обновления</string>
     <string name="hormone_widget_as_of">На %1$s</string>
+    <string name="hormone_widget_refresh_after">Обновите после %1$s</string>
     <string name="hormone_widget_history">Последние 24 часа</string>
     <string name="hormone_widget_settings">Настройки виджета</string>
     <string name="hormone_widget_data">Показатель</string>
@@ -17,7 +18,7 @@
     <string name="hormone_widget_no_lab">Нет результата анализа</string>
     <string name="hormone_widget_unavailable">Недоступно в этом режиме</string>
     <string name="hormone_widget_default_theme">По умолчанию</string>
-    <string name="hormone_widget_history_higher">За последние 24 часа: уровень в конце выше начального</string>
-    <string name="hormone_widget_history_lower">За последние 24 часа: уровень в конце ниже начального</string>
-    <string name="hormone_widget_history_same">За последние 24 часа: уровень в конце равен начальному</string>
+    <string name="hormone_widget_history_higher">Последнее расчётное значение на графике выше первого.</string>
+    <string name="hormone_widget_history_lower">Последнее расчётное значение на графике ниже первого.</string>
+    <string name="hormone_widget_history_same">Первое и последнее расчётные значения на графике равны.</string>
 </resources>
