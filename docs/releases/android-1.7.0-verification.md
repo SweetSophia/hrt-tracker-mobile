@@ -21,6 +21,8 @@ We exported a complete backup through Android Files. After deleting the two synt
 
 **Settings → Help → Widgets** opened offline with its bundled illustration. The APK's compiled widget metadata includes `home_screen` and `not_keyguard`.
 
+We confirmed the installed APK matched the SHA-256 above and pinned a **Scheduled dose** tile in Pixel Launcher for a due synthetic 08:00 dose. With the app in the background and no active default network, tapping **Log dose** kept the launcher in front. Reopening History showed exactly one new dose. Tapping **Undo** from the tile returned it to **Log dose**. After a cold launch, History showed the two original dose records and the widget entry was gone.
+
 ## Automated checks and screenshots
 
 Vitest passed 2,074 tests, with four expected failures and 20 skips. All six release metadata cases passed with the published 1.6.0 version as the baseline. All 156 mobile Chromium cases and 49 Android release-variant JVM tests passed. The opt-in upstream policy and renderer replay checks passed.
