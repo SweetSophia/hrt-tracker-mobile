@@ -1,6 +1,7 @@
-export type LaunchAction = 'add-dose';
+export type LaunchAction = 'add-dose' | 'overview';
 
 export function parseLaunchAction(url: string): LaunchAction | null {
+    if (url === 'hrttracker://overview') return 'overview';
     return url === 'hrttracker://add-dose' ? 'add-dose' : null;
 }
 

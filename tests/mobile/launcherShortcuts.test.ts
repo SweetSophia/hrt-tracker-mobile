@@ -34,6 +34,8 @@ beforeEach(() => {
 describe('Android launcher shortcuts', () => {
     it('accepts the exact add dose URI only', () => {
         expect(parseLaunchAction('hrttracker://add-dose')).toBe('add-dose');
+        expect(parseLaunchAction('hrttracker://overview')).toBe('overview');
+        expect(parseLaunchAction('hrttracker://overview?mode=transmasc')).toBeNull();
         for (const url of [
             'hrttracker://add-dose/',
             'hrttracker://add-dose?amount=1',

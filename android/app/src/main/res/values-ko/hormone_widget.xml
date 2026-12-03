@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="hormone_widget_name">호르몬 추정치</string>
+    <string name="hormone_widget_label">%1$s 추정치</string>
+    <string name="hormone_widget_refresh">눌러서 새로고침</string>
+    <string name="hormone_widget_as_of">%1$s 기준</string>
+    <string name="hormone_widget_history">지난 24시간</string>
+</resources>

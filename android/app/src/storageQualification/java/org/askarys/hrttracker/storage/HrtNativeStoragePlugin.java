@@ -1,5 +1,6 @@
 package org.askarys.hrttracker.storage;
 
+import android.content.Context;
 import android.net.Uri;
 import androidx.webkit.WebViewFeature;
 import com.getcapacitor.*;
@@ -9,6 +10,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import org.json.JSONException;
 import org.json.JSONObject;
+import org.askarys.hrttracker.widgets.HormoneWidgetProvider;
 
 /** Qualified bundled Android UI only. No file, alias, backend, or reset API. */
 @CapacitorPlugin(name = "HrtNativeStorage")
@@ -40,7 +42,11 @@ public final class HrtNativeStoragePlugin extends Plugin {
             && value.getPort() == -1 && value.getUserInfo() == null;
     }
 
-    @PluginMethod public void execute(PluginCall call) {
+    private interface StorageWork {
+        void run() throws Exception;
+    }
+
+    private void runOnBundledHost(PluginCall call, StorageWork work) {
         // WebMessageListener enforces origin and main-frame before this method.
         // Check the current page too, on the WebView thread, before scheduling IO.
         bridge.executeOnMainThread(() -> {
@@ -50,15 +56,13 @@ public final class HrtNativeStoragePlugin extends Plugin {
             }
             // Capacitor supplies a separately parsed options object for each call.
             // Decode its (potentially large) payload on IO, not the WebView thread.
-            final JSONObject request = call.getData();
             IO.execute(() -> {
                 if (destroyed) {
                     call.reject("Native storage unavailable.", "STORAGE_UNAVAILABLE");
                     return;
                 }
                 try {
-                    String payload = StorageBridgeProtocol.execute(request, records, secrets);
-                    call.resolve(new JSObject().put("version", 1).put("payload", payload));
+                    work.run();
                 } catch (RecordProtocol.StaleRevisionException stale) {
                     call.reject("Records changed; refresh before trying again.", "STALE_REVISION");
                 } catch (IllegalArgumentException | JSONException invalid) {
@@ -68,6 +72,36 @@ public final class HrtNativeStoragePlugin extends Plugin {
                     call.reject("Native storage unavailable; existing data preserved.", "STORAGE_UNAVAILABLE");
                 }
             });
+        });
+    }
+
+    @PluginMethod public void execute(PluginCall call) {
+        final JSONObject request = call.getData();
+        runOnBundledHost(call, () -> {
+            String payload = StorageBridgeProtocol.execute(request, records, secrets);
+            if ("commit".equals(request.optString("operation"))) {
+                try {
+                    HormoneWidgetProvider.refresh(getContext(), records, false);
+                } catch (RuntimeException | LinkageError ignored) { /* A launcher failure cannot fail an already committed save. */ }
+            }
+            call.resolve(new JSObject().put("version", 1).put("payload", payload));
+        });
+    }
+
+    @PluginMethod public void publishHormoneWidget(PluginCall call) {
+        runOnBundledHost(call, () -> {
+            HormoneWidgetProvider.publish(getContext(), call.getData(), records);
+            call.resolve();
+        });
+    }
+
+    public static void refreshHormoneWidget(Context context, Runnable finished) {
+        IO.execute(() -> {
+            try (EncryptedRecordStore store =
+                new EncryptedRecordStore(context, StorageBridgeProtocol.STORE_ID, StorageBridgeProtocol.BACKEND)) {
+                HormoneWidgetProvider.refresh(context, store, true);
+            } catch (Exception | LinkageError ignored) { /* Do not log health data. */ }
+            finally { finished.run(); }
         });
     }
 
