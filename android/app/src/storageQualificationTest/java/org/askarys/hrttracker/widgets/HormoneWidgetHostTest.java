@@ -233,6 +233,7 @@ public final class HormoneWidgetHostTest {
                 String sample = context.getString(R.string.hormone_widget_as_of,
                     HormoneWidgetLocale.estimateTimestamp(context, asOf));
                 assertEquals(sample + "\n" + deadline, time.getContentDescription().toString());
+                assertCompleteText(host.findViewById(R.id.hormone_widget_reading));
                 assertCompleteText(time);
             });
         }
@@ -338,7 +339,8 @@ public final class HormoneWidgetHostTest {
     }
 
     private static void measureCompact(Context context, View host) {
-        measure(context, host, HormoneWidgetProvider.WIDTH_DP, HormoneWidgetProvider.HEIGHT_DP);
+        // Launchers can keep these bounds for already-pinned tiles after an upgrade.
+        measure(context, host, 200, 184);
     }
 
     private static void measure(Context context, View host, int widthDp, int heightDp) {

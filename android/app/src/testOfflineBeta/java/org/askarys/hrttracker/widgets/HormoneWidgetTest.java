@@ -15,9 +15,9 @@ public final class HormoneWidgetTest {
     }
 
     @Test public void graphNeedsBothWidthAndHeight() {
-        assertFalse(HormoneWidgetGraph.fits(210, 241));
-        assertFalse(HormoneWidgetGraph.fits(199, 242));
-        assertTrue(HormoneWidgetGraph.fits(200, 242));
+        assertFalse(HormoneWidgetGraph.fits(210, 225));
+        assertFalse(HormoneWidgetGraph.fits(199, 226));
+        assertTrue(HormoneWidgetGraph.fits(200, 226));
     }
 
     @Test public void onlyFreshModelReadingsScheduleARefresh() {
