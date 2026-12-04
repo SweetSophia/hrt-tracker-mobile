@@ -193,11 +193,12 @@ public final class HormoneWidgetProvider extends AppWidgetProvider {
         return null;
     }
 
-    static int emptyLabel(JSONObject projection, HormoneWidgetOptions.Source source) {
+    static int emptyLabel(JSONObject projection, HormoneWidgetOptions.Source source, long now) {
         if (projection == null) return R.string.hormone_widget_refresh;
         if (!source.availableIn(projection.optString("mode"))) return R.string.hormone_widget_unavailable;
         if (source.lab) return R.string.hormone_widget_no_lab;
-        if (projection.optBoolean("modelReady") && readingFor(projection, source) == null)
+        if (projection.optBoolean("modelReady") && fresh(projection.optLong("publishedAt"), now)
+            && readingFor(projection, source) == null)
             return R.string.hormone_widget_no_estimate;
         return R.string.hormone_widget_refresh;
     }
@@ -225,7 +226,10 @@ public final class HormoneWidgetProvider extends AppWidgetProvider {
                 ? null : DoseWidgetAppearance.styleOf(context, options.theme);
             PendingIntent settings = PendingIntent.getActivity(context, id,
                 configure(context, id).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK), FLAGS);
-            int emptyLabel = emptyLabel(estimate, source);
+            int emptyLabel = emptyLabel(estimate, source, now);
+            if (emptyLabel == R.string.hormone_widget_no_estimate) {
+                next = Math.min(next, expiryFor(estimate.optLong("publishedAt"), now, false));
+            }
             RemoteViews compact = layout(localized, false, source, reading, emptyLabel, style, target, settings);
             JSONArray series = reading == null || source.lab ? null : reading.optJSONArray("series");
             int graphColor = followsHostTheme(style) ? Color.WHITE
