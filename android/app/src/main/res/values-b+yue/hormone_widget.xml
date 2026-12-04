@@ -7,7 +7,7 @@
     <string name="hormone_widget_history">過去 24 小時</string>
     <string name="hormone_widget_settings">小工具設定</string>
     <string name="hormone_widget_data">顯示內容</string>
-    <string name="hormone_widget_data_hint">估算值跟目前模式。化驗選項會顯示最近一次實測結果。將小組件拉高，就可以睇到估算值嘅曲線。</string>
+    <string name="hormone_widget_data_hint">估算值會跟目前模式。有估算記錄時，將小工具拉高就睇到曲線。化驗小工具只會顯示最近一次實測結果。</string>
     <string name="hormone_widget_auto">自動（總覽）</string>
     <string name="hormone_widget_estradiol">雌二醇估算值</string>
     <string name="hormone_widget_testosterone">睪酮估算值</string>

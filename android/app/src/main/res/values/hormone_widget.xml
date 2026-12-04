@@ -12,7 +12,7 @@
     <color name="hormone_widget_line">#734694</color>
     <string name="hormone_widget_settings">Widget settings</string>
     <string name="hormone_widget_data">Reading</string>
-    <string name="hormone_widget_data_hint">Estimates follow the active tracker mode. Lab choices show the latest measurement. Make the widget taller to see a graph of estimates.</string>
+    <string name="hormone_widget_data_hint">Estimates follow the active tracker mode. If an estimate has history, make the widget taller to see its graph. Lab tiles show the latest measurement without a graph.</string>
     <string name="hormone_widget_auto">Automatic (Overview)</string>
     <string name="hormone_widget_estradiol">Estradiol estimate</string>
     <string name="hormone_widget_testosterone">Testosterone estimate</string>

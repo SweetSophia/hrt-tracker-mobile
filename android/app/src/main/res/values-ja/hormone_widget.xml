@@ -7,7 +7,7 @@
     <string name="hormone_widget_history">過去24時間</string>
     <string name="hormone_widget_settings">ウィジェット設定</string>
     <string name="hormone_widget_data">表示する値</string>
-    <string name="hormone_widget_data_hint">推定値は現在のモードに従います。検査値は最新の測定結果です。ウィジェットを縦に広げると、推定値のグラフを表示できます。</string>
+    <string name="hormone_widget_data_hint">推定値は現在のモードに従います。推定値の履歴がある場合は、ウィジェットを縦に広げるとグラフを表示できます。検査値のウィジェットには最新の測定結果のみが表示されます。</string>
     <string name="hormone_widget_auto">自動（概要）</string>
     <string name="hormone_widget_estradiol">エストラジオール推定値</string>
     <string name="hormone_widget_testosterone">テストステロン推定値</string>

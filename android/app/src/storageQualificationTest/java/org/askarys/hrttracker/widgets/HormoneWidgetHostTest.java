@@ -290,10 +290,10 @@ public final class HormoneWidgetHostTest {
 
     @Test public void uninitializedLabAndGraphTrendHaveDistinctLabels() throws Exception {
         assertEquals(R.string.hormone_widget_refresh,
-            HormoneWidgetProvider.emptyLabel(null, HormoneWidgetOptions.Source.ESTRADIOL_LAB, MODEL_TIME));
+            HormoneWidgetProvider.emptyState(null, HormoneWidgetOptions.Source.ESTRADIOL_LAB, MODEL_TIME).label());
         JSONObject snapshot = new JSONObject().put("mode", "transfem");
         assertEquals(R.string.hormone_widget_no_lab,
-            HormoneWidgetProvider.emptyLabel(snapshot, HormoneWidgetOptions.Source.ESTRADIOL_LAB, MODEL_TIME));
+            HormoneWidgetProvider.emptyState(snapshot, HormoneWidgetOptions.Source.ESTRADIOL_LAB, MODEL_TIME).label());
         assertEquals(R.string.hormone_widget_history_higher,
             HormoneWidgetGraph.description(new JSONArray("[[0,0],[1,1]]")));
         assertEquals(R.string.hormone_widget_history_lower,
@@ -302,27 +302,26 @@ public final class HormoneWidgetHostTest {
             HormoneWidgetGraph.description(new JSONArray("[[0,1],[0.5,0],[1,1]]")));
     }
 
-    @Test public void completedModelWithoutAnEstimateHasItsOwnStatus() throws Exception {
+    @Test public void completedModelWithoutAnEstimateShowsStatusUntilItsRefreshDeadline() throws Exception {
         var source = HormoneWidgetOptions.Source.CYPROTERONE;
         JSONObject snapshot = update(MODEL_TIME, false, new JSONObject());
         long expiresAt = MODEL_TIME + 60 * 60_000L;
-        assertEquals(R.string.hormone_widget_refresh, HormoneWidgetProvider.emptyLabel(null, source, MODEL_TIME));
-        assertEquals(R.string.hormone_widget_refresh, HormoneWidgetProvider.emptyLabel(snapshot, source, MODEL_TIME));
+        var refresh = new HormoneWidgetProvider.EmptyState(R.string.hormone_widget_refresh, Long.MAX_VALUE);
+        assertEquals(refresh, HormoneWidgetProvider.emptyState(null, source, MODEL_TIME));
+        assertEquals(refresh, HormoneWidgetProvider.emptyState(snapshot, source, MODEL_TIME));
         snapshot.put("modelReady", true);
         snapshot = new JSONObject(snapshot.toString());
-        assertEquals(R.string.hormone_widget_no_estimate,
-            HormoneWidgetProvider.emptyLabel(snapshot, source, expiresAt - 1));
-        assertEquals(R.string.hormone_widget_refresh,
-            HormoneWidgetProvider.emptyLabel(snapshot, source, expiresAt));
-        assertEquals(R.string.hormone_widget_no_lab,
-            HormoneWidgetProvider.emptyLabel(snapshot, HormoneWidgetOptions.Source.ESTRADIOL_LAB, expiresAt));
+        assertEquals(new HormoneWidgetProvider.EmptyState(R.string.hormone_widget_no_estimate, expiresAt),
+            HormoneWidgetProvider.emptyState(snapshot, source, expiresAt - 1));
+        assertEquals(refresh, HormoneWidgetProvider.emptyState(snapshot, source, expiresAt));
+        assertEquals(new HormoneWidgetProvider.EmptyState(R.string.hormone_widget_no_lab, Long.MAX_VALUE),
+            HormoneWidgetProvider.emptyState(snapshot, HormoneWidgetOptions.Source.ESTRADIOL_LAB, expiresAt - 1));
         // A reading still in the snapshot may simply be expired and need a refresh.
         snapshot.getJSONObject("readings").put(source.key, reading("1.2 ng/mL", MODEL_TIME));
-        assertEquals(R.string.hormone_widget_refresh,
-            HormoneWidgetProvider.emptyLabel(snapshot, source, expiresAt));
+        assertEquals(refresh, HormoneWidgetProvider.emptyState(snapshot, source, expiresAt));
         snapshot.put("mode", "transmasc");
-        assertEquals(R.string.hormone_widget_unavailable,
-            HormoneWidgetProvider.emptyLabel(snapshot, source, expiresAt));
+        assertEquals(new HormoneWidgetProvider.EmptyState(R.string.hormone_widget_unavailable, Long.MAX_VALUE),
+            HormoneWidgetProvider.emptyState(snapshot, source, expiresAt - 1));
     }
 
     private static JSONObject update(long time, boolean ready, JSONObject readings) throws Exception {

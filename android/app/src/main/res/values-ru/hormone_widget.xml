@@ -7,7 +7,7 @@
     <string name="hormone_widget_history">Последние 24 часа</string>
     <string name="hormone_widget_settings">Настройки виджета</string>
     <string name="hormone_widget_data">Показатель</string>
-    <string name="hormone_widget_data_hint">Оценки зависят от активного режима. Лабораторные значения показывают последний анализ. Увеличьте высоту виджета, чтобы увидеть график оценок.</string>
+    <string name="hormone_widget_data_hint">Оценки зависят от активного режима. Если есть история оценок, увеличьте высоту виджета, чтобы увидеть график. Виджет анализов показывает только последний результат.</string>
     <string name="hormone_widget_auto">Автоматически (обзор)</string>
     <string name="hormone_widget_estradiol">Оценка эстрадиола</string>
     <string name="hormone_widget_testosterone">Оценка тестостерона</string>
