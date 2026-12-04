@@ -349,24 +349,33 @@ describe('scheduled dose widgets', () => {
         const rules = scheduleDoseReminders('transfem', saved.data.plan, saved.data.events, now);
         expect(rules.find(rule => rule.minuteOfDay === 20 * 60)?.excludedDays).toEqual([reminderDay(now)]);
         expect(rules.find(rule => rule.minuteOfDay === 8 * 60)?.excludedDays).toEqual([]);
-        expect(apply(saved.after, log, now + 1).result).toBe('stale');
-        expect(apply(saved.after, { ...log, kind: 'undo', eventId }, now + 2).data.events).toEqual([]);
+        const duplicate = apply(saved.after, log, now + 1);
+        expect(duplicate.result).toBe('stale');
+        expect(duplicate.data).toEqual(saved.data);
+        const undone = apply(saved.after, { ...log, kind: 'undo', eventId }, now + 2);
+        expect(undone.result).toBe('saved');
+        expect(undone.data.events).toEqual([]);
+        expect(undone.data.plan[0].outcomes ?? []).toEqual([]);
     });
 
     it('ignores stale or future dates, changed medications, other modes and entries already covered by History', () => {
         const log: WidgetMutation = { key, slot: morning, kind: 'log' };
+        const manual = planEvent(pill, 'from-history', at('08:00'));
         for (const [ctx, now] of [
             [context(), at('00:00') - 1],
             [context(), at('00:00') + 86400000],
             [context({ ...pill, ester: Ester.CPA }), at('08:01')],
             [context(pill, [], 'transmasc'), at('08:01')],
-        ] as const)
-            expect(apply(ctx, log, now).data.events).toHaveLength(0);
-        const manual = planEvent(pill, 'from-history', at('08:00'));
-        expect(apply(context(pill, [manual]), log, at('08:01')).data.events).toEqual([manual]);
-        expect(
-            apply(context(pill, [manual]), { ...log, kind: 'undo', eventId: 'from-history' }, at('08:01')).data.events,
-        ).toEqual([manual]);
+            [context(pill, [manual]), at('08:01')],
+        ] as const) {
+            const rejected = apply(ctx, log, now);
+            expect(rejected.result).toBe('stale');
+            expect(rejected.data).toEqual(readRecordState(ctx));
+        }
+        const before = context(pill, [manual]);
+        const rejectedUndo = apply(before, { ...log, kind: 'undo', eventId: 'from-history' }, at('08:01'));
+        expect(rejectedUndo.result).toBe('stale');
+        expect(rejectedUndo.data).toEqual(readRecordState(before));
     });
     it('leaves imported records alone when an event ID is ambiguous', () => {
         const log: WidgetMutation = { key, slot: evening, kind: 'log' };
