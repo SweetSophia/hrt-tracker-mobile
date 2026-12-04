@@ -32,7 +32,10 @@ export function planWidgetMutation(
         const deleted = planEdit(context, { kind: 'events', action: 'delete', ids }, now);
         return stagePlanAndEvents(context, [...unlinked.changes, ...deleted.changes], 'saved');
     }
-    if (row.status !== 'pending' || row.scheduledEvent || row.ms > now) return unchanged('stale');
+    if (row.status !== 'pending' || row.scheduledEvent) return unchanged('stale');
+    const today = localPlanDay(now);
+    // A nominal slot carried across midnight by a clock change still waits until it is due.
+    if (row.ms > now && (row.day !== today || localPlanDay(row.ms) !== today)) return unchanged('stale');
     const needsReview = reviewAt !== null && reviewAt <= now;
     switch (action.kind) {
         case 'log':

@@ -45,6 +45,8 @@ public class DoseWidgetAgendaTest {
         JSONObject recurring = new JSONObject().put("rules", new JSONArray()
             .put(rule(march28, 1, 23 * 60 + 30)).put(rule(march28, 1, 8 * 60)));
         for (JSONObject item : new JSONObject[]{legacy, recurring}) {
+            long beforeMidnight = carried - 60 * MINUTE;
+            assertEquals("upcoming", DoseWidgetState.primary(at(item, "23:30", beforeMidnight), beforeMidnight));
             assertEquals("upcoming", DoseWidgetState.primary(at(item, "23:30", carried - MINUTE), carried - MINUTE));
             JSONObject row = at(item, "23:30", carried + MINUTE);
             assertEquals("2026-03-28T23:30", row.getString("slot"));
@@ -74,7 +76,7 @@ public class DoseWidgetAgendaTest {
             assertEquals("review", DoseWidgetState.primary(am, evening));
             JSONObject pm = at(item, "20:00", morning);
             assertEquals(dates[i] + "T20:00", pm.getString("slot"));
-            assertEquals("upcoming", DoseWidgetState.primary(pm, morning));
+            assertEquals("log", DoseWidgetState.primary(pm, evening - 60 * MINUTE));
             assertEquals("log", DoseWidgetState.primary(pm, evening));
         }
     }
@@ -94,7 +96,7 @@ public class DoseWidgetAgendaTest {
         assertTrue(DoseWidgetState.hasTime(moved, "08:00"));
         assertEquals("Example", moved.getString("label"));
         assertEquals(due, at(moved, "08:00", due - MINUTE).getLong("ms"));
-        assertEquals("upcoming", DoseWidgetState.primary(at(moved, "08:00", due - MINUTE), due - MINUTE));
+        assertEquals("log", DoseWidgetState.primary(at(moved, "08:00", due - MINUTE), due - MINUTE));
         assertEquals("log", DoseWidgetState.primary(at(moved, "08:00", due), due));
         assertEquals("skipped", DoseWidgetState.primary(at(moved, "20:00", due), due));
         moved.getJSONArray("historyAt").put(due - MINUTE);
@@ -166,7 +168,7 @@ public class DoseWidgetAgendaTest {
         JSONObject stored = pending("2026-04-06T08:00", due).put("changes", new JSONArray().put(change));
         JSONObject item = new JSONObject().put("rows", new JSONArray().put(stored));
         JSONObject before = at(item, "08:00", early - 1);
-        assertEquals("upcoming", DoseWidgetState.primary(before, early - 1));
+        assertEquals("log", DoseWidgetState.primary(before, early - 1));
         assertEquals(early, DoseWidgetProvider.nextRefreshAt(before, early - 1, Long.MAX_VALUE));
         JSONObject after = at(item, "08:00", early);
         assertEquals("logged", DoseWidgetState.primary(after, early));

@@ -36,7 +36,7 @@ export const HELP_COPY: Record<Lang, Record<HelpCopyKey, string>> = {
             '为早晨的剂量加一个格子，再为晚上的剂量加一个格子。每个格子保留自己的药物和本地时间。改其中一个，不会改另一个。',
         'help.widgets.log.title': '记录、撤销和编辑',
         'help.widgets.log.body':
-            '格子上的时间到了之后，点一下即可记录这一次用药。比这个时间更早的点按不会记录。如果记录里已经有这一次，格子不会再加一条。撤销会去掉从小组件记下的那一条，但只在这条记录还没被改过的时候。编辑会修改这条记录，改过之后就不能再撤销。',
+            '今天提前用药也可以直接记。实际用药后点一下小组件，应用会按当时的时间记录。如果记录里已经有这一次，格子不会再加一条。撤销会去掉从小组件记下的那一条，但只在这条记录还没被改过的时候。编辑会修改这条记录，改过之后就不能再撤销。',
         'help.widgets.review.title': '较早的一次还没记录',
         'help.widgets.review.body':
             '如果到了较晚的计划时间，较早的格子还没记录，再点较早的格子不会直接记下，而会变成待核对。你可以填上实际服用的时间，跳过这一次，或者先留着不改。填上的时间要在同一天，而且不能晚于现在。较晚的格子仍然可以单独记录。',
@@ -57,7 +57,7 @@ export const HELP_COPY: Record<Lang, Record<HelpCopyKey, string>> = {
             '為早晨的劑量加一個方格，再為晚上的劑量加一個方格。每個方格保留自己的藥物和本地時間。改其中一個，不會改另一個。',
         'help.widgets.log.title': '記錄、復原和編輯',
         'help.widgets.log.body':
-            '方格上的時間到了之後，點一下就會記錄這一次用藥。比這個時間更早的點按不會記錄。如果記錄裡已經有這一次，方格不會再加一筆。復原會去掉從小工具記下的那一筆，但只在這筆記錄還沒被改過的時候。編輯會修改這筆記錄，改過之後就不能再復原。',
+            '今天提早用藥也可以直接記錄。實際用藥後點一下小工具，App 會記下當時的時間。如果記錄裡已經有這一次，方格不會再加一筆。復原會去掉從小工具記下的那一筆，但只在這筆記錄還沒被改過的時候。編輯會修改這筆記錄，改過之後就不能再復原。',
         'help.widgets.review.title': '較早的一次還沒記錄',
         'help.widgets.review.body':
             '如果到了較晚的預定時間，較早的方格還沒記錄，再點較早的方格不會直接記下，而會改為待核對。你可以填上實際服用的時間，略過這一次，或先留著不改。填上的時間要在同一天，而且不能晚於現在。較晚的方格仍然可以單獨記錄。',
@@ -78,7 +78,7 @@ export const HELP_COPY: Record<Lang, Record<HelpCopyKey, string>> = {
             '朝早嗰劑加一個格，夜晚嗰劑再加一個格。每個格保留自己嘅藥同本地時間。改其中一個，唔會改另一個。',
         'help.widgets.log.title': '記錄、復原同編輯',
         'help.widgets.log.body':
-            '格上面嘅時間到咗之後，點一下就會記錄呢一次用藥。未到時間就點，唔會記錄。如果記錄入面已經有呢一次，個格唔會再加一筆。復原會刪走從小工具記下嘅嗰筆，但只係喺呢筆記錄未改過嘅時候。編輯會改呢筆記錄，改咗之後就唔可以再復原。',
+            '今日早咗食藥都可以直接記低。食完藥撳一下小工具，就會記低當時嘅時間。如果記錄入面已經有呢一次，個格唔會再加一筆。復原會刪走從小工具記下嘅嗰筆，但只係喺呢筆記錄未改過嘅時候。編輯會改呢筆記錄，改咗之後就唔可以再復原。',
         'help.widgets.review.title': '早啲嗰次未記錄',
         'help.widgets.review.body':
             '如果到咗遲啲嘅預定時間，早啲嗰格仲未記錄，再點早啲嗰格唔會直接記下，而會變成待核對。你可以填返實際食藥嘅時間，跳過呢一次，或者先留住唔改。填嘅時間要係同一日，而且唔可以遲過而家。遲啲嗰格仍然可以自己記錄。',
@@ -101,7 +101,7 @@ export const HELP_COPY: Record<Lang, Record<HelpCopyKey, string>> = {
             'Add a tile for the morning dose and another for the evening dose. Each tile keeps its own medication and local time. Changing one tile does not change the other.',
         'help.widgets.log.title': 'Log, undo, and edit',
         'help.widgets.log.body':
-            'When the time for a tile has arrived, tap it once to log that dose. A tap before that time does not log it. If the dose is already in your records, the tile does not add another. Undo removes the log made from the widget, and only while that record is still unchanged. Edit changes the record, and Undo is no longer available after that edit.',
+            'After taking today’s dose, tap the tile once to log the actual time, even if you took it early. If the dose is already in your records, the tile does not add another. Undo removes the log made from the widget, and only while that record is still unchanged. Edit changes the record, and Undo is no longer available after that edit.',
         'help.widgets.review.title': 'When an earlier dose is still open',
         'help.widgets.review.body':
             'If a later scheduled time arrives and an earlier tile has not been logged, tapping that earlier tile does not log it and moves it to Review. From Review you can enter the time you actually took it, skip it, or leave it unchanged. The time you enter has to be on that same day, and it cannot be later than now. The later tile can still be logged on its own.',
@@ -124,7 +124,7 @@ export const HELP_COPY: Record<Lang, Record<HelpCopyKey, string>> = {
             'Füge eine Kachel für die Morgendosis hinzu und eine weitere für die Abenddosis. Jede Kachel behält ihr Medikament und ihre lokale Uhrzeit. Eine Änderung an der einen lässt die andere unverändert.',
         'help.widgets.log.title': 'Eintragen, rückgängig machen und bearbeiten',
         'help.widgets.log.body':
-            'Wenn die Uhrzeit einer Kachel erreicht ist, tippe einmal darauf, um diese Dosis einzutragen. Ein Tippen davor trägt nichts ein. Steht die Dosis schon in deinen Einträgen, fügt die Kachel keinen weiteren hinzu. Rückgängig entfernt den Eintrag aus dem Widget, solange dieser Eintrag unverändert ist. Bearbeiten ändert den Eintrag, und danach gibt es kein Rückgängig mehr.',
+            'Tippe nach der heutigen Einnahme einmal auf die Kachel, um die tatsächliche Uhrzeit einzutragen, auch wenn du die Dosis früher genommen hast. Steht die Dosis schon in deinen Einträgen, fügt die Kachel keinen weiteren hinzu. Rückgängig entfernt den Eintrag aus dem Widget, solange dieser Eintrag unverändert ist. Bearbeiten ändert den Eintrag, und danach gibt es kein Rückgängig mehr.',
         'help.widgets.review.title': 'Wenn eine frühere Dosis noch offen ist',
         'help.widgets.review.body':
             'Wenn eine spätere geplante Uhrzeit erreicht ist und eine frühere Kachel nicht eingetragen wurde, führt ein Tippen auf die frühere Kachel nicht zum Eintrag, sondern zur Überprüfung. Du kannst die Uhrzeit eintragen, zu der du sie tatsächlich genommen hast, sie überspringen oder unverändert lassen. Die Uhrzeit muss am selben Tag liegen und darf nicht nach der aktuellen Zeit liegen. Die spätere Kachel kannst du weiterhin für sich eintragen.',
@@ -146,7 +146,7 @@ export const HELP_COPY: Record<Lang, Record<HelpCopyKey, string>> = {
             '朝の服薬にタイルをひとつ、夜の服薬にもうひとつ追加します。各タイルは自分の薬と現地時刻を保ちます。一方を変えても、もう一方は変わりません。',
         'help.widgets.log.title': '記録、取り消し、編集',
         'help.widgets.log.body':
-            'タイルの時刻になったら、一度タップしてその服薬を記録します。それより前のタップでは記録されません。その服薬がすでに記録にある場合、タイルは追加しません。取り消しは、ウィジェットから記録した分を、その記録が未変更のあいだだけ取り消します。編集すると記録が変わり、その後は取り消せません。',
+            '今日の分を服用したら、タイルを一度タップすると実際の服用時刻を記録できます。予定より早く服用した場合も使えます。その服薬がすでに記録にある場合、タイルは追加しません。取り消しは、ウィジェットから記録した分を、その記録が未変更のあいだだけ取り消します。編集すると記録が変わり、その後は取り消せません。',
         'help.widgets.review.title': '前の服薬がまだ未記録のとき',
         'help.widgets.review.body':
             'あとの予定時刻になっても前のタイルが未記録なら、前のタイルをタップしてもすぐには記録されず、確認になります。実際に飲んだ時刻を入力する、その回をスキップする、そのまま残す、のいずれかを選べます。入力する時刻は同じ日で、今より後にはできません。あとのタイルは別に記録できます。',
@@ -168,7 +168,7 @@ export const HELP_COPY: Record<Lang, Record<HelpCopyKey, string>> = {
             '아침 복용에 타일을 하나 두고, 저녁 복용에 타일을 하나 더 두세요. 각 타일은 자신의 약과 현지 시각을 유지해요. 하나를 바꿔도 다른 하나는 바뀌지 않아요.',
         'help.widgets.log.title': '기록, 실행 취소, 편집',
         'help.widgets.log.body':
-            '타일의 시각이 되면 한 번 눌러 그 복용을 기록해요. 그 시각보다 이른 누름은 기록되지 않아요. 그 복용이 이미 기록에 있으면 타일은 또 추가하지 않아요. 실행 취소는 위젯에서 남긴 기록을, 그 기록이 바뀌기 전까지만 지워요. 편집하면 기록이 바뀌고, 그 뒤에는 실행 취소할 수 없어요.',
+            '오늘 복용분을 복용한 뒤 타일을 한 번 누르면 실제 복용 시간이 기록돼요. 예정 시간보다 일찍 복용한 경우에도 기록할 수 있어요. 그 복용이 이미 기록에 있으면 타일은 또 추가하지 않아요. 실행 취소는 위젯에서 남긴 기록을, 그 기록이 바뀌기 전까지만 지워요. 편집하면 기록이 바뀌고, 그 뒤에는 실행 취소할 수 없어요.',
         'help.widgets.review.title': '앞선 복용이 아직 기록되지 않았을 때',
         'help.widgets.review.body':
             '나중 예정 시각이 되었는데 앞선 타일이 기록되지 않았다면, 앞선 타일을 눌러도 바로 기록되지 않고 확인으로 바뀌어요. 실제로 복용한 시각을 입력하거나, 그 회를 건너뛰거나, 그대로 둘 수 있어요. 입력한 시각은 같은 날이어야 하고, 지금보다 늦을 수 없어요. 나중 타일은 따로 기록할 수 있어요.',
@@ -191,7 +191,7 @@ export const HELP_COPY: Record<Lang, Record<HelpCopyKey, string>> = {
             'Sabah dozu için bir kutucuk, akşam dozu için bir kutucuk daha ekleyin. Her kutucuk kendi ilacını ve yerel saatini tutar. Birini değiştirmek diğerini değiştirmez.',
         'help.widgets.log.title': 'Kaydetme, geri alma ve düzenleme',
         'help.widgets.log.body':
-            'Kutucuğun saati geldiğinde, o dozu kaydetmek için bir kez dokunun. Bu saatten önceki bir dokunuş kayıt oluşturmaz. Doz kayıtlarda zaten varsa kutucuk bir tane daha eklemez. Geri al, widget’tan kaydedilen kaydı yalnızca o kayıt değişmeden duruyorsa siler. Düzenle kaydı değiştirir ve bundan sonra geri alma kullanılamaz.',
+            'Bugünkü dozunuzu aldıktan sonra, planlanan saatten önce almış olsanız bile, gerçek saati kaydetmek için kutucuğa bir kez dokunun. Doz kayıtlarda zaten varsa kutucuk bir tane daha eklemez. Geri al, widget’tan kaydedilen kaydı yalnızca o kayıt değişmeden duruyorsa siler. Düzenle kaydı değiştirir ve bundan sonra geri alma kullanılamaz.',
         'help.widgets.review.title': 'Önceki doz hâlâ açıkken',
         'help.widgets.review.body':
             'Daha sonraki planlanan saat geldiğinde önceki kutucuk kaydedilmemişse, önceki kutucuğa dokunmak dozu hemen kaydetmez ve gözden geçirmeye alır. İlacı gerçekten aldığınız saati girebilir, o dozu atlayabilir veya olduğu gibi bırakabilirsiniz. Girilen saat aynı güne ait olmalı ve şu andan sonra olmamalıdır. Sonraki kutucuk ayrıca kaydedilebilir.',
@@ -214,7 +214,7 @@ export const HELP_COPY: Record<Lang, Record<HelpCopyKey, string>> = {
             'Добавьте плитку для утреннего приёма и ещё одну для вечернего. Каждая плитка хранит своё лекарство и своё местное время. Изменение одной не меняет другую.',
         'help.widgets.log.title': 'Запись, отмена и правка',
         'help.widgets.log.body':
-            'Когда время плитки наступило, нажмите её один раз, чтобы записать этот приём. Нажатие раньше этого времени ничего не записывает. Если приём уже есть в записях, плитка не добавляет ещё один. «Отменить» убирает запись, сделанную из виджета, только пока эта запись не изменена. «Изменить» меняет запись, и после этого отмена уже недоступна.',
+            'Приняв сегодняшнюю дозу, нажмите плитку один раз, чтобы записать фактическое время приёма, даже если вы приняли её раньше запланированного. Если приём уже есть в записях, плитка не добавляет ещё один. «Отменить» убирает запись, сделанную из виджета, только пока эта запись не изменена. «Изменить» меняет запись, и после этого отмена уже недоступна.',
         'help.widgets.review.title': 'Если более ранний приём ещё не записан',
         'help.widgets.review.body':
             'Если наступает более позднее запланированное время, а более ранняя плитка не записана, нажатие на раннюю плитку не создаёт запись, а переводит её на проверку. Можно ввести время, когда вы действительно приняли дозу, пропустить её или оставить без изменений. Введённое время должно относиться к тому же дню и не может быть позже текущего. Более позднюю плитку по-прежнему можно записать отдельно.',
@@ -237,7 +237,7 @@ export const HELP_COPY: Record<Lang, Record<HelpCopyKey, string>> = {
             'Додайте плитку для ранкового прийому і ще одну для вечірнього. Кожна плитка зберігає свій препарат і свій місцевий час. Зміна однієї не змінює іншу.',
         'help.widgets.log.title': 'Запис, скасування і редагування',
         'help.widgets.log.body':
-            'Коли час плитки настав, натисніть її один раз, щоб записати цей прийом. Натискання раніше цього часу нічого не записує. Якщо прийом уже є в записах, плитка не додає ще один. «Скасувати» прибирає запис, зроблений із віджета, лише доки цей запис не змінено. «Редагувати» змінює запис, і після цього скасування вже недоступне.',
+            'Після прийому сьогоднішньої дози натисніть плитку один раз, щоб записати фактичний час прийому, навіть якщо ви прийняли її раніше запланованого. Якщо прийом уже є в записах, плитка не додає ще один. «Скасувати» прибирає запис, зроблений із віджета, лише доки цей запис не змінено. «Редагувати» змінює запис, і після цього скасування вже недоступне.',
         'help.widgets.review.title': 'Якщо раніший прийом ще не записано',
         'help.widgets.review.body':
             'Якщо настає пізніший запланований час, а ранішу плитку не записано, натискання на ранішу плитку не створює запис, а переводить її на перевірку. Можна ввести час, коли ви справді прийняли дозу, пропустити її або залишити без змін. Введений час має припадати на той самий день і не може бути пізнішим за поточний. Пізнішу плитку й далі можна записати окремо.',
