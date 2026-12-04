@@ -13,6 +13,7 @@ English · [简体中文](./README.zh-CN.md)
 - **Offline dose reminders.** Turn on **Dose reminders** in **Settings → General** and allow notifications. The app schedules reminders for your active tracker mode. Notifications use generic text to keep medication names and doses private. Tap a reminder to review the matching dose before logging it. Android may deliver reminders late when precise timing is unavailable. Tap **Allow precise timing** when shown to open Android's alarm permission settings.
 - **Edit a dose from Overview.** Tap **Edit** next to the logging button to record the dose or patch release rate you used for that entry.
 - **Home-screen dose widgets.** Pin a tile for each medication and scheduled time, including separate morning and evening tiles for the same medication. Tap **Log dose** after taking today’s dose to record the actual time, including when you take it early. Dose reminders are optional. You can undo an unchanged widget entry, open a logged dose to edit, or tap **Review dose** when an earlier dose needs attention. Each tile has four background choices. See **Settings → Help → Widgets** for setup.
+- **Home-screen hormone widget.** Choose an estimated level or your latest supported lab result. Keep an estimate tile compact for a quick reading or make it taller to show the last 24 hours when graph data is available. Each widget has its own data source and background.
 - **Charts and planning.** View estimated hormone levels over time, compare estimates with labs, and use medication plans, supplies, and what-if forecasts. When logging a patch change, you can record removing the previous patch in the same step.
 
 ### Records and exports
@@ -31,7 +32,7 @@ English · [简体中文](./README.zh-CN.md)
 
 ## Download for Android
 
-[Download the signed Android APK (1.7.1)](https://github.com/SweetSophia/hrt-tracker-mobile/releases/download/android-v1.7.1/hrt-tracker-1.7.1.apk) · [Release notes in English and Simplified Chinese](https://github.com/SweetSophia/hrt-tracker-mobile/releases/tag/android-v1.7.1)
+[Download the signed Android APK (1.8.0)](https://github.com/SweetSophia/hrt-tracker-mobile/releases/download/android-v1.8.0/hrt-tracker-1.8.0.apk) · [Release notes in English and Simplified Chinese](https://github.com/SweetSophia/hrt-tracker-mobile/releases/tag/android-v1.8.0)
 
 HRT Tracker runs on Android 7.0 or newer. The shortcut requires Android 7.1 or newer and a compatible launcher. To update an earlier signed release or the private **HRT Tracker** beta, open the APK and choose **Update**. The Android package ID is `org.askarys.hrttracker`. An iPhone version is planned.
 
