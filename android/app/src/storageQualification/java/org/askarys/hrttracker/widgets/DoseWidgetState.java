@@ -104,6 +104,10 @@ final class DoseWidgetState {
                 return true;
         return false;
     }
+    static boolean hasQuickLog(JSONObject item) {
+        return item != null && item.optJSONObject("quickLog") != null;
+    }
+
     static JSONObject row(JSONObject item, String time, long now) throws JSONException {
         if (QUICK_LOG.equals(time)) return QuickDoseWidgetAgenda.select(item, now, TimeZone.getDefault());
         return DoseWidgetAgenda.select(item, time, now, TimeZone.getDefault());

@@ -1,5 +1,8 @@
+import { sha256 } from '@noble/hashes/sha2.js';
+import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils.js';
 import { v5 as uuidv5 } from 'uuid';
 import { Route, type DoseEvent, type HRTMode } from '../domain/types';
+import { canonical } from './backupRecords';
 import type { PlanItem } from './plan';
 import {
     followingPlanDay,
@@ -53,6 +56,17 @@ export const widgetKey = (mode: HRTMode, item: PlanItem) =>
     uuidv5(JSON.stringify([mode, item.id, item.route, item.ester]), WIDGET_NAMESPACE);
 export const widgetRemovalId = (eventId: string) => uuidv5(JSON.stringify(['removal', eventId]), WIDGET_NAMESPACE);
 
+function widgetUndoContentHash(records: readonly DoseEvent[]) {
+    const contents = records.map(({ id, route, timeH, doseMG, ester, extras, patchApplicationId }) =>
+        canonical([id, route, timeH, doseMG, ester, extras, patchApplicationId ?? null]),
+    );
+    return bytesToHex(sha256(utf8ToBytes(JSON.stringify(contents.sort()))));
+}
+
+export function createWidgetUndoReceipt(savedAt: number, records: readonly DoseEvent[]): WidgetUndoReceipt {
+    return { savedAt, pairedRemoval: records.length === 2, contentHash: widgetUndoContentHash(records) };
+}
+
 /** Undo is available only for the exact, still-unedited records created together by this widget save. */
 export function widgetUndoIds(item: PlanItem, row: PlanOccurrenceRow, events: DoseEvent[]): string[] | undefined {
     const event = row.event;
@@ -62,24 +76,32 @@ export function widgetUndoIds(item: PlanItem, row: PlanOccurrenceRow, events: Do
 }
 
 function widgetUndoRecordIds(receipt: WidgetUndoReceipt, event: DoseEvent, events: DoseEvent[]): string[] | undefined {
-    if (event.updatedAt !== receipt.savedAt) return;
+    if (!receipt.contentHash || event.updatedAt !== receipt.savedAt) return;
     // Records-only imports can contain duplicate IDs. A bulk delete with that ID would remove both.
     if (events.filter(candidate => candidate.id === event.id).length !== 1) return;
-    if (!receipt.pairedRemoval) return [event.id];
-    const id = widgetRemovalId(event.id);
-    const matches = events.filter(candidate => candidate.id === id);
-    if (matches.length !== 1) return;
-    const removal = matches[0];
     if (
-        event.route !== Route.patchApply ||
-        removal?.route !== Route.patchRemove ||
-        removal.ester !== event.ester ||
-        removal.timeH !== event.timeH ||
-        removal.updatedAt !== receipt.savedAt ||
-        !removal.patchApplicationId
+        event.route === Route.patchApply &&
+        events.some(candidate => candidate.route === Route.patchRemove && candidate.patchApplicationId === event.id)
     )
         return;
-    return [event.id, removal.id];
+    const saved = [event];
+    if (receipt.pairedRemoval) {
+        const id = widgetRemovalId(event.id);
+        const matches = events.filter(candidate => candidate.id === id);
+        if (matches.length !== 1) return;
+        const removal = matches[0];
+        if (
+            event.route !== Route.patchApply ||
+            removal.route !== Route.patchRemove ||
+            removal.ester !== event.ester ||
+            removal.timeH !== event.timeH ||
+            removal.updatedAt !== receipt.savedAt ||
+            !removal.patchApplicationId
+        )
+            return;
+        saved.push(removal);
+    }
+    if (receipt.contentHash === widgetUndoContentHash(saved)) return saved.map(record => record.id);
 }
 
 export function quickWidgetUndo(item: PlanItem, events: DoseEvent[], now: number) {

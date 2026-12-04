@@ -17,6 +17,7 @@ import {
     inspectCompleteBackupBundle,
     mergeCompleteBackupBundleToStorage,
     readPortablePreferences,
+    replaceCompleteBackupBundleToStorage,
     sanitizePortablePreferences,
     type CompleteBackupActive,
     type CompleteBackupBundle,
@@ -34,7 +35,10 @@ import {
 } from '../src/utils/syncMerge';
 import { normalizePlanItem, regimensFromPlan } from '../src/utils/plan';
 import { planCompleteBackup } from '../src/records';
-import { namespacesFor, PORTABLE_PREFERENCE_KEYS, type RecordScope } from '../src/records/scope';
+import { namespacesFor, PORTABLE_PREFERENCE_KEYS, recordNamespace, type RecordScope } from '../src/records/scope';
+import { planWidgetMutation } from '../src/records/widgetCommands';
+import { createWidgetUndoReceipt, quickWidgetUndo, widgetKey, widgetRemovalId } from '../src/utils/doseWidgets';
+import { quickLogSlot } from '../src/utils/quickDoseWidget';
 import type { RecordContext } from '../src/records/snapshot';
 import type { StoreSnapshots } from '../src/platform/contracts';
 import { WebRecordStore } from '../src/platform/web/recordStore';
@@ -965,6 +969,210 @@ describe('complete backup bundle data layer', () => {
             expect(backedUpAgain.modes.transfem.plan).toEqual([fem]);
             expect(backedUpAgain.modes.transmasc.plan).toEqual([masc]);
         }
+    });
+
+    describe('Quick Log Undo receipts', () => {
+        const pillEvent = event('quick-pill', { timeH: NOW / 3_600_000, updatedAt: NOW });
+        const patchEvent = event('quick-patch', {
+            route: Route.patchApply,
+            timeH: NOW / 3_600_000,
+            updatedAt: NOW,
+            doseMG: 0,
+            extras: { releaseRateUGPerDay: 50, patchWearH: 168 },
+        });
+        const removalId = widgetRemovalId(patchEvent.id);
+        const oldPatch = { ...patchEvent, id: 'old-patch', timeH: patchEvent.timeH - 24, updatedAt: NOW - 86_400_000 };
+        const patchRemoval = {
+            ...patchEvent,
+            id: removalId,
+            route: Route.patchRemove,
+            patchApplicationId: oldPatch.id,
+        };
+        const pillReceipt = { ...createWidgetUndoReceipt(NOW, [pillEvent]), eventId: pillEvent.id };
+        const patchReceipt = { ...createWidgetUndoReceipt(NOW, [patchEvent, patchRemoval]), eventId: patchEvent.id };
+        const pillPlan = plan('pill-plan', { quickWidgetUndo: pillReceipt });
+        const schedule = [
+            { effectiveOn: '2029-12-28', firstDay: '2029-12-28', everyDays: 1, timesPerDay: 1, clockTimes: ['08:00'] },
+            { effectiveOn: '2029-12-31', firstDay: '2029-12-28', everyDays: 1, timesPerDay: 1, clockTimes: [] },
+        ];
+        const patchPlan = plan('patch-plan', {
+            route: Route.patchApply,
+            doseMG: 0,
+            extras: patchEvent.extras,
+            timesPerDay: 1,
+            replacePreviousPatch: true,
+            schedule,
+            quickWidgetUndo: patchReceipt,
+        });
+
+        it.each([
+            ['merge', 1.234123456, 1.234123456],
+            ['replace', 0.123456789, 0.123457],
+        ] as const)('can undo a widget-saved decimal dose after %s restore', async (strategy, doseMG, savedMG) => {
+            const source = seed();
+            const decimalPlan = normalizePlanItem(plan('decimal-plan', { doseMG, timesPerDay: 1 }))!;
+            source.setItem(key('transfem', 'plan'), JSON.stringify([decimalPlan]));
+            const sourceStore = new WebRecordStore(source, 'offline');
+            const sourceContext = await planningContext(sourceStore);
+            const tap = {
+                key: widgetKey('transfem', decimalPlan),
+                slot: quickLogSlot(NOW, sourceContext.snapshots[recordNamespace(sourceContext.scope)].revision),
+            };
+            const saved = planWidgetMutation(sourceContext, { ...tap, kind: 'log' }, 'decimal-dose', NOW);
+            expect(saved.result).toBe('saved');
+            await sourceStore.commit(saved.changes);
+
+            const bundle = JSON.parse(JSON.stringify(build(source))) as CompleteBackupBundle;
+            const destination = new MemoryStorage();
+            const store = new WebRecordStore(destination, 'offline');
+            const restore = planCompleteBackup(await planningContext(store), bundle, strategy, NOW);
+            await store.commit(restore.changes);
+
+            const current = await planningContext(store);
+            const receipt = activeFrom(destination, 'transfem').plan[0].quickWidgetUndo;
+            expect(receipt?.eventId).toBe('decimal-dose');
+            expect(activeFrom(destination, 'transfem').events.find(dose => dose.id === 'decimal-dose')?.doseMG).toBe(
+                savedMG,
+            );
+            const undo = planWidgetMutation(
+                current,
+                {
+                    ...tap,
+                    slot: quickLogSlot(NOW, current.snapshots[recordNamespace(current.scope)].revision),
+                    kind: 'undo',
+                    eventId: 'decimal-dose',
+                },
+                'unused',
+                NOW,
+            );
+            expect(undo.result).toBe('saved');
+        });
+
+        it.each(['merge', 'replace'] as const)(
+            'can undo single and paired Quick Logs after %s restore',
+            async strategy => {
+                const source = seed();
+                source.setItem(
+                    key('transfem', 'events'),
+                    JSON.stringify([oldPatch, patchRemoval, patchEvent, pillEvent]),
+                );
+                source.setItem(key('transfem', 'plan'), JSON.stringify([pillPlan, patchPlan]));
+                const before = activeFrom(source, 'transfem');
+                expect(quickWidgetUndo(before.plan[0], before.events, NOW)?.ids).toEqual([pillEvent.id]);
+                expect(quickWidgetUndo(before.plan[1], before.events, NOW)?.ids).toEqual([patchEvent.id, removalId]);
+
+                const bundle = JSON.parse(JSON.stringify(build(source))) as CompleteBackupBundle;
+                expect(bundle.modes.transfem.plan).toEqual([pillPlan, patchPlan]);
+                const destination = new MemoryStorage();
+                const store = new WebRecordStore(destination, 'offline');
+                const restored = planCompleteBackup(await planningContext(store), bundle, strategy, NOW);
+                await store.commit(restored.changes);
+                const after = activeFrom(destination, 'transfem');
+                expect(after.plan).toEqual([pillPlan, patchPlan]);
+
+                for (const [item, id, remaining] of [
+                    [after.plan[0], pillEvent.id, [oldPatch.id, removalId, patchEvent.id]],
+                    [after.plan[1], patchEvent.id, [oldPatch.id]],
+                ] as const) {
+                    const current = await planningContext(store);
+                    const revision = current.snapshots[recordNamespace(current.scope)].revision;
+                    const undo = planWidgetMutation(
+                        current,
+                        {
+                            key: widgetKey('transfem', item),
+                            slot: quickLogSlot(NOW, revision),
+                            kind: 'undo',
+                            eventId: id,
+                        },
+                        'unused',
+                        NOW,
+                    );
+                    expect(undo.result).toBe('saved');
+                    await store.commit(undo.changes);
+                    expect(activeFrom(destination, 'transfem').events.map(record => record.id)).toEqual(remaining);
+                }
+            },
+        );
+
+        it.each([
+            ['null', null],
+            ['a missing event ID', { savedAt: NOW, pairedRemoval: false }],
+            ['a prototype event ID', { ...pillReceipt, eventId: 'constructor' }],
+            ['a fractional save time', { ...pillReceipt, savedAt: NOW + 0.5 }],
+            ['a non-boolean pairedRemoval', { ...pillReceipt, pairedRemoval: 'false' }],
+            ['an invalid content hash', { ...pillReceipt, contentHash: 'invalid' }],
+        ])('rejects a receipt with %s', (_label, quickWidgetUndo) => {
+            const bundle = build(seed());
+            bundle.modes.transfem.plan = [plan('invalid', { quickWidgetUndo })];
+            const destination = new MemoryStorage();
+            expect(() => replaceCompleteBackupBundleToStorage(bundle, context(destination))).toThrow(/quickWidgetUndo/);
+            expect(destination.map.size).toBe(0);
+            const merged = mergeCompleteBackupBundleToStorage(bundle, context(destination));
+            expect(merged.blocked).toContain('transfem.plan');
+            expect(destination.getItem(key('transfem', 'plan'))).toBeNull();
+        });
+
+        it.each([
+            ['an identical dose', pillEvent, pillReceipt],
+            ['a newer local dose', { ...pillEvent, updatedAt: NOW + 1 }, undefined],
+            ['an equal-stamp collision', { ...pillEvent, doseMG: 1 }, undefined],
+        ])('merges a plan alongside %s', (_label, localEvent, expected) => {
+            const bundle = build(seed());
+            bundle.modes.transfem.plan = [pillPlan];
+            bundle.modes.transfem.events = [pillEvent];
+            const destination = new MemoryStorage();
+            destination.setItem(key('transfem', 'events'), JSON.stringify([localEvent]));
+
+            const applied = mergeCompleteBackupBundleToStorage(bundle, context(destination));
+
+            expect(applied.blocked).not.toContain('transfem.plan');
+            expect(activeFrom(destination, 'transfem').events).toEqual([localEvent]);
+            expect(activeFrom(destination, 'transfem').plan[0].quickWidgetUndo).toEqual(expected);
+        });
+
+        it.each(['merge', 'replace'] as const)('drops a paired receipt with no backup removal on %s', strategy => {
+            const bundle = build(seed());
+            bundle.modes.transfem.plan = [patchPlan];
+            bundle.modes.transfem.events = [oldPatch, patchEvent];
+            const destination = new MemoryStorage();
+            // A merge must not pair the imported application with a local-only removal.
+            destination.setItem(key('transfem', 'events'), JSON.stringify([patchRemoval]));
+            const restore =
+                strategy === 'merge' ? mergeCompleteBackupBundleToStorage : replaceCompleteBackupBundleToStorage;
+
+            restore(bundle, context(destination));
+
+            const { plan: restoredPlan } = activeFrom(destination, 'transfem');
+            expect(restoredPlan[0]).toMatchObject({ id: patchPlan.id, schedule });
+            expect(restoredPlan[0].quickWidgetUndo).toBeUndefined();
+        });
+
+        it.each(['merge', 'replace'] as const)(
+            'drops a receipt for a patch with a surviving removal on %s',
+            strategy => {
+                const laterRemoval = {
+                    ...patchRemoval,
+                    id: 'later-removal',
+                    patchApplicationId: patchEvent.id,
+                    timeH: patchEvent.timeH + 1,
+                };
+                const bundle = build(seed());
+                bundle.modes.transfem.plan = [patchPlan];
+                bundle.modes.transfem.events = [oldPatch, patchRemoval, patchEvent];
+                const destination = new MemoryStorage();
+                if (strategy === 'merge')
+                    destination.setItem(key('transfem', 'events'), JSON.stringify([laterRemoval]));
+                else bundle.modes.transfem.events.push(laterRemoval);
+                const restore =
+                    strategy === 'merge' ? mergeCompleteBackupBundleToStorage : replaceCompleteBackupBundleToStorage;
+
+                restore(bundle, context(destination));
+
+                const restored = activeFrom(destination, 'transfem');
+                expect(restored.events).toContainEqual(laterRemoval);
+                expect(restored.plan[0].quickWidgetUndo).toBeUndefined();
+            },
+        );
     });
 
     it('rejects an array above the shared import entry cap', () => {

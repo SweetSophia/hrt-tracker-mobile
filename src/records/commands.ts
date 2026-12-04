@@ -14,6 +14,8 @@ import {
     type StorageLike,
 } from '../utils/backupState';
 import { mergeImportedDataToStorage, processImportedDataToStorage } from '../utils/backupImport';
+import { cleanDoseMG } from '../utils/cleanDose';
+import { createWidgetUndoReceipt } from '../utils/doseWidgets';
 import { normalizeSupply, type Supply } from '../utils/regimen';
 import { adjustedPlanEvent, canEditPlanDose, planEvent, type PlanDoseAdjustment, type PlanItem } from '../utils/plan';
 import { planAgenda } from '../utils/planOccurrences';
@@ -107,7 +109,7 @@ export function planPatchReplacement(
     const pending = applications
         .map((event, i) => ({ event, removalId: removalIds[i] }))
         .filter(({ event }) => !existingIds.has(event.id));
-    if (!pending.length) return planRecordOperation(context, () => [] as string[]);
+    if (!pending.length) return { ...planRecordOperation(context, () => [] as string[]), records: [] as DoseEvent[] };
     const records = patchEntriesWithReplacements(
         existing,
         pending.map(p => p.event),
@@ -118,7 +120,7 @@ export function planPatchReplacement(
         existingIds.add(record.id);
     }
     const { changes } = planEdit(context, { kind: 'events', action: 'add', records }, now);
-    return { changes, result: records.map(record => record.id) };
+    return { changes, result: records.map(record => record.id), records };
 }
 
 type TakePlanDose = {
@@ -144,9 +146,15 @@ export function takePlanDose(
         ? adjustedPlanEvent(item, action.eventId, takenAt, action.adjustment)
         : planEvent(item, action.eventId, takenAt);
     if (!event) return null;
+    // A widget receipt must describe the same dose that backup validation will retain.
+    if (action.widgetTakenAt !== undefined) event.doseMG = cleanDoseMG(event.doseMG);
     return item.replacePreviousPatch
         ? planPatchReplacement(context, [event], [action.removalId], now)
-        : { ...planEdit(context, { kind: 'events', action: 'add', records: [event] }, now), result: [event.id] };
+        : {
+              ...planEdit(context, { kind: 'events', action: 'add', records: [event] }, now),
+              result: [event.id],
+              records: [event],
+          };
 }
 
 /** Recheck the queued snapshot before staging a dose or changing the slot outcome. */
@@ -186,7 +194,7 @@ export function planOccurrenceEdit(
             eventId: action.kind === 'take' ? action.eventId : null,
             ...(action.kind === 'take' && action.widgetTakenAt !== undefined && dose
                 ? {
-                      widgetUndo: { savedAt: now, pairedRemoval: dose.result.includes(action.removalId) },
+                      widgetUndo: createWidgetUndoReceipt(now, dose.records),
                   }
                 : {}),
         });

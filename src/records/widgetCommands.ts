@@ -1,5 +1,6 @@
 import { localPlanDay } from '../utils/planOccurrences';
 import {
+    createWidgetUndoReceipt,
     resolveWidgetSlot,
     quickWidgetUndo,
     widgetKey,
@@ -43,9 +44,9 @@ export function planWidgetMutation(
         }
         if (action.kind !== 'log' || state !== 'ready') return unchanged('stale');
         const removalId = widgetRemovalId(eventId);
-        const dose = takePlanDose(context, item, events, { kind: 'take', eventId, removalId }, now);
+        const dose = takePlanDose(context, item, events, { kind: 'take', eventId, removalId, widgetTakenAt: now }, now);
         if (!dose) return unchanged('stale');
-        const receipt = { eventId, savedAt: now, pairedRemoval: dose.result.includes(removalId) };
+        const receipt = { eventId, ...createWidgetUndoReceipt(now, dose.records) };
         const update = planEdit(
             context,
             { kind: 'plan', action: 'upsert', records: [{ ...item, quickWidgetUndo: receipt }] },

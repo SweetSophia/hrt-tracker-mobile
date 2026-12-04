@@ -143,6 +143,36 @@ public class DoseWidgetLauncherTest {
 
     @Test
     @SdkSuppress(minSdkVersion = 29)
+    public void changingBackgroundAfterTravelKeepsTheQuickLogPinWithoutEnablingStaleActions() throws Exception {
+        TimeZone original = TimeZone.getDefault();
+        try (WidgetFixture tile = new WidgetFixture()) {
+            tile.bindToProvider();
+            long now = System.currentTimeMillis();
+            TimeZone.setDefault(TimeZone.getTimeZone("Europe/Berlin"));
+            tile.state.bind(tile.id, "quick-dose", DoseWidgetState.QUICK_LOG);
+            tile.publish(quickSnapshot(now, "ready", false));
+            TimeZone.setDefault(TimeZone.getTimeZone("Pacific/Honolulu"));
+
+            try (ActivityScenario<DoseWidgetConfigure> activity =
+                     ActivityScenario.launchActivityForResult(tile.configureIntent())) {
+                waitForWidgetIo();
+                activateControl(activity, "Dark test style");
+                activateControl(activity, "Save test tile");
+                waitForWidgetIo();
+                assertSaved(activity, tile.id);
+            }
+            JSONObject binding = tile.state.binding(tile.id);
+            assertEquals("quick-dose", binding.getString("key"));
+            assertEquals(DoseWidgetState.QUICK_LOG, DoseWidgetState.timeChoice(binding));
+            assertEquals(DoseWidgetAppearance.DARK, DoseWidgetState.theme(binding));
+            assertEquals("Open test tracker", tile.renderedAction(now));
+        } finally {
+            TimeZone.setDefault(original);
+        }
+    }
+
+    @Test
+    @SdkSuppress(minSdkVersion = 29)
     public void aChosenDoseCanBeSavedWhenItReturnsAfterReload() throws Exception {
         try (WidgetFixture tile = new WidgetFixture()) {
             tile.bindToProvider();
@@ -179,6 +209,80 @@ public class DoseWidgetLauncherTest {
     private static JSONObject configurationSnapshot(JSONArray items) throws JSONException {
         return new JSONObject().put("items", items)
             .put("labels", new JSONObject().put("themeDark", "Dark test style").put("save", "Save test tile"));
+    }
+
+    private static JSONObject quickSnapshot(long now, String projectedState, boolean undoable) throws JSONException {
+        JSONObject quick = new JSONObject().put("revision", 6).put("timeZone", TimeZone.getDefault().getID())
+            .put("states", new JSONArray().put(new JSONObject().put("at", now).put("state", projectedState)));
+        if (undoable)
+            quick.put("undo", new JSONObject().put("eventId", "widget-dose").put("eventAt", now));
+        JSONObject item = new JSONObject().put("key", "quick-dose").put("label", "Test medication")
+            .put("quickLog", quick);
+        JSONObject snapshot = configurationSnapshot(new JSONArray().put(item));
+        snapshot.getJSONObject("labels").put("logged", "Logged").put("upcoming", "Upcoming").put("undo", "Undo")
+            .put("edit", "Edit").put("open", "Open test tracker");
+        return snapshot;
+    }
+
+    @Test
+    @SdkSuppress(minSdkVersion = 31)
+    public void nonUndoableQuickLogShowsOneCompletedLabelAndNoEmptyActionsInEverySize() throws Exception {
+        try (WidgetFixture tile = new WidgetFixture()) {
+            tile.bindToProvider();
+            tile.state.bind(tile.id, "quick-dose", DoseWidgetState.QUICK_LOG);
+            long now = System.currentTimeMillis();
+            tile.publish(quickSnapshot(now, "taken", false));
+            DoseWidgetProvider.renderWidgets(tile.context, tile.manager, new int[] {tile.id}, () -> now);
+
+            InstrumentationRegistry.getInstrumentation().runOnMainSync(() -> {
+                AppWidgetHostView host = tile.host.createView(tile.context, tile.id, tile.manager.getAppWidgetInfo(tile.id));
+                host.setPadding(0, 0, 0, 0);
+                for (int[] size : new int[][] {{150, 76}, {245, 76}, {245, 145}}) {
+                    resize(tile.context, host, size[0], size[1]);
+                    boolean wide = size[0] == 245 && size[1] == 76;
+                    TextView status = host.findViewById(wide ? R.id.widget_status_inline : R.id.widget_primary);
+                    assertEquals(View.GONE, host.findViewById(R.id.widget_actions).getVisibility());
+                    assertEquals(View.GONE, host.findViewById(R.id.widget_time).getVisibility());
+                    assertEquals(View.VISIBLE, status.getVisibility());
+                    assertEquals("✓ Logged", status.getText().toString());
+                    if (wide) {
+                        assertEquals(0, status.getPaddingStart());
+                    } else {
+                        Rect bounds = new Rect();
+                        status.getDrawingRect(bounds);
+                        host.offsetDescendantRectToMyCoords(status, bounds);
+                        assertEquals(host.getHeight() - root(host).getPaddingBottom(), bounds.bottom);
+                    }
+                }
+            });
+        }
+    }
+
+    @Test
+    @SdkSuppress(minSdkVersion = 31)
+    public void reservedQuickLogShowsUpcomingTogetherWithUndoAndEditInEverySize() throws Exception {
+        try (WidgetFixture tile = new WidgetFixture()) {
+            tile.bindToProvider();
+            tile.state.bind(tile.id, "quick-dose", DoseWidgetState.QUICK_LOG);
+            long now = System.currentTimeMillis();
+            tile.publish(quickSnapshot(now, "reserved", true));
+            DoseWidgetProvider.renderWidgets(tile.context, tile.manager, new int[] {tile.id}, () -> now);
+
+            InstrumentationRegistry.getInstrumentation().runOnMainSync(() -> {
+                AppWidgetHostView host = tile.host.createView(tile.context, tile.id, tile.manager.getAppWidgetInfo(tile.id));
+                host.setPadding(0, 0, 0, 0);
+                for (int[] size : new int[][] {{150, 76}, {245, 76}, {245, 145}}) {
+                    resize(tile.context, host, size[0], size[1]);
+                    TextView status = host.findViewById(size[0] == 150 ? R.id.widget_time : R.id.widget_status_inline);
+                    assertEquals(View.VISIBLE, status.getVisibility());
+                    assertEquals("Upcoming", status.getText().toString());
+                    assertEquals(0, status.getLayout().getEllipsisCount(0));
+                    assertEquals(View.VISIBLE, host.findViewById(R.id.widget_actions).getVisibility());
+                    assertEquals(View.VISIBLE, host.findViewById(R.id.widget_undo).getVisibility());
+                    assertEquals(View.VISIBLE, host.findViewById(R.id.widget_edit).getVisibility());
+                }
+            });
+        }
     }
 
     private static void assertSaved(ActivityScenario<DoseWidgetConfigure> activity, int widgetId) {

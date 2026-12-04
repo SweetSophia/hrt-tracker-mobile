@@ -263,7 +263,8 @@ public final class DoseWidgetConfigure extends Activity {
                 continue;
             String key = item.optString("key");
             String label = item.optString("label");
-            if (!key.isEmpty() && hasLocalOccurrence(item, DoseWidgetState.QUICK_LOG))
+            // A pin selects the medication, even if its projection needs a time zone refresh before logging.
+            if (!key.isEmpty() && DoseWidgetState.hasQuickLog(item))
                 choices.add(new Choice(key, label, DoseWidgetState.QUICK_LOG));
             JSONArray times = DoseWidgetState.array(item, "times");
             for (int j = 0; j < times.length(); j++) {
@@ -551,7 +552,7 @@ public final class DoseWidgetConfigure extends Activity {
                     throw new IllegalStateException();
                 JSONObject item = DoseWidgetState.item(state.snapshot(), key);
                 boolean selectable = DoseWidgetState.QUICK_LOG.equals(time)
-                    ? hasLocalOccurrence(item, time)
+                    ? DoseWidgetState.hasQuickLog(item)
                     : DoseWidgetState.hasTime(item, time) || (keepsBinding && hasLocalOccurrence(item, time));
                 if (!selectable)
                     throw new IllegalStateException();

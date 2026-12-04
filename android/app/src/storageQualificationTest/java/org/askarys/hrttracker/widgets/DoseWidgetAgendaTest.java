@@ -63,6 +63,17 @@ public class DoseWidgetAgendaTest {
         assertNull(DoseWidgetState.row(item, "quick-log", later));
     }
 
+    @Test public void quickTilesAcceptAMatchingFixedOffsetAndRejectADifferentOne() throws Exception {
+        TimeZone.setDefault(TimeZone.getTimeZone("GMT+02:00"));
+        long now = 20540 * DAY;
+        JSONObject quickLog = new JSONObject().put("revision", 6).put("timeZone", "GMT+02:00")
+            .put("states", new JSONArray().put(new JSONObject().put("at", now).put("state", "ready")));
+        JSONObject item = new JSONObject().put("quickLog", quickLog);
+        assertEquals("log", DoseWidgetState.primary(at(item, "quick-log", now), now));
+        quickLog.put("timeZone", "GMT+03:00");
+        assertNull(DoseWidgetState.row(item, "quick-log", now));
+    }
+
     @Test public void nuukCarryKeepsItsOwnSlotUntilTheNextEveningForCachedAndRecurringRows() throws Exception {
         TimeZone.setDefault(TimeZone.getTimeZone("America/Nuuk"));
         // March 28 23:30 advances to March 29 00:30 local (01:30 UTC).

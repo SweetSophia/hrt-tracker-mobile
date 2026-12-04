@@ -55,18 +55,23 @@ export interface PlanOccurrenceOutcome {
 export interface WidgetUndoReceipt {
     savedAt: number;
     pairedRemoval: boolean;
+    /** Legacy receipts are still readable, but cannot prove the dose contents are unchanged. */
+    contentHash?: string;
 }
 
 export function readWidgetUndoReceipt(value: unknown): WidgetUndoReceipt | undefined {
+    if (!isObject(value)) return;
+    const { savedAt, pairedRemoval, contentHash } = value;
     if (
-        isObject(value) &&
-        typeof value.savedAt === 'number' &&
-        Number.isSafeInteger(value.savedAt) &&
-        value.savedAt > 0 &&
-        typeof value.pairedRemoval === 'boolean'
-    ) {
-        return { savedAt: value.savedAt, pairedRemoval: value.pairedRemoval };
-    }
+        typeof savedAt !== 'number' ||
+        !Number.isSafeInteger(savedAt) ||
+        savedAt <= 0 ||
+        typeof pairedRemoval !== 'boolean'
+    )
+        return;
+    if (contentHash === undefined) return { savedAt, pairedRemoval };
+    if (typeof contentHash === 'string' && /^[0-9a-f]{64}$/.test(contentHash))
+        return { savedAt, pairedRemoval, contentHash };
 }
 
 export interface PlanOccurrence {

@@ -107,7 +107,7 @@ public final class DoseWidgetProvider extends AppWidgetProvider {
             // After travel, a pinned time can have a local occurrence even after leaving the picker.
             JSONObject row = item == null ? null : DoseWidgetState.row(item, time, now);
             boolean configured = row != null || DoseWidgetState.hasTime(item, time)
-                || (DoseWidgetState.QUICK_LOG.equals(time) && item != null && item.has("quickLog"));
+                || (DoseWidgetState.QUICK_LOG.equals(time) && DoseWidgetState.hasQuickLog(item));
             DoseWidgetAppearance.Style style = DoseWidgetAppearance.styleOf(context, DoseWidgetState.theme(binding));
             updateWidget(context, manager, id, binding, item, time, configured, row, snap, now, style);
             if (row != null)
@@ -185,36 +185,52 @@ public final class DoseWidgetProvider extends AppWidgetProvider {
         String primaryLabel = text(snap, primary,
             context.getString("configure".equals(primary) ? R.string.widget_configure : R.string.widget_open));
 
-        boolean compactDone = mode == DoseWidgetAppearance.LayoutMode.COMPACT && logged;
-        if (!configured || (quickLog && !compactDone)) {
+        boolean compact = mode == DoseWidgetAppearance.LayoutMode.COMPACT;
+        boolean completedQuickLog = quickLog && logged && !undoable;
+        boolean upcomingWithUndo = quickLog && undoable && "upcoming".equals(primary);
+        boolean compactDone = compact && logged && !completedQuickLog;
+        boolean upcomingInHeader = compact && upcomingWithUndo;
+        if (!configured || (quickLog && !compactDone && !upcomingInHeader)) {
             view.setViewVisibility(R.id.widget_time, View.GONE);
         } else {
             view.setViewVisibility(R.id.widget_time, View.VISIBLE);
-            view.setTextViewText(R.id.widget_time, quickLog ? "\u2713" : compactDone ? "\u2713 " + time : time);
-            view.setContentDescription(R.id.widget_time, quickLog ? primaryLabel : null);
-            view.setTextColor(R.id.widget_time, compactDone ? style.loggedTextColor : style.timeColor);
+            String header = upcomingInHeader ? primaryLabel
+                : compactDone ? (quickLog ? "\u2713" : "\u2713 " + time) : time;
+            view.setTextViewText(R.id.widget_time, header);
+            view.setContentDescription(R.id.widget_time, quickLog && compactDone ? primaryLabel : null);
+            view.setTextColor(R.id.widget_time, upcomingInHeader ? style.mutedTextColor
+                : compactDone ? style.loggedTextColor : style.timeColor);
             if (mode == DoseWidgetAppearance.LayoutMode.TALL) {
                 view.setInt(R.id.widget_time, "setBackgroundResource", style.mutedBgRes);
             }
         }
 
         if (logged || undoable) {
-            view.setViewVisibility(R.id.widget_primary, View.GONE);
+            // A completed Quick Log without actions uses the normal bottom slot on vertical tiles.
+            boolean statusAtBottom = completedQuickLog && mode != DoseWidgetAppearance.LayoutMode.WIDE;
+            String statusLabel = logged ? "\u2713 " + primaryLabel : primaryLabel;
+            view.setViewVisibility(R.id.widget_primary, statusAtBottom ? View.VISIBLE : View.GONE);
             view.setOnClickPendingIntent(R.id.widget_primary, null);
-            view.setViewVisibility(R.id.widget_actions, View.VISIBLE);
+            if (statusAtBottom) {
+                view.setTextViewText(R.id.widget_primary, statusLabel);
+                view.setTextColor(R.id.widget_primary, style.loggedTextColor);
+                view.setInt(R.id.widget_primary, "setBackgroundResource", style.loggedBgRes);
+            }
+            boolean showActions = !completedQuickLog;
+            view.setViewVisibility(R.id.widget_actions, showActions ? View.VISIBLE : View.GONE);
 
-            boolean showInlineStatus = logged && (mode != DoseWidgetAppearance.LayoutMode.COMPACT || !undoable);
+            boolean showInlineStatus = (logged && !compactDone && !statusAtBottom)
+                || (upcomingWithUndo && !upcomingInHeader);
             view.setViewVisibility(R.id.widget_status_inline, showInlineStatus ? View.VISIBLE : View.GONE);
             if (showInlineStatus) {
-                view.setTextViewText(R.id.widget_status_inline, "\u2713 " + primaryLabel);
-                view.setTextColor(R.id.widget_status_inline, style.loggedTextColor);
+                view.setTextViewText(R.id.widget_status_inline, statusLabel);
+                view.setTextColor(R.id.widget_status_inline, logged ? style.loggedTextColor : style.mutedTextColor);
                 if (mode == DoseWidgetAppearance.LayoutMode.TALL) {
-                    view.setInt(R.id.widget_status_inline, "setBackgroundResource", style.loggedBgRes);
+                    view.setInt(R.id.widget_status_inline, "setBackgroundResource", logged ? style.loggedBgRes : style.mutedBgRes);
                 }
             }
             secondary(context, view, id, binding, row, snap, style, R.id.widget_undo, "undo", undoable);
-            secondary(context, view, id, binding, row, snap, style, R.id.widget_edit, logNext ? "log" : "edit",
-                !quickLog || undoable);
+            secondary(context, view, id, binding, row, snap, style, R.id.widget_edit, logNext ? "log" : "edit", showActions);
         } else {
             view.setViewVisibility(R.id.widget_actions, View.GONE);
             view.setViewVisibility(R.id.widget_status_inline, View.GONE);
