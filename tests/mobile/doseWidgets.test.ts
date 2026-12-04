@@ -4,6 +4,7 @@ import { planEdit, readRecordState } from '../../src/records/commands';
 import { planWidgetMutation } from '../../src/records/widgetCommands';
 import { PREFERENCES_NAMESPACE, recordNamespace } from '../../src/records/scope';
 import type { RecordContext, RecordPlan } from '../../src/records/snapshot';
+import { reminderDay, scheduleDoseReminders } from '../../src/utils/doseReminders';
 import { draftToItem, freshDraft, planEvent, type PlanItem } from '../../src/utils/plan';
 import { localPlanDay, planAgenda } from '../../src/utils/planOccurrences';
 import { widgetItems, widgetKey, type WidgetMutation } from '../../src/utils/doseWidgets';
@@ -270,7 +271,11 @@ describe('scheduled dose widgets', () => {
             const [widget] = widgetItems('transfem', [item], [], now, () => 'Pill');
             expect(widget?.times).toContain('23:30');
             const slot = '2026-03-28T23:30';
-            const saved = apply(context(item), { key: widgetKey('transfem', item), slot, kind: 'log' }, now);
+            const log: WidgetMutation = { key: widgetKey('transfem', item), slot, kind: 'log' };
+            const beforeMidnight = new Date('2026-03-28T22:30:00').getTime();
+            expect(apply(context(item), log, beforeMidnight).result).toBe('stale');
+            expect(apply(context(item), log, now - 2 * 60_000).result).toBe('stale');
+            const saved = apply(context(item), log, now);
             expect(saved.result).toBe('saved');
             expect(saved.data.plan[0].outcomes).toEqual([expect.objectContaining({ slot, eventId })]);
         } finally {
@@ -330,20 +335,47 @@ describe('scheduled dose widgets', () => {
         expect(skipped.data.plan[0].outcomes).toEqual([{ slot: morning, eventId: null }]);
         expect(skipped.data.events).toHaveLength(0);
     });
-    it('ignores stale days, early taps, changed medications, other modes and entries already covered by History', () => {
+    it('logs the selected evening slot early at the actual time and keeps it undoable', () => {
+        const now = at('19:00');
+        const log: WidgetMutation = { key, slot: evening, kind: 'log' };
+        const saved = apply(context(), log, now);
+        expect(saved.result).toBe('saved');
+        expect(saved.data.events[0]).toMatchObject({ timeH: now / 3600000, updatedAt: now });
+        expect(saved.data.plan[0].outcomes).toMatchObject([{ slot: evening, eventId }]);
+        expect(planAgenda(saved.data.plan[0], saved.data.events, now)?.today.map(row => row.status)).toEqual([
+            'pending',
+            'logged',
+        ]);
+        const rules = scheduleDoseReminders('transfem', saved.data.plan, saved.data.events, now);
+        expect(rules.find(rule => rule.minuteOfDay === 20 * 60)?.excludedDays).toEqual([reminderDay(now)]);
+        expect(rules.find(rule => rule.minuteOfDay === 8 * 60)?.excludedDays).toEqual([]);
+        const duplicate = apply(saved.after, log, now + 1);
+        expect(duplicate.result).toBe('stale');
+        expect(duplicate.data).toEqual(saved.data);
+        const undone = apply(saved.after, { ...log, kind: 'undo', eventId }, now + 2);
+        expect(undone.result).toBe('saved');
+        expect(undone.data.events).toEqual([]);
+        expect(undone.data.plan[0].outcomes ?? []).toEqual([]);
+    });
+
+    it('ignores stale or future dates, changed medications, other modes and entries already covered by History', () => {
         const log: WidgetMutation = { key, slot: morning, kind: 'log' };
+        const manual = planEvent(pill, 'from-history', at('08:00'));
         for (const [ctx, now] of [
-            [context(), at('07:59')],
+            [context(), at('00:00') - 1],
             [context(), at('00:00') + 86400000],
             [context({ ...pill, ester: Ester.CPA }), at('08:01')],
             [context(pill, [], 'transmasc'), at('08:01')],
-        ] as const)
-            expect(apply(ctx, log, now).data.events).toHaveLength(0);
-        const manual = planEvent(pill, 'from-history', at('08:00'));
-        expect(apply(context(pill, [manual]), log, at('08:01')).data.events).toEqual([manual]);
-        expect(
-            apply(context(pill, [manual]), { ...log, kind: 'undo', eventId: 'from-history' }, at('08:01')).data.events,
-        ).toEqual([manual]);
+            [context(pill, [manual]), at('08:01')],
+        ] as const) {
+            const rejected = apply(ctx, log, now);
+            expect(rejected.result).toBe('stale');
+            expect(rejected.data).toEqual(readRecordState(ctx));
+        }
+        const before = context(pill, [manual]);
+        const rejectedUndo = apply(before, { ...log, kind: 'undo', eventId: 'from-history' }, at('08:01'));
+        expect(rejectedUndo.result).toBe('stale');
+        expect(rejectedUndo.data).toEqual(readRecordState(before));
     });
     it('leaves imported records alone when an event ID is ambiguous', () => {
         const log: WidgetMutation = { key, slot: evening, kind: 'log' };

@@ -36,14 +36,8 @@ final class DoseWidgetAgenda {
             .put("nextRecordAt", nextRecordAt);
     }
 
-    private static Map<String, JSONObject> rowsForDay(JSONObject item, long now, TimeZone zone) throws JSONException {
-        int today = ReminderSchedule.dayAt(now, zone);
-        GregorianCalendar utc = new GregorianCalendar(TimeZone.getTimeZone("UTC"), Locale.ROOT);
-        utc.setGregorianChange(new Date(Long.MIN_VALUE));
-        SimpleDateFormat isoDay = new SimpleDateFormat("yyyy-MM-dd", Locale.ROOT);
-        isoDay.setCalendar(utc);
-        String yesterdayPrefix = isoDay.format((today - 1L) * 86400000L) + "T";
-        String todayPrefix = isoDay.format(today * 86400000L) + "T";
+    private static Map<String, JSONObject> rowsForDay(JSONObject item, int today, String todayPrefix,
+        String yesterdayPrefix, TimeZone zone) throws JSONException {
         Map<String, JSONObject> agenda = new LinkedHashMap<>();
         boolean moved = item.optBoolean("zoneChanged");
         Map<String, JSONObject> outcomes = new HashMap<>();
@@ -165,7 +159,14 @@ final class DoseWidgetAgenda {
     }
 
     static JSONObject select(JSONObject item, String time, long now, TimeZone zone) throws JSONException {
-        Map<String, JSONObject> agenda = rowsForDay(item, now, zone);
+        int today = ReminderSchedule.dayAt(now, zone);
+        GregorianCalendar utc = new GregorianCalendar(TimeZone.getTimeZone("UTC"), Locale.ROOT);
+        utc.setGregorianChange(new Date(Long.MIN_VALUE));
+        SimpleDateFormat isoDay = new SimpleDateFormat("yyyy-MM-dd", Locale.ROOT);
+        isoDay.setCalendar(utc);
+        String todayPrefix = isoDay.format(today * 86400000L) + "T";
+        String yesterdayPrefix = isoDay.format((today - 1L) * 86400000L) + "T";
+        Map<String, JSONObject> agenda = rowsForDay(item, today, todayPrefix, yesterdayPrefix, zone);
         JSONObject due = null;
         JSONObject upcoming = null;
         String suffix = "T" + time;
@@ -190,6 +191,8 @@ final class DoseWidgetAgenda {
         // A carried slot can first become overdue, then hand the tile to the next slot with the same clock time.
         return recordAt(selected, now)
             .put("slot", selected.getString("slot")).put("ms", selectedMs)
+            .put("canLogEarly", selected.getString("slot").startsWith(todayPrefix)
+                && ReminderSchedule.dayAt(selectedMs, zone) == today)
             .put("reviewAt", reviewAt == Long.MAX_VALUE ? null : reviewAt)
             .put("nextSlotAt", due != null && upcoming != null ? upcoming.getLong("ms") : null);
     }

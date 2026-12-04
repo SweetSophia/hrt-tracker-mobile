@@ -104,7 +104,7 @@ final class DoseWidgetState {
     static JSONObject row(JSONObject item, String time, long now) throws JSONException {
         return DoseWidgetAgenda.select(item, time, now, TimeZone.getDefault());
     }
-    static String primary(String state, long now, long due, long reviewAt, long eventAt) {
+    static String primary(String state, long now, long due, long reviewAt, long eventAt, boolean canLogEarly) {
         if (eventAt > 0 && ("scheduled".equals(state) || "logged".equals(state)))
             return now >= eventAt ? "logged" : "upcoming";
         if ("logged".equals(state) || "skipped".equals(state))
@@ -114,11 +114,12 @@ final class DoseWidgetState {
         if (!"pending".equals(state))
             return "open";
         if (now < due)
-            return "upcoming";
+            return canLogEarly ? "log" : "upcoming";
         return reviewAt > 0 && now >= reviewAt ? "review" : "log";
     }
     static String primary(JSONObject row, long now) {
-        return primary(row.optString("state"), now, row.optLong("ms"), row.optLong("reviewAt"), row.optLong("eventAt"));
+        return primary(row.optString("state"), now, row.optLong("ms"), row.optLong("reviewAt"), row.optLong("eventAt"),
+            row.optBoolean("canLogEarly"));
     }
     static String action(String tap, String primary, boolean undoable, String expectedEvent, String actualEvent) {
         if ("log".equals(tap) && ("log".equals(primary) || "review".equals(primary)))
