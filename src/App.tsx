@@ -58,6 +58,7 @@ import { appBackOwners, BACK_PRIORITY } from './application/backNavigation';
 import { hasLauncherShortcutBlocker, useLauncherShortcut } from './hooks/useLauncherShortcut';
 import { useAndroidDoseReminders } from './hooks/useAndroidDoseReminders';
 import { useDoseWidgets } from './hooks/useDoseWidgets';
+import { useHormoneWidget } from './hooks/useHormoneWidget';
 import DoseReminderReview from './components/DoseReminderReview';
 import DoseWidgetReview from './components/DoseWidgetReview';
 import { useLiveShareSync } from './hooks/useLiveShareSync';
@@ -350,7 +351,7 @@ const AppContent = ({ session }: { session: UiSession }) => {
         setIsQuickAddOpen(true);
         handleViewChange('history');
     };
-    useLauncherShortcut(showOnboarding ? null : t('btn.add'), () => {
+    useLauncherShortcut(showOnboarding ? null : t('btn.add'), action => {
         if (showOnboarding || (currentView === 'history' && isQuickAddOpen)) return;
         if (
             isSteppingBack() ||
@@ -359,7 +360,12 @@ const AppContent = ({ session }: { session: UiSession }) => {
             editFromOverview ||
             appBackOwners.hasActiveOwner()
         ) {
-            setShortcutNotice(attempt => attempt + 1);
+            if (action === 'add-dose') setShortcutNotice(attempt => attempt + 1);
+            return;
+        }
+        if (action === 'overview') {
+            refreshCurrentTime();
+            handleViewChange('home');
             return;
         }
         openDoseEntry();
@@ -398,6 +404,16 @@ const AppContent = ({ session }: { session: UiSession }) => {
     const isWidgetReady = useCallback(
         () => !showOnboarding && hasCurrentRecords(),
         [showOnboarding, hasCurrentRecords],
+    );
+    useHormoneWidget(
+        !showOnboarding,
+        modelStatus === 'ready' && modelNowMs === currentTime.getTime() ? modelNowMs : undefined,
+        currentLevel,
+        currentT,
+        currentCPA,
+        labResults,
+        simulation,
+        calibrationFn,
     );
     const doseWidgets = useDoseWidgets({
         isReady: isWidgetReady,

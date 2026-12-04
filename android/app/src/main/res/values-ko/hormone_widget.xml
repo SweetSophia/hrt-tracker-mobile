@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="hormone_widget_name">호르몬 추정치</string>
+    <string name="hormone_widget_refresh">눌러서 새로고침</string>
+    <string name="hormone_widget_as_of">%1$s 기준</string>
+    <string name="hormone_widget_refresh_after">%1$s 이후 새로고침</string>
+    <string name="hormone_widget_history">지난 24시간</string>
+    <string name="hormone_widget_settings">위젯 설정</string>
+    <string name="hormone_widget_data">표시할 값</string>
+    <string name="hormone_widget_data_hint">추정치는 현재 모드를 따릅니다. 추정치 이력이 있으면 위젯을 세로로 늘려 그래프를 볼 수 있습니다. 검사 결과 위젯에는 가장 최근 측정값만 표시됩니다.</string>
+    <string name="hormone_widget_auto">자동(개요)</string>
+    <string name="hormone_widget_estradiol">에스트라디올 추정치</string>
+    <string name="hormone_widget_testosterone">테스토스테론 추정치</string>
+    <string name="hormone_widget_cyproterone">시프로테론 추정치</string>
+    <string name="hormone_widget_estradiol_lab">에스트라디올 검사 결과</string>
+    <string name="hormone_widget_testosterone_lab">테스토스테론 검사 결과</string>
+    <string name="hormone_widget_measured">측정 %1$s</string>
+    <string name="hormone_widget_no_lab">검사 결과 없음</string>
+    <string name="hormone_widget_no_estimate">추정치 없음</string>
+    <string name="hormone_widget_unavailable">현재 모드에서 사용할 수 없음</string>
+    <string name="hormone_widget_default_theme">앱 기본값</string>
+    <string name="hormone_widget_history_higher">그래프의 마지막 추정치가 첫 번째보다 높습니다.</string>
+    <string name="hormone_widget_history_lower">그래프의 마지막 추정치가 첫 번째보다 낮습니다.</string>
+    <string name="hormone_widget_history_same">그래프의 첫 번째와 마지막 추정치가 같습니다.</string>
+</resources>

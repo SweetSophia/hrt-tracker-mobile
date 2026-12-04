@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="hormone_widget_name">激素水平估算</string>
+    <string name="hormone_widget_refresh">点击刷新</string>
+    <string name="hormone_widget_as_of">截至 %1$s</string>
+    <string name="hormone_widget_refresh_after">%1$s 后刷新</string>
+    <string name="hormone_widget_history">过去 24 小时</string>
+    <string name="hormone_widget_settings">小组件设置</string>
+    <string name="hormone_widget_data">显示内容</string>
+    <string name="hormone_widget_data_hint">估算值跟随当前模式。有历史估算数据时，把小组件拉高就能看到曲线。化验小组件只显示最近一次实测结果。</string>
+    <string name="hormone_widget_auto">自动（概览）</string>
+    <string name="hormone_widget_estradiol">雌二醇估算值</string>
+    <string name="hormone_widget_testosterone">睾酮估算值</string>
+    <string name="hormone_widget_cyproterone">环丙孕酮估算值</string>
+    <string name="hormone_widget_estradiol_lab">雌二醇化验结果</string>
+    <string name="hormone_widget_testosterone_lab">睾酮化验结果</string>
+    <string name="hormone_widget_measured">测于 %1$s</string>
+    <string name="hormone_widget_no_lab">暂无化验结果</string>
+    <string name="hormone_widget_no_estimate">暂无估算值</string>
+    <string name="hormone_widget_unavailable">当前模式不可用</string>
+    <string name="hormone_widget_default_theme">应用默认</string>
+    <string name="hormone_widget_history_higher">图中最后一个估算值比第一个高。</string>
+    <string name="hormone_widget_history_lower">图中最后一个估算值比第一个低。</string>
+    <string name="hormone_widget_history_same">图中第一个和最后一个估算值相同。</string>
+</resources>

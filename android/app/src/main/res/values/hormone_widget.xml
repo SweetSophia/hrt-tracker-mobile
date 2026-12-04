@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="hormone_widget_name">Hormone estimate</string>
+    <string name="hormone_widget_refresh">Tap to refresh</string>
+    <string name="hormone_widget_as_of">As of %1$s</string>
+    <string name="hormone_widget_refresh_after">Refresh after %1$s</string>
+    <string name="hormone_widget_history">Last 24 hours</string>
+    <color name="hormone_widget_background_light">#F3EDF7</color>
+    <color name="hormone_widget_background_dark">#282032</color>
+    <color name="hormone_widget_background">@color/hormone_widget_background_light</color>
+    <color name="hormone_widget_text">#30213C</color>
+    <color name="hormone_widget_line">#734694</color>
+    <string name="hormone_widget_settings">Widget settings</string>
+    <string name="hormone_widget_data">Reading</string>
+    <string name="hormone_widget_data_hint">Estimates follow the active tracker mode. If an estimate has history, make the widget taller to see its graph. Lab tiles show the latest measurement without a graph.</string>
+    <string name="hormone_widget_auto">Automatic (Overview)</string>
+    <string name="hormone_widget_estradiol">Estradiol estimate</string>
+    <string name="hormone_widget_testosterone">Testosterone estimate</string>
+    <string name="hormone_widget_cyproterone">Cyproterone estimate</string>
+    <string name="hormone_widget_estradiol_lab">Estradiol lab result</string>
+    <string name="hormone_widget_testosterone_lab">Testosterone lab result</string>
+    <string name="hormone_widget_measured">Measured %1$s</string>
+    <string name="hormone_widget_no_lab">No lab result</string>
+    <string name="hormone_widget_no_estimate">No estimate available</string>
+    <string name="hormone_widget_unavailable">Unavailable in this mode</string>
+    <string name="hormone_widget_default_theme">App default</string>
+    <string name="hormone_widget_history_higher">The last plotted estimate is higher than the first.</string>
+    <string name="hormone_widget_history_lower">The last plotted estimate is lower than the first.</string>
+    <string name="hormone_widget_history_same">The first and last plotted estimates are equal.</string>
+</resources>

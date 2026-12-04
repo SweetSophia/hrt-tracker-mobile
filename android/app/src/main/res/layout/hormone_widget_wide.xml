@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/hormone_widget_wide_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/hormone_widget_background"
+    android:orientation="vertical"
+    android:paddingTop="4dp"
+    android:paddingBottom="6dp">
+    <include layout="@layout/hormone_widget_compact"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content" />
+    <ImageView
+        android:id="@+id/hormone_widget_graph"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:layout_marginStart="10dp"
+        android:layout_marginEnd="10dp"
+        android:contentDescription="@string/hormone_widget_history"
+        android:scaleType="fitCenter"
+        android:visibility="gone" />
+    <TextView
+        android:id="@+id/hormone_widget_history"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="end"
+        android:paddingEnd="10dp"
+        android:includeFontPadding="false"
+        android:text="@string/hormone_widget_history"
+        android:textColor="@color/hormone_widget_text"
+        android:textSize="11sp"
+        android:importantForAccessibility="no"
+        android:visibility="gone" />
+</LinearLayout>

@@ -150,8 +150,7 @@ public final class EncryptedRecordStore implements AutoCloseable {
 
     private long scalar(String query) throws IOException { return Long.parseLong(text(query)); }
 
-    private Snapshot snapshot(String namespace) throws Exception {
-        Set<String> keys = RecordProtocol.allowedKeys(namespace, backend);
+    private long readRevision(String namespace) throws Exception {
         long revision = 0;
         try (Cursor cursor = database.rawQuery("SELECT revision FROM namespaces WHERE name=?", new String[] { namespace })) {
             if (cursor.moveToFirst()) {
@@ -160,6 +159,18 @@ public final class EncryptedRecordStore implements AutoCloseable {
             }
         }
         RecordProtocol.revision(revision);
+        return revision;
+    }
+
+    /** Read a namespace revision without loading its record payload. */
+    public long revision(String namespace) throws Exception {
+        RecordProtocol.allowedKeys(namespace, backend);
+        return StoreGuard.with(root, () -> { ready(); return readRevision(namespace); });
+    }
+
+    private Snapshot snapshot(String namespace) throws Exception {
+        Set<String> keys = RecordProtocol.allowedKeys(namespace, backend);
+        long revision = readRevision(namespace);
         Map<String, String> entries = new LinkedHashMap<>();
         try (Cursor cursor = database.rawQuery("SELECT key,value FROM entries WHERE namespace=?", new String[] { namespace })) {
             while (cursor.moveToNext()) {

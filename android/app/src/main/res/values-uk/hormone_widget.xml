@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="hormone_widget_name">Оцінка рівня гормону</string>
+    <string name="hormone_widget_refresh">Торкніться, щоб оновити</string>
+    <string name="hormone_widget_as_of">Станом на %1$s</string>
+    <string name="hormone_widget_refresh_after">Оновіть після %1$s</string>
+    <string name="hormone_widget_history">Останні 24 години</string>
+    <string name="hormone_widget_settings">Налаштування віджета</string>
+    <string name="hormone_widget_data">Показник</string>
+    <string name="hormone_widget_data_hint">Оцінки залежать від активного режиму. Якщо є історія оцінок, збільште висоту віджета, щоб побачити графік. Віджет аналізів показує лише останній результат.</string>
+    <string name="hormone_widget_auto">Автоматично (огляд)</string>
+    <string name="hormone_widget_estradiol">Оцінка естрадіолу</string>
+    <string name="hormone_widget_testosterone">Оцінка тестостерону</string>
+    <string name="hormone_widget_cyproterone">Оцінка ципротерону</string>
+    <string name="hormone_widget_estradiol_lab">Аналіз на естрадіол</string>
+    <string name="hormone_widget_testosterone_lab">Аналіз на тестостерон</string>
+    <string name="hormone_widget_measured">Виміряно %1$s</string>
+    <string name="hormone_widget_no_lab">Результату аналізу немає</string>
+    <string name="hormone_widget_no_estimate">Немає оцінки</string>
+    <string name="hormone_widget_unavailable">Недоступно в цьому режимі</string>
+    <string name="hormone_widget_default_theme">Типово для застосунку</string>
+    <string name="hormone_widget_history_higher">Останнє розрахункове значення на графіку вище за перше.</string>
+    <string name="hormone_widget_history_lower">Останнє розрахункове значення на графіку нижче за перше.</string>
+    <string name="hormone_widget_history_same">Перше й останнє розрахункові значення на графіку однакові.</string>
+</resources>

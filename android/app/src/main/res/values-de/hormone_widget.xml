@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="hormone_widget_name">Hormonschätzung</string>
+    <string name="hormone_widget_refresh">Zum Aktualisieren tippen</string>
+    <string name="hormone_widget_as_of">Stand: %1$s</string>
+    <string name="hormone_widget_refresh_after">Nach %1$s aktualisieren</string>
+    <string name="hormone_widget_history">Letzte 24 Stunden</string>
+    <string name="hormone_widget_settings">Widget-Einstellungen</string>
+    <string name="hormone_widget_data">Anzeige</string>
+    <string name="hormone_widget_data_hint">Schätzwerte richten sich nach dem aktiven Modus. Wenn ein Verlauf vorliegt, vergrößere die Höhe des Widgets, um das Diagramm zu sehen. Bei Laborwerten zeigt das Widget nur den letzten Messwert.</string>
+    <string name="hormone_widget_auto">Automatisch (Übersicht)</string>
+    <string name="hormone_widget_estradiol">Estradiol-Schätzwert</string>
+    <string name="hormone_widget_testosterone">Testosteron-Schätzwert</string>
+    <string name="hormone_widget_cyproterone">Cyproteron-Schätzwert</string>
+    <string name="hormone_widget_estradiol_lab">Estradiol-Laborwert</string>
+    <string name="hormone_widget_testosterone_lab">Testosteron-Laborwert</string>
+    <string name="hormone_widget_measured">Gemessen: %1$s</string>
+    <string name="hormone_widget_no_lab">Kein Laborwert</string>
+    <string name="hormone_widget_no_estimate">Kein Schätzwert verfügbar</string>
+    <string name="hormone_widget_unavailable">In diesem Modus nicht verfügbar</string>
+    <string name="hormone_widget_default_theme">App-Standard</string>
+    <string name="hormone_widget_history_higher">Der letzte dargestellte Schätzwert ist höher als der erste.</string>
+    <string name="hormone_widget_history_lower">Der letzte dargestellte Schätzwert ist niedriger als der erste.</string>
+    <string name="hormone_widget_history_same">Der erste und der letzte dargestellte Schätzwert sind gleich.</string>
+</resources>

@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="hormone_widget_name">荷爾蒙濃度估算</string>
+    <string name="hormone_widget_refresh">點一下重新整理</string>
+    <string name="hormone_widget_as_of">截至 %1$s</string>
+    <string name="hormone_widget_refresh_after">%1$s 後更新</string>
+    <string name="hormone_widget_history">過去 24 小時</string>
+    <string name="hormone_widget_settings">小工具設定</string>
+    <string name="hormone_widget_data">顯示內容</string>
+    <string name="hormone_widget_data_hint">估算值依目前模式而定。有歷史估算資料時，將小工具拉高就能看到曲線。檢驗小工具只顯示最近一次實測結果。</string>
+    <string name="hormone_widget_auto">自動（總覽）</string>
+    <string name="hormone_widget_estradiol">雌二醇估算值</string>
+    <string name="hormone_widget_testosterone">睪固酮估算值</string>
+    <string name="hormone_widget_cyproterone">環丙孕酮估算值</string>
+    <string name="hormone_widget_estradiol_lab">雌二醇檢驗結果</string>
+    <string name="hormone_widget_testosterone_lab">睪固酮檢驗結果</string>
+    <string name="hormone_widget_measured">測於 %1$s</string>
+    <string name="hormone_widget_no_lab">沒有檢驗結果</string>
+    <string name="hormone_widget_no_estimate">沒有估算值</string>
+    <string name="hormone_widget_unavailable">目前模式無法使用</string>
+    <string name="hormone_widget_default_theme">應用程式預設</string>
+    <string name="hormone_widget_history_higher">圖中最後一個估算值比第一個高。</string>
+    <string name="hormone_widget_history_lower">圖中最後一個估算值比第一個低。</string>
+    <string name="hormone_widget_history_same">圖中第一個和最後一個估算值相同。</string>
+</resources>

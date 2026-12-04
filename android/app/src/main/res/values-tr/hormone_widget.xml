@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="hormone_widget_name">Hormon tahmini</string>
+    <string name="hormone_widget_refresh">Yenilemek için dokun</string>
+    <string name="hormone_widget_as_of">%1$s itibarıyla</string>
+    <string name="hormone_widget_refresh_after">%1$s sonrası yenile</string>
+    <string name="hormone_widget_history">Son 24 saat</string>
+    <string name="hormone_widget_settings">Widget ayarları</string>
+    <string name="hormone_widget_data">Gösterilen değer</string>
+    <string name="hormone_widget_data_hint">Tahminler etkin moda göre değişir. Geçmiş tahminler varsa grafiği görmek için widget’ı dikey olarak büyütün. Tahlil widget’ı yalnızca son ölçümü gösterir.</string>
+    <string name="hormone_widget_auto">Otomatik (genel bakış)</string>
+    <string name="hormone_widget_estradiol">Estradiol tahmini</string>
+    <string name="hormone_widget_testosterone">Testosteron tahmini</string>
+    <string name="hormone_widget_cyproterone">Siproteron tahmini</string>
+    <string name="hormone_widget_estradiol_lab">Estradiol tahlili</string>
+    <string name="hormone_widget_testosterone_lab">Testosteron tahlili</string>
+    <string name="hormone_widget_measured">Ölçüm: %1$s</string>
+    <string name="hormone_widget_no_lab">Tahlil sonucu yok</string>
+    <string name="hormone_widget_no_estimate">Tahmin yok</string>
+    <string name="hormone_widget_unavailable">Bu modda kullanılamıyor</string>
+    <string name="hormone_widget_default_theme">Uygulama varsayılanı</string>
+    <string name="hormone_widget_history_higher">Grafikteki son tahmin ilkinden daha yüksek.</string>
+    <string name="hormone_widget_history_lower">Grafikteki son tahmin ilkinden daha düşük.</string>
+    <string name="hormone_widget_history_same">Grafikteki ilk ve son tahminler eşit.</string>
+</resources>

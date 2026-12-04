@@ -9,10 +9,29 @@ import {
 } from './bridge';
 import { NativeRecordStore } from './recordStore';
 import { NativeSecretStore } from './secretStore';
+import type { HormoneWidgetReading, HormoneWidgetSource } from '../../utils/hormoneWidget';
+
+interface HormoneWidgetEstimate {
+    mode: 'transfem' | 'transmasc';
+    locale: string;
+    modelReady: boolean;
+    publishedAt: number;
+    readings: Partial<Record<HormoneWidgetSource, HormoneWidgetReading>>;
+    recordRevision: number;
+    preferencesRevision: number;
+}
 
 interface HrtNativeStoragePlugin {
     execute(request: NativeStorageRequest): Promise<NativeStorageResponse>;
+    publishHormoneWidget(options: HormoneWidgetEstimate): Promise<void>;
+    setHormoneWidgetLocale(options: { locale: string }): Promise<void>;
 }
+
+let nativeStorage: HrtNativeStoragePlugin | undefined;
+const getNativeStorage = () => (nativeStorage ??= registerPlugin<HrtNativeStoragePlugin>(NATIVE_STORAGE_PLUGIN));
+export const publishHormoneWidget = (estimate: HormoneWidgetEstimate) =>
+    getNativeStorage().publishHormoneWidget(estimate);
+export const setHormoneWidgetLocale = (locale: string) => getNativeStorage().setHormoneWidgetLocale({ locale });
 
 export function createNativeStores(): { records: RecordStore; secrets: SecretStore } {
     if (
@@ -22,7 +41,7 @@ export function createNativeStores(): { records: RecordStore; secrets: SecretSto
     ) {
         throw nativeStorageUnavailable();
     }
-    const plugin = registerPlugin<HrtNativeStoragePlugin>(NATIVE_STORAGE_PLUGIN);
+    const plugin = getNativeStorage();
     const bridge: NativeStorageBridge = {
         execute: request => plugin.execute(request),
     };

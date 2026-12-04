@@ -4,6 +4,24 @@
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <application>
+        <activity android:name="org.askarys.hrttracker.widgets.HormoneWidgetConfigure"
+            android:exported="true" android:excludeFromRecents="true" android:taskAffinity=""
+            android:label="@string/hormone_widget_settings" android:theme="@style/Theme.AppCompat.DayNight.NoActionBar">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" /></intent-filter>
+        </activity>
+        <receiver android:name="org.askarys.hrttracker.widgets.HormoneWidgetProvider"
+            android:exported="false"
+            android:label="@string/hormone_widget_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.DATE_CHANGED" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/hormone_widget_info" />
+        </receiver>
         <activity android:name="org.askarys.hrttracker.widgets.DoseWidgetConfigure"
             android:exported="true" android:excludeFromRecents="true" android:taskAffinity=""
             android:label="@string/widget_name" android:theme="@android:style/Theme.Material.Light.NoActionBar">
