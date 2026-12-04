@@ -30,7 +30,7 @@ import org.json.JSONObject;
 public final class HormoneWidgetProvider extends AppWidgetProvider {
     private static final long MAX_AGE_MS = 60 * 60_000L;
     static final int WIDTH_DP = 200;
-    static final int HEIGHT_DP = 184;
+    static final int HEIGHT_DP = 200;
     private static final String EXPIRY = "org.askarys.hrttracker.HORMONE_WIDGET_EXPIRY";
     private static final String RECORDS = "records:v1:[\"offline\",\"local\"]";
     private static final String PREFERENCES = "preferences:v1";

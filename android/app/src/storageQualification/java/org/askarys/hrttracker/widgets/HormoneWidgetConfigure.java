@@ -4,6 +4,7 @@ import android.appwidget.AppWidgetManager;
 import android.content.Context;
 import android.content.Intent;
 import android.content.res.ColorStateList;
+import android.content.res.Configuration;
 import android.os.Bundle;
 import android.view.View;
 import android.widget.Button;
@@ -13,6 +14,7 @@ import android.widget.RadioGroup;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.core.view.WindowCompat;
 import org.askarys.hrttracker.spike.R;
 import org.askarys.hrttracker.storage.HrtNativeStoragePlugin;
 
@@ -34,6 +36,10 @@ public final class HormoneWidgetConfigure extends AppCompatActivity {
             finish();
             return;
         }
+
+        boolean night = (getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
+            == Configuration.UI_MODE_NIGHT_YES;
+        WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView()).setAppearanceLightStatusBars(!night);
 
         HormoneWidgetOptions saved = HormoneWidgetOptions.read(this, id);
         source = state == null ? saved.source : HormoneWidgetOptions.Source.read(state.getString("source"));
