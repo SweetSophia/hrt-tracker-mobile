@@ -211,7 +211,7 @@ test('stale widget actions update the same live region across navigation and rep
     await page.getByRole('button', { name: 'Settings', exact: true }).click();
     const staleAction = { ...firstReview, key: 'missing-plan', token: 'stale-widget-review' };
     await enqueue(page, staleAction);
-    const message = 'This scheduled dose has changed. Check Overview for its current status.';
+    const message = 'This dose has changed. Check Overview for its current status.';
     const liveRegion = page.getByRole('status').filter({ hasText: message });
     await expect(liveRegion).toHaveText(message);
     expect(await liveRegion.evaluate((region, previous) => previous.includes(region), emptyStatusRegions)).toBe(true);

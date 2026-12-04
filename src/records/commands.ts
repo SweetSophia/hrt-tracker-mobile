@@ -131,7 +131,13 @@ type TakePlanDose = {
 };
 export type PlanOccurrenceAction = TakePlanDose | { kind: 'skip' | 'restore' };
 
-function takePlanDose(context: RecordContext, item: PlanItem, events: DoseEvent[], action: TakePlanDose, now: number) {
+export function takePlanDose(
+    context: RecordContext,
+    item: PlanItem,
+    events: DoseEvent[],
+    action: TakePlanDose,
+    now: number,
+) {
     if (events.some(event => event.id === action.eventId)) return null;
     const takenAt = action.widgetTakenAt ?? now;
     const event = action.adjustment

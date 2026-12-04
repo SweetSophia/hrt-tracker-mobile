@@ -11,7 +11,9 @@ import {
     previousPlanDay,
     type PlanClockRule,
     type PlanOccurrenceRow,
+    type WidgetUndoReceipt,
 } from './planOccurrences';
+import { quickLogProjection } from './quickDoseWidget';
 
 export interface DoseWidgetAction {
     token: string;
@@ -56,7 +58,11 @@ export function widgetUndoIds(item: PlanItem, row: PlanOccurrenceRow, events: Do
     const event = row.event;
     if (!event) return;
     const receipt = item.outcomes?.find(o => o.slot === row.slot && o.eventId === event.id)?.widgetUndo;
-    if (!receipt || event.updatedAt !== receipt.savedAt) return;
+    return receipt && widgetUndoRecordIds(receipt, event, events);
+}
+
+function widgetUndoRecordIds(receipt: WidgetUndoReceipt, event: DoseEvent, events: DoseEvent[]): string[] | undefined {
+    if (event.updatedAt !== receipt.savedAt) return;
     // Records-only imports can contain duplicate IDs. A bulk delete with that ID would remove both.
     if (events.filter(candidate => candidate.id === event.id).length !== 1) return;
     if (!receipt.pairedRemoval) return [event.id];
@@ -74,6 +80,17 @@ export function widgetUndoIds(item: PlanItem, row: PlanOccurrenceRow, events: Do
     )
         return;
     return [event.id, removal.id];
+}
+
+export function quickWidgetUndo(item: PlanItem, events: DoseEvent[], now: number) {
+    const receipt = item.quickWidgetUndo;
+    if (!receipt || receipt.savedAt > now || localPlanDay(receipt.savedAt) !== localPlanDay(now)) return;
+    const event = events.find(
+        entry => entry.id === receipt.eventId && entry.route === item.route && entry.ester === item.ester,
+    );
+    if (!event || event.timeH !== receipt.savedAt / 3600000) return;
+    const ids = widgetUndoRecordIds(receipt, event, events);
+    if (ids) return { event, ids, savedAt: receipt.savedAt };
 }
 
 function laterDoseTime(rows: PlanOccurrenceRow[], row: PlanOccurrenceRow): number | null {
@@ -196,6 +213,7 @@ export function widgetItems(
     events: DoseEvent[],
     now: number,
     label: (item: PlanItem) => string,
+    revision = 0,
 ) {
     const today = localPlanDay(now);
     // At opposite UTC offsets the same instant can be two civil dates earlier.
@@ -209,11 +227,13 @@ export function widgetItems(
         after = followingPlanDay(after);
     }
     return plan.flatMap(item => {
-        if (!item.schedule) return [];
+        const quick = quickLogProjection(item, events, now, revision);
+        const undo = quick ? quickWidgetUndo(item, events, now) : undefined;
+        const quickLog = quick && { ...quick, undo: undo && { eventId: undo.event.id, eventAt: undo.savedAt } };
         const times = new Set<string>();
         const projectedDays = new Set(days);
         const rules: PlanClockRule[] = [];
-        item.schedule.forEach((revision, index, revisions) => {
+        item.schedule?.forEach((revision, index, revisions) => {
             const end = revisions[index + 1]?.effectiveOn;
             if (end && end < firstTravelDay) return;
             for (const series of planClockSeries(revision)) {
@@ -227,7 +247,22 @@ export function widgetItems(
                 if (!end || next.day < end) projectedDays.add(next.day);
             }
         });
-        if (!rules.length) return [];
+        if (!rules.length) {
+            return quickLog
+                ? [
+                      {
+                          key: widgetKey(mode, item),
+                          label: label(item),
+                          times: [],
+                          rules,
+                          rows: [],
+                          historyAt: [],
+                          unlinkedFutureAt: [],
+                          quickLog,
+                      },
+                  ]
+                : [];
+        }
         const matching = recent.filter(event => event.route === item.route && event.ester === item.ester);
         const linked = new Map(item.outcomes?.map(outcome => [outcome.slot, outcome.eventId]));
         const rows = widgetRows(item, matching, events, projectedDays, linked, firstTravelDay, today, now);
@@ -253,6 +288,7 @@ export function widgetItems(
                 rows: linkedRows,
                 historyAt,
                 unlinkedFutureAt,
+                ...(quickLog ? { quickLog } : {}),
             },
         ];
     });

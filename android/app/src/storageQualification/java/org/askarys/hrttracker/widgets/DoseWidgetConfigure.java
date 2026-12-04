@@ -226,9 +226,10 @@ public final class DoseWidgetConfigure extends Activity {
                 snapshot = state.snapshot();
                 binding = state.binding(id);
                 String key = binding.optString("key");
-                String time = binding.optString("time");
+                String time = DoseWidgetState.timeChoice(binding);
                 JSONObject item = key.isEmpty() ? null : DoseWidgetState.item(snapshot, key);
-                if (!DoseWidgetState.hasTime(item, time) && hasLocalOccurrence(item, time))
+                if (!DoseWidgetState.QUICK_LOG.equals(time) && !DoseWidgetState.hasTime(item, time)
+                    && hasLocalOccurrence(item, time))
                     retained = new Choice(key, item.optString("label"), time);
             } catch (Exception unavailable) {
                 snapshot = new JSONObject();
@@ -262,6 +263,8 @@ public final class DoseWidgetConfigure extends Activity {
                 continue;
             String key = item.optString("key");
             String label = item.optString("label");
+            if (!key.isEmpty() && hasLocalOccurrence(item, DoseWidgetState.QUICK_LOG))
+                choices.add(new Choice(key, label, DoseWidgetState.QUICK_LOG));
             JSONArray times = DoseWidgetState.array(item, "times");
             for (int j = 0; j < times.length(); j++) {
                 String time = times.optString(j);
@@ -273,7 +276,7 @@ public final class DoseWidgetConfigure extends Activity {
         if (!choseTheme)
             selectedTheme = DoseWidgetState.theme(existingBinding);
         String boundKey = existingBinding.optString("key");
-        String boundTime = existingBinding.optString("time");
+        String boundTime = DoseWidgetState.timeChoice(existingBinding);
         if (!choseTime) {
             Choice selection = findChoice(boundKey, boundTime);
             // A reconfiguration keeps its existing pin where possible. New tiles can start with the first choice.
@@ -306,6 +309,12 @@ public final class DoseWidgetConfigure extends Activity {
         }
     }
 
+    private String choiceLabel(String time) {
+        return DoseWidgetState.QUICK_LOG.equals(time)
+            ? DoseWidgetProvider.text(currentSnapshot, "quickLog", getString(R.string.widget_quick_log))
+            : time;
+    }
+
     private void renderPreview() {
         DoseWidgetAppearance.Style style = DoseWidgetAppearance.styleOf(this, selectedTheme);
         previewTile.setBackgroundResource(style.backgroundRes);
@@ -314,7 +323,7 @@ public final class DoseWidgetConfigure extends Activity {
         previewName.setTextColor(style.nameColor);
         if (chosen != null) {
             previewTime.setVisibility(View.VISIBLE);
-            previewTime.setText(chosen.time);
+            previewTime.setText(choiceLabel(chosen.time));
             previewTime.setTextColor(style.timeColor);
         } else {
             previewTime.setVisibility(View.GONE);
@@ -468,7 +477,7 @@ public final class DoseWidgetConfigure extends Activity {
                 new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
             TextView timeView = new TextView(this);
-            timeView.setText(choice.time);
+            timeView.setText(choiceLabel(choice.time));
             timeView.setTextSize(14);
             timeView.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
             timeView.setFontFeatureSettings("tnum");
@@ -537,11 +546,14 @@ public final class DoseWidgetConfigure extends Activity {
                     throw new IllegalStateException();
                 JSONObject binding = state.binding(id);
                 String boundKey = binding.optString("key");
-                boolean keepsBinding = key.equals(boundKey) && time.equals(binding.optString("time"));
+                boolean keepsBinding = key.equals(boundKey) && time.equals(DoseWidgetState.timeChoice(binding));
                 if (!selectedByUser && !boundKey.isEmpty() && !keepsBinding)
                     throw new IllegalStateException();
                 JSONObject item = DoseWidgetState.item(state.snapshot(), key);
-                if (!DoseWidgetState.hasTime(item, time) && !(keepsBinding && hasLocalOccurrence(item, time)))
+                boolean selectable = DoseWidgetState.QUICK_LOG.equals(time)
+                    ? hasLocalOccurrence(item, time)
+                    : DoseWidgetState.hasTime(item, time) || (keepsBinding && hasLocalOccurrence(item, time));
+                if (!selectable)
                     throw new IllegalStateException();
                 state.bind(id, key, time, theme);
                 DoseWidgetProvider.refresh(this);

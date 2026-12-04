@@ -43,17 +43,11 @@ public final class DoseWidgetTap extends Activity {
                     String key = binding.getString("key");
                     JSONObject item = DoseWidgetState.item(state.snapshot(), key);
                     long now = System.currentTimeMillis();
-                    JSONObject row = item == null ? null : DoseWidgetState.row(item, binding.getString("time"), now);
-                    if (binding.getString("generation").equals(intent.getStringExtra("generation")) && row != null
-                        && row.getString("slot").equals(intent.getStringExtra("slot"))) {
-                        String event = row.optString("eventId", null);
-                        String action =
-                            DoseWidgetState.action(intent.getStringExtra("kind"), DoseWidgetState.primary(row, now),
-                                row.optBoolean("undoable"), intent.getStringExtra("eventId"), event);
-                        if (action != null) {
-                            resolvedAction = action;
-                            token = DoseWidgetState.enqueue(id, key, row.getString("slot"), action, event);
-                        }
+                    JSONObject row = item == null ? null : DoseWidgetState.row(item, DoseWidgetState.timeChoice(binding), now);
+                    String action = DoseWidgetState.requestedAction(intent, binding, row, now);
+                    if (action != null) {
+                        resolvedAction = action;
+                        token = DoseWidgetState.enqueue(id, key, row.getString("slot"), action, row.optString("eventId", null));
                     }
                 }
                 if (token == null)

@@ -49,7 +49,24 @@ export interface PlanOccurrenceOutcome {
     /** Null is a skip. A recorded dose is identified by its existing event ID. */
     eventId: string | null;
     /** Exact write receipt for the tile's Undo action, retained through process restarts. */
-    widgetUndo?: { savedAt: number; pairedRemoval: boolean };
+    widgetUndo?: WidgetUndoReceipt;
+}
+
+export interface WidgetUndoReceipt {
+    savedAt: number;
+    pairedRemoval: boolean;
+}
+
+export function readWidgetUndoReceipt(value: unknown): WidgetUndoReceipt | undefined {
+    if (
+        isObject(value) &&
+        typeof value.savedAt === 'number' &&
+        Number.isSafeInteger(value.savedAt) &&
+        value.savedAt > 0 &&
+        typeof value.pairedRemoval === 'boolean'
+    ) {
+        return { savedAt: value.savedAt, pairedRemoval: value.pairedRemoval };
+    }
 }
 
 export interface PlanOccurrence {
@@ -116,18 +133,9 @@ export function readPlanOutcomes(value: unknown): PlanOccurrenceOutcome[] | unde
         const linked = typeof eventId === 'string' && eventId ? eventId : null;
         if (eventId !== null && (!linked || linkedEvents.has(linked))) return undefined;
         if (linked) linkedEvents.add(linked);
-        const receipt = raw.widgetUndo;
+        const receipt = linked ? readWidgetUndoReceipt(raw.widgetUndo) : undefined;
         const outcome: PlanOccurrenceOutcome = { slot, eventId: linked };
-        if (
-            linked &&
-            isObject(receipt) &&
-            typeof receipt.savedAt === 'number' &&
-            Number.isSafeInteger(receipt.savedAt) &&
-            receipt.savedAt > 0 &&
-            typeof receipt.pairedRemoval === 'boolean'
-        ) {
-            outcome.widgetUndo = { savedAt: receipt.savedAt, pairedRemoval: receipt.pairedRemoval };
-        }
+        if (receipt) outcome.widgetUndo = receipt;
         outcomes.set(slot, outcome);
     }
     return [...outcomes.values()];

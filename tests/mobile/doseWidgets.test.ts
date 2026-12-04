@@ -6,7 +6,7 @@ import { PREFERENCES_NAMESPACE, recordNamespace } from '../../src/records/scope'
 import type { RecordContext, RecordPlan } from '../../src/records/snapshot';
 import { reminderDay, scheduleDoseReminders } from '../../src/utils/doseReminders';
 import { draftToItem, freshDraft, planEvent, type PlanItem } from '../../src/utils/plan';
-import { localPlanDay, planAgenda } from '../../src/utils/planOccurrences';
+import { followingPlanDay, localPlanDay, planAgenda } from '../../src/utils/planOccurrences';
 import { widgetItems, widgetKey, type WidgetMutation } from '../../src/utils/doseWidgets';
 
 const day = '2026-03-05';
@@ -50,6 +50,110 @@ function applyChanges<T>(before: RecordContext, { changes, result }: RecordPlan<
 function apply(before: RecordContext, mutation: WidgetMutation, now = at('20:05'), newId = eventId) {
     return applyChanges(before, planWidgetMutation(before, mutation, newId, now));
 }
+
+function quickLog(before: RecordContext, item: PlanItem, now: number): WidgetMutation {
+    const revision = before.snapshots[recordNamespace(before.scope)].revision;
+    const dayIndex = Date.parse(`${localPlanDay(now)}T00:00:00Z`) / 86_400_000;
+    return { key: widgetKey(before.scope.mode, item), slot: `quick:${dayIndex}:${revision}`, kind: 'log' };
+}
+
+describe('untimed Quick Log widgets', () => {
+    it('offers an untimed plan, logs the actual time once and undoes only its unchanged record', () => {
+        const now = at('19:00');
+        const item = draftToItem({ ...freshDraft(Route.oral, Ester.E2), freq: 'd1' }, 'untimed', undefined, now)!;
+        const before = context(item);
+        const [tile] = widgetItems('transfem', [item], [], now, () => 'Example', 1);
+        expect(tile).toMatchObject({
+            key: widgetKey('transfem', item),
+            times: [],
+            quickLog: { revision: 1, states: [{ at: at('00:00'), state: 'ready' }] },
+        });
+
+        const tap = quickLog(before, item, now);
+        const saved = apply(before, tap, now);
+        expect(saved.result).toBe('saved');
+        expect(saved.data.events).toEqual([expect.objectContaining({ id: eventId, timeH: now / 3600000 })]);
+        expect(saved.data.plan[0].outcomes).toBeUndefined();
+        expect(apply(saved.after, tap, now + 1).result).toBe('stale');
+        expect(apply(saved.after, quickLog(saved.after, item, now), now + 1).result).toBe('stale');
+
+        const undo = { ...quickLog(saved.after, item, now), kind: 'undo' as const, eventId };
+        const edited = { ...saved.data.events[0], updatedAt: now + 1 };
+        expect(apply(context(saved.data.plan[0], [edited]), { ...undo, slot: tap.slot }, now + 2).result).toBe('stale');
+        const undone = apply(saved.after, undo, now + 2);
+        expect(undone).toMatchObject({ result: 'saved', data: { events: [], plan: [item] } });
+        expect(undone.data.plan[0].quickWidgetUndo).toBeUndefined();
+        expect(apply(undone.after, tap, now + 3).result).toBe('stale');
+    });
+
+    it('allows the next deliberate dose but rejects a stale tap and respects existing History records', () => {
+        const now = at('19:00');
+        const item = draftToItem({ ...freshDraft(Route.oral, Ester.E2), freq: 'd2' }, 'untimed', undefined, now)!;
+        const before = context(item);
+        const firstTap = quickLog(before, item, at('08:00'));
+        const first = apply(before, firstTap, at('08:00'));
+        expect(first.result).toBe('saved');
+        expect(apply(first.after, firstTap, now).result).toBe('stale');
+        const saved = apply(first.after, quickLog(first.after, item, now), now, 'second');
+        expect(saved.result).toBe('saved');
+        expect(saved.data.events).toHaveLength(2);
+        expect(apply(saved.after, quickLog(saved.after, item, now), now + 1).result).toBe('stale');
+        const replacement = { ...quickLog(saved.after, item, now), kind: 'undo' as const, eventId: 'second' };
+        expect(apply(saved.after, replacement, now + 1).data.events).toEqual(first.data.events);
+        const tomorrow = new Date(followingPlanDay(day) + 'T08:00:00').getTime();
+        expect(apply(saved.after, quickLog(saved.after, item, tomorrow), tomorrow, 'tomorrow').result).toBe('saved');
+    });
+
+    it('counts doses already entered in History, including a future record for the same day', () => {
+        const now = at('19:00');
+        const item = draftToItem({ ...freshDraft(Route.oral, Ester.E2), freq: 'd1' }, 'untimed', undefined, now)!;
+        const future = planEvent(item, 'future', at('21:00'));
+        const before = context(item, [future]);
+        const states = widgetItems('transfem', [item], [future], now, () => 'Example', 1)[0].quickLog?.states;
+        expect(states).toEqual([
+            { at: at('00:00'), state: 'reserved' },
+            { at: at('21:00'), state: 'taken' },
+            { at: new Date(followingPlanDay(day) + 'T00:00:00').getTime(), state: 'ready' },
+        ]);
+        for (const time of [now, at('21:00')]) {
+            const rejected = apply(before, quickLog(before, item, time), time);
+            expect(rejected.result).toBe('stale');
+            expect(rejected.data.events).toEqual([future]);
+        }
+    });
+
+    it('refuses interval rest days and releases the tile when the next dose day begins', () => {
+        const now = at('19:00');
+        const due = new Date('2026-03-07T00:00:00').getTime();
+        const item = draftToItem({ ...freshDraft(Route.oral, Ester.E2), freq: 'e3' }, 'interval', undefined, now)!;
+        const previous = planEvent(item, 'from-history', new Date('2026-03-04T22:00:00').getTime());
+        const before = context(item, [previous]);
+        expect(widgetItems('transfem', [item], [previous], now, () => 'Example', 1)[0].quickLog?.states).toEqual([
+            { at: at('00:00'), state: 'rest' },
+            { at: due, state: 'ready' },
+        ]);
+        expect(apply(before, quickLog(before, item, now), now).result).toBe('stale');
+        expect(apply(before, quickLog(before, item, due), due).result).toBe('saved');
+    });
+
+    it('undoes a patch replacement as a pair and cannot log a plan with active clock times', () => {
+        const now = at('19:00');
+        const item = draftToItem(
+            { ...freshDraft(Route.patchApply, Ester.E2), freq: 'd1', replacePreviousPatch: true },
+            'untimed-patch',
+            undefined,
+            now,
+        )!;
+        const previous = planEvent(item, 'old-patch', at('00:00') - 25 * 3600000);
+        const before = context(item, [previous]);
+        const saved = apply(before, quickLog(before, item, now), now);
+        expect(saved.data.events.map(e => e.route)).toEqual([Route.patchApply, Route.patchRemove, Route.patchApply]);
+        const undone = apply(saved.after, { ...quickLog(saved.after, item, now), kind: 'undo', eventId }, now + 1);
+        expect(undone.data.events).toEqual([previous]);
+        const timed = context();
+        expect(apply(timed, quickLog(timed, pill, now), now).result).toBe('stale');
+    });
+});
 
 describe('scheduled dose widgets', () => {
     it('lists recent History times and marks a row linked only when its assigned event matches the slot outcome', () => {

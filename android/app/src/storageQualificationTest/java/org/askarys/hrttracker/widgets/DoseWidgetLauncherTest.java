@@ -359,6 +359,20 @@ public class DoseWidgetLauncherTest {
         assertTrue(DoseWidgetState.finish(DoseWidgetState.take().getString("token")));
     }
 
+    @Test
+    public void quickLogDebouncesTheSameMedicationAcrossNewRevisionsAndTiles() throws Exception {
+        String key = "untimed-medication";
+        String token = DoseWidgetState.enqueue(21, key, "quick:20789:1", "log", null);
+        assertNotNull(token);
+        assertEquals(token, DoseWidgetState.take().getString("token"));
+        assertTrue(DoseWidgetState.finish(token));
+        assertNull(DoseWidgetState.enqueue(21, key, "quick:20789:2", "undo", "saved"));
+        assertNull(DoseWidgetState.enqueue(22, key, "quick:20789:2", "log", "saved"));
+        SystemClock.sleep(ViewConfiguration.getDoubleTapTimeout() + 10);
+        assertNotNull(DoseWidgetState.enqueue(21, key, "quick:20789:2", "log", "saved"));
+        assertTrue(DoseWidgetState.finish(DoseWidgetState.take().getString("token")));
+    }
+
     private static LinearLayout root(AppWidgetHostView host) {
         return host.findViewById(R.id.widget_root);
     }

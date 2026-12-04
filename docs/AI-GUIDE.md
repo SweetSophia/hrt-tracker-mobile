@@ -65,6 +65,8 @@ Android dose reminders derive civil-date recurrence rules from `src/utils/planOc
 
 Android home-screen dose widgets use the same local agenda. `src/utils/doseWidgets.ts` projects each medication and clock time for the launcher. Every widget action resolves the dated slot against the current records. `src/records/widgetCommands.ts` applies a log, late-dose review, skip, or undo through the record controller. A patch replacement and its undo each commit together with the corresponding plan outcome.
 
+Quick log tiles follow day-based plans without a set dose time. `src/utils/quickDoseWidget.ts` projects the plan’s frequency and the records that fill it. The record controller checks the local date and record revision on each tap. The latest widget log and its Undo receipt are saved together, including any previous-patch removal paired with the dose.
+
 The Android hormone widget uses the current model output and active-mode lab records. `src/hooks/useHormoneWidget.ts` publishes display-ready readings and normalized graph points. The native provider checks mode and revisions, encrypts its cached readings with Android Keystore, and keeps only display choices in app-private preferences.
 
 Important product constraints:

@@ -1,9 +1,9 @@
 <resources>
     <string name="widget_name">排定的用藥</string>
-    <string name="widget_choose">選擇藥物和用藥時間</string>
+    <string name="widget_choose">選擇藥物</string>
     <string name="widget_configure">設定小工具</string>
     <string name="widget_open">開啟應用程式</string>
-    <string name="widget_empty">請先開啟應用程式，在「用藥方案」中設定用藥時間。</string>
+    <string name="widget_empty">請先開啟應用程式，在「用藥方案」中加入藥物。</string>
     <string name="widget_background">背景</string>
     <string name="widget_theme_light">淺色</string>
     <string name="widget_theme_dark">深色</string>
@@ -11,4 +11,7 @@
     <string name="widget_theme_glass_dark">半透明黑</string>
     <string name="widget_save">儲存</string>
     <string name="widget_preview_action">記錄用藥</string>
+    <string name="widget_quick_log">快速記錄</string>
+    <string name="widget_log_next">記錄下一次</string>
+    <string name="widget_quick_rest">今天不用藥</string>
 </resources>
