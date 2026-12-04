@@ -218,7 +218,13 @@ public final class HormoneWidgetProvider extends AppWidgetProvider {
         final long now = System.currentTimeMillis();
         long next = Long.MAX_VALUE;
         for (int id : ids) {
-            HormoneWidgetOptions options = HormoneWidgetOptions.read(context, id);
+            PendingIntent settings = PendingIntent.getActivity(context, id,
+                configure(context, id).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK), FLAGS);
+            HormoneWidgetOptions options = HormoneWidgetOptions.readSaved(context, id);
+            if (options == null) {
+                manager.updateAppWidget(id, setupLayout(localized, settings));
+                continue;
+            }
             HormoneWidgetOptions.Source source = options.source.resolve(estimate == null ? "" : estimate.optString("mode"));
             JSONObject reading = readingFor(estimate, source);
             if (reading != null) {
@@ -229,8 +235,6 @@ public final class HormoneWidgetProvider extends AppWidgetProvider {
 
             DoseWidgetAppearance.Style style = HormoneWidgetOptions.DEFAULT_THEME.equals(options.theme)
                 ? null : DoseWidgetAppearance.styleOf(context, options.theme);
-            PendingIntent settings = PendingIntent.getActivity(context, id,
-                configure(context, id).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK), FLAGS);
             EmptyState empty = emptyState(estimate, source, now);
             next = Math.min(next, empty.nextRefresh());
             RemoteViews compact = layout(localized, false, source, reading, empty.label(), style, target, settings);
@@ -259,6 +263,11 @@ public final class HormoneWidgetProvider extends AppWidgetProvider {
             }
         }
         scheduleRefresh(context, next);
+    }
+
+    static RemoteViews setupLayout(Context context, PendingIntent settings) {
+        return layout(context, false, HormoneWidgetOptions.Source.AUTOMATIC, null, R.string.hormone_widget_settings,
+            null, settings, settings);
     }
 
     private static boolean followsHostTheme(DoseWidgetAppearance.Style style) {

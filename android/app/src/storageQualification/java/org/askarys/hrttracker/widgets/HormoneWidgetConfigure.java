@@ -41,7 +41,9 @@ public final class HormoneWidgetConfigure extends AppCompatActivity {
             == Configuration.UI_MODE_NIGHT_YES;
         WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView()).setAppearanceLightStatusBars(!night);
 
-        HormoneWidgetOptions saved = HormoneWidgetOptions.read(this, id);
+        HormoneWidgetOptions saved = HormoneWidgetOptions.readSaved(this, id);
+        if (saved == null) saved = new HormoneWidgetOptions(HormoneWidgetOptions.Source.AUTOMATIC,
+            HormoneWidgetOptions.DEFAULT_THEME);
         source = state == null ? saved.source : HormoneWidgetOptions.Source.read(state.getString("source"));
         theme = state == null ? saved.theme : HormoneWidgetOptions.normalizeTheme(state.getString("theme"));
 

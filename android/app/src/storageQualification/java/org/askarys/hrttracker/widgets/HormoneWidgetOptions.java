@@ -72,10 +72,12 @@ final class HormoneWidgetOptions {
         return true;
     }
 
-    static HormoneWidgetOptions read(Context context, int id) {
+    static HormoneWidgetOptions readSaved(Context context, int id) {
         SharedPreferences options = preferences(context);
-        return new HormoneWidgetOptions(Source.read(options.getString("source-" + id, AUTO)),
-            options.getString("theme-" + id, DEFAULT_THEME));
+        String key = options.getString("source-" + id, null);
+        Source source = Source.read(key);
+        if (!source.key.equals(key)) return null;
+        return new HormoneWidgetOptions(source, options.getString("theme-" + id, DEFAULT_THEME));
     }
 
     void save(Context context, int id) {

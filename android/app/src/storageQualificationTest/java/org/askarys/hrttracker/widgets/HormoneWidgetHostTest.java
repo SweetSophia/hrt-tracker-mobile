@@ -3,10 +3,13 @@ package org.askarys.hrttracker.widgets;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assume.assumeTrue;
 
 import android.content.Context;
+import android.content.ContextWrapper;
+import android.content.SharedPreferences;
 import android.content.res.Configuration;
 import android.graphics.Color;
 import android.graphics.RectF;
@@ -29,6 +32,46 @@ import org.junit.Test;
 
 public final class HormoneWidgetHostTest {
     private static final long MODEL_TIME = 1796126400000L;
+
+    @Test public void setupDoesNotShowHealthDataBeforeTheWidgetSelectionIsSaved() throws Exception {
+        var instrumentation = InstrumentationRegistry.getInstrumentation();
+        Context base = instrumentation.getTargetContext();
+        Context isolated = new ContextWrapper(base) {
+            @Override public SharedPreferences getSharedPreferences(String name, int mode) {
+                return super.getSharedPreferences(name + "-approval-test", mode);
+            }
+        };
+        int[] ids = { 1 };
+        HormoneWidgetOptions.remove(isolated, ids);
+        try {
+            assertNull(HormoneWidgetOptions.readSaved(isolated, ids[0]));
+            var selection = new HormoneWidgetOptions(HormoneWidgetOptions.Source.AUTOMATIC,
+                HormoneWidgetOptions.DEFAULT_THEME);
+            selection.save(isolated, ids[0]);
+            assertEquals(selection.source, HormoneWidgetOptions.readSaved(isolated, ids[0]).source);
+        } finally {
+            HormoneWidgetOptions.remove(isolated, ids);
+        }
+        assertNull(HormoneWidgetOptions.readSaved(isolated, ids[0]));
+
+        RemoteViews populated = HormoneWidgetProvider.layout(base, false, HormoneWidgetOptions.Source.ESTRADIOL,
+            reading("48.0 pg/mL", MODEL_TIME), R.string.hormone_widget_refresh, null, null, null);
+        RemoteViews setup = HormoneWidgetProvider.setupLayout(base, null);
+        instrumentation.runOnMainSync(() -> {
+            View host = populated.apply(base, new FrameLayout(base));
+            setup.reapply(base, host);
+            TextView title = host.findViewById(R.id.hormone_widget_title);
+            TextView reading = host.findViewById(R.id.hormone_widget_reading);
+            TextView time = host.findViewById(R.id.hormone_widget_time);
+            TextView status = host.findViewById(R.id.hormone_widget_status);
+            assertEquals(base.getString(R.string.hormone_widget_name), title.getText().toString());
+            assertEquals(base.getString(R.string.hormone_widget_settings), status.getText().toString());
+            assertEquals("", reading.getText().toString());
+            assertEquals(View.GONE, reading.getVisibility());
+            assertEquals("", time.getText().toString());
+            assertEquals(View.GONE, time.getVisibility());
+        });
+    }
 
     @Test public void defaultThemeResolvesColorsWhenAppliedInNightMode() throws Exception {
         assumeTrue(Build.VERSION.SDK_INT >= Build.VERSION_CODES.S);
