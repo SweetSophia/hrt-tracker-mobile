@@ -13,6 +13,7 @@
 - **离线用药提醒。** 在「设置 → 常规设置」里开启「用药提醒」并允许通知。Android 会按当前模式的用药时间提醒你，通知里不显示用药详情。点开通知即可查看对应的那次用药，确认后再记录。精确提醒不可用时，Android 可能会晚一点发出通知。看到「允许精确提醒」时，可以点进去设置 Android 的闹钟权限。
 - **编辑本次用药。** 在「概览」里点快捷记录按钮旁的「编辑」，就能为本次记录填入实际使用的剂量或贴片释放速率。
 - **桌面用药小组件。** 可以按药物和用药时间分别添加小组件，同一种药的早晚两次也可以分开放。今天用药后，点「记录用药」就能记下实际时间，提前用药也可以记。用药提醒可以不开。还没编辑过的小组件记录可以撤销。之前有一次没记时，可以点「核对本次用药」。每个小组件都有四种背景可选，设置方法见「设置 → 帮助 → 小组件」。
+- **桌面激素水平小组件。** 可以显示激素水平估算值，也可以查看最近一次的雌二醇或睾酮化验结果。小尺寸方便快速看数值。有曲线数据时，把估算小组件拉高就能看到过去 24 小时的变化。每个小组件都能单独选择显示内容和背景。
 - **图表与用药计划。** 查看激素水平随时间变化的估算曲线，与化验结果对照，也可以制定用药计划、管理库存和试算不同方案。换贴片时可以一并记录揭下旧贴片的时间。
 
 ### 记录与导出
@@ -31,7 +32,7 @@
 
 ## 下载 Android 版
 
-[下载已签名的 Android 安装包（1.7.1）](https://github.com/SweetSophia/hrt-tracker-mobile/releases/download/android-v1.7.1/hrt-tracker-1.7.1.apk) · [查看英文和简体中文更新说明](https://github.com/SweetSophia/hrt-tracker-mobile/releases/tag/android-v1.7.1)
+[下载已签名的 Android 安装包（1.8.0）](https://github.com/SweetSophia/hrt-tracker-mobile/releases/download/android-v1.8.0/hrt-tracker-1.8.0.apk) · [查看英文和简体中文更新说明](https://github.com/SweetSophia/hrt-tracker-mobile/releases/tag/android-v1.8.0)
 
 HRT Tracker 支持 Android 7.0 及以上版本。桌面快捷方式需要 Android 7.1 及以上版本，且手机桌面需支持应用快捷方式。如果已经装过正式版或 **HRT Tracker** 签名测试版，打开安装包，点「更新」即可。Android 包名为 `org.askarys.hrttracker`。iPhone 版计划在后续阶段推出。
 
