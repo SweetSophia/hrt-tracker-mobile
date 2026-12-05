@@ -44,6 +44,7 @@ import {
 import {
     exportRecordState,
     planEdit,
+    planItemSave,
     planOccurrenceEdit,
     planPatchReplacement,
     planLegacyImport,
@@ -355,11 +356,7 @@ export const useAppData = (showDialog: ShowDialog, { withPrediction = false }: {
         const command = structuredClone(item);
         const now = Date.now();
         try {
-            const result = await dispatch(context => {
-                const current = readRecordState(context).plan.find(candidate => candidate.id === item.id);
-                if (current) command.outcomes = current.outcomes;
-                return planEdit(context, { kind: 'plan', action: 'upsert', records: [command] }, now);
-            });
+            const result = await dispatch(context => planItemSave(context, command, now));
             return result.active;
         } catch {
             return false;

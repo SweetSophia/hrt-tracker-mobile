@@ -95,6 +95,18 @@ export function planEdit(context: RecordContext, edit: RecordEdit, now: number) 
     });
 }
 
+/** Save user edits with the outcome and Undo state confirmed ahead of this write. */
+export function planItemSave(context: RecordContext, item: PlanItem, now: number) {
+    const current = readRecordState(context).plan.find(candidate => candidate.id === item.id);
+    const sameMedication = current?.route === item.route && current.ester === item.ester;
+    const command = {
+        ...item,
+        outcomes: current ? current.outcomes : item.outcomes,
+        quickWidgetUndo: sameMedication ? current.quickWidgetUndo : undefined,
+    };
+    return planEdit(context, { kind: 'plan', action: 'upsert', records: [command] }, now);
+}
+
 /** Resolve all replacements against the queued snapshot and commit both sides of each change together. */
 export function planPatchReplacement(
     context: RecordContext,

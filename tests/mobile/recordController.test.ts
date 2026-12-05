@@ -1,10 +1,11 @@
 import { assert, expect, it, vi } from 'vitest';
 import { RecordController } from '../../src/application/recordController';
 import { Ester, Route } from '../../src/domain/types';
-import { planEdit, planOccurrenceEdit } from '../../src/records/commands';
+import { planEdit, planItemSave, planOccurrenceEdit, readRecordState } from '../../src/records/commands';
 import { planWidgetMutation } from '../../src/records/widgetCommands';
-import { widgetKey } from '../../src/utils/doseWidgets';
+import { quickWidgetUndo, widgetKey } from '../../src/utils/doseWidgets';
 import { draftToItem, freshDraft } from '../../src/utils/plan';
+import { quickLogSlot } from '../../src/utils/quickDoseWidget';
 import {
     StaleRevisionError,
     type RecordStore,
@@ -131,6 +132,71 @@ it('serializes two launcher taps and an Overview tap against the same dated occu
     const records = store.data.get(recordNamespace(scope))!.entries;
     expect(JSON.parse(records['hrt-events']).map((event: { id: string }) => event.id)).toEqual(['first-widget']);
     expect(JSON.parse(records['hrt-plan'])[0].outcomes).toHaveLength(1);
+});
+
+it.each([
+    { scenario: 'a Quick Log creates a receipt', widgetAction: 'log', medicationEdit: {}, keepsReceipt: true },
+    { scenario: 'a Quick Log clears a receipt', widgetAction: 'undo', medicationEdit: {}, keepsReceipt: false },
+    {
+        scenario: 'a Quick Log races an edit to the route',
+        widgetAction: 'log',
+        medicationEdit: { route: Route.sublingual },
+        keepsReceipt: false,
+    },
+    {
+        scenario: 'a Quick Log races an edit to the medication',
+        widgetAction: 'log',
+        medicationEdit: { ester: Ester.CPA },
+        keepsReceipt: false,
+    },
+] as const)('saves an open plan draft when $scenario', async ({ widgetAction, medicationEdit, keepsReceipt }) => {
+    const store = new TestStore();
+    const controller = new RecordController(store);
+    const now = new Date('2026-03-05T08:15:00').getTime();
+    const draft = { ...freshDraft(Route.oral, Ester.E2), freq: 'd1' };
+    const item = draftToItem(draft, 'plan', undefined, now)!;
+    const key = widgetKey(scope.mode, item);
+    const eventId = 'widget-dose';
+    const namespace = recordNamespace(scope);
+    await controller.activate(scope);
+    await controller.dispatch(ctx => planItemSave(ctx, item, now));
+    if (widgetAction === 'undo') {
+        const logged = await controller.dispatch(ctx =>
+            planWidgetMutation(
+                ctx,
+                { kind: 'log', key, slot: quickLogSlot(now, ctx.snapshots[namespace].revision) },
+                eventId,
+                now,
+            ),
+        );
+        expect(logged.result).toBe('saved');
+    }
+
+    const before = controller.getState();
+    assert(before.status === 'ready');
+    const original = readRecordState(before).plan[0];
+    const edited = draftToItem({ ...draft, ...medicationEdit, dose: '3' }, item.id, original, now + 2)!;
+    const widget = controller.dispatch(ctx =>
+        planWidgetMutation(
+            ctx,
+            { kind: widgetAction, key, slot: quickLogSlot(now + 1, before.snapshots[namespace].revision), eventId },
+            eventId,
+            now + 1,
+        ),
+    );
+    const save = controller.dispatch(ctx => planItemSave(ctx, edited, now + 2));
+    const [mutated, saved] = await Promise.all([widget, save]);
+    expect(mutated.result).toBe('saved');
+    expect(saved.active).toBe(true);
+
+    const confirmed = controller.getState();
+    assert(confirmed.status === 'ready');
+    const { plan, events } = readRecordState(confirmed);
+    expect(plan[0]).toMatchObject({ route: edited.route, ester: edited.ester, doseMG: 3 });
+    expect(events.map(event => event.id)).toEqual(widgetAction === 'undo' ? [] : [eventId]);
+    const expectedReceipt = keepsReceipt ? eventId : undefined;
+    expect(plan[0].quickWidgetUndo?.eventId).toBe(expectedReceipt);
+    expect(quickWidgetUndo(plan[0], events, now + 2)?.event.id).toBe(expectedReceipt);
 });
 
 it.each(['initialize', 'read'] as const)(
