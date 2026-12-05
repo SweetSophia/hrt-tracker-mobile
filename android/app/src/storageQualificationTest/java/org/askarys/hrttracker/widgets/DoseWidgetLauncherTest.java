@@ -226,6 +226,48 @@ public class DoseWidgetLauncherTest {
 
     @Test
     @SdkSuppress(minSdkVersion = 31)
+    public void completedCompactScheduledDoseKeepsLoggedBesideEditWhenUndoIsUnavailable() throws Exception {
+        int day = (int) LocalDate.of(2026, 3, 5).toEpochDay();
+        long due = ReminderSchedule.atTime(day, 480, TimeZone.getDefault());
+        try (WidgetFixture tile = new WidgetFixture()) {
+            tile.bindToProvider();
+            tile.state.bind(tile.id, "scheduled-dose", "08:00");
+            JSONObject row = new JSONObject().put("slot", "2026-03-05T08:00").put("ms", due)
+                .put("state", "logged").put("eventAt", due).put("eventId", "history-dose");
+            JSONObject item = new JSONObject().put("key", "scheduled-dose").put("label", "Test medication")
+                .put("times", new JSONArray().put("08:00")).put("rows", new JSONArray().put(row));
+            JSONObject snapshot = configurationSnapshot(new JSONArray().put(item));
+            snapshot.getJSONObject("labels").put("logged", "Logged").put("undo", "Undo").put("edit", "Edit");
+
+            for (boolean undoable : new boolean[] {false, true}) {
+                row.put("undoable", undoable);
+                tile.publish(snapshot);
+                DoseWidgetProvider.renderWidgets(tile.context, tile.manager, new int[] {tile.id}, () -> due);
+                InstrumentationRegistry.getInstrumentation().runOnMainSync(() -> {
+                    AppWidgetHostView host = tile.host.createView(tile.context, tile.id, tile.manager.getAppWidgetInfo(tile.id));
+                    host.setPadding(0, 0, 0, 0);
+                    resize(tile.context, host, 150, 76);
+                    TextView time = host.findViewById(R.id.widget_time);
+                    TextView status = host.findViewById(R.id.widget_status_inline);
+                    TextView edit = host.findViewById(R.id.widget_edit);
+                    assertEquals("✓ 08:00", time.getText().toString());
+                    assertEquals(undoable ? View.GONE : View.VISIBLE, status.getVisibility());
+                    if (!undoable) {
+                        assertEquals("✓ Logged", status.getText().toString());
+                        assertSame(host.findViewById(R.id.widget_actions), status.getParent());
+                        assertEquals(0, status.getLayout().getEllipsisCount(0));
+                    }
+                    assertEquals(View.GONE, host.findViewById(R.id.widget_status_header).getVisibility());
+                    assertEquals(undoable ? View.VISIBLE : View.GONE, host.findViewById(R.id.widget_undo).getVisibility());
+                    assertEquals(View.VISIBLE, edit.getVisibility());
+                    assertEquals("Edit", edit.getText().toString());
+                });
+            }
+        }
+    }
+
+    @Test
+    @SdkSuppress(minSdkVersion = 31)
     public void nonUndoableQuickLogShowsOneCompletedLabelAndNoEmptyActionsInEverySize() throws Exception {
         try (WidgetFixture tile = new WidgetFixture()) {
             tile.bindToProvider();
@@ -245,6 +287,8 @@ public class DoseWidgetLauncherTest {
                         .getVisibility());
                     assertEquals(View.GONE, host.findViewById(R.id.widget_actions).getVisibility());
                     assertEquals(View.GONE, host.findViewById(R.id.widget_time).getVisibility());
+                    if (size[0] == 150)
+                        assertEquals(View.GONE, host.findViewById(R.id.widget_status_header).getVisibility());
                     assertEquals(View.VISIBLE, status.getVisibility());
                     assertEquals("✓ Logged", status.getText().toString());
                     if (wide) {
@@ -275,10 +319,13 @@ public class DoseWidgetLauncherTest {
                 host.setPadding(0, 0, 0, 0);
                 for (int[] size : new int[][] {{150, 76}, {245, 76}, {245, 145}}) {
                     resize(tile.context, host, size[0], size[1]);
-                    TextView status = host.findViewById(R.id.widget_status_inline);
+                    boolean compact = size[0] == 150;
+                    TextView status = host.findViewById(compact ? R.id.widget_status_header : R.id.widget_status_inline);
                     assertEquals(View.VISIBLE, status.getVisibility());
                     assertEquals("Upcoming", status.getText().toString());
                     assertEquals(0, status.getLayout().getEllipsisCount(0));
+                    if (compact)
+                        assertEquals(View.GONE, host.findViewById(R.id.widget_status_inline).getVisibility());
                     assertEquals(View.GONE, host.findViewById(R.id.widget_time).getVisibility());
                     assertEquals(View.GONE, host.findViewById(R.id.widget_primary).getVisibility());
                     assertEquals(View.VISIBLE, host.findViewById(R.id.widget_actions).getVisibility());
@@ -311,7 +358,7 @@ public class DoseWidgetLauncherTest {
                 View name = host.findViewById(R.id.widget_name);
                 assertTrue("The medication name should retain at least half the compact header",
                     name.getWidth() >= (headerWidth - 1) / 2);
-                TextView status = host.findViewById(R.id.widget_status_inline);
+                TextView status = host.findViewById(R.id.widget_status_header);
                 assertEquals(View.VISIBLE, status.getVisibility());
                 assertEquals("Später fällig", status.getText().toString());
                 assertEquals(View.VISIBLE, host.findViewById(R.id.widget_actions).getVisibility());

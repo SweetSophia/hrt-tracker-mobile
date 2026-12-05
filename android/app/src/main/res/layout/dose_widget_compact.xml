@@ -40,7 +40,7 @@
             android:textSize="12sp" />
 
         <TextView
-            android:id="@+id/widget_status_inline"
+            android:id="@+id/widget_status_header"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
@@ -85,6 +85,20 @@
             android:gravity="center_vertical"
             android:orientation="horizontal"
             android:visibility="gone">
+
+            <TextView
+                android:id="@+id/widget_status_inline"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:ellipsize="end"
+                android:fontFamily="sans-serif-medium"
+                android:gravity="center_vertical"
+                android:maxLines="1"
+                android:paddingEnd="6dp"
+                android:textColor="@color/dose_widget_light_logged"
+                android:textSize="12sp"
+                android:visibility="gone" />
 
             <TextView
                 android:id="@+id/widget_undo"

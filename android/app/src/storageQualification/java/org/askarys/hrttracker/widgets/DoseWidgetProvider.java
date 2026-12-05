@@ -189,6 +189,13 @@ public final class DoseWidgetProvider extends AppWidgetProvider {
         boolean completedQuickLog = quickLog && logged && !undoable;
         boolean upcomingWithUndo = quickLog && undoable && "upcoming".equals(primary);
         boolean compactDone = compact && logged && !completedQuickLog;
+        if (compact) {
+            view.setViewVisibility(R.id.widget_status_header, upcomingWithUndo ? View.VISIBLE : View.GONE);
+            if (upcomingWithUndo) {
+                view.setTextViewText(R.id.widget_status_header, primaryLabel);
+                view.setTextColor(R.id.widget_status_header, style.mutedTextColor);
+            }
+        }
         if (!configured || (quickLog && !compactDone)) {
             view.setViewVisibility(R.id.widget_time, View.GONE);
         } else {
@@ -215,7 +222,8 @@ public final class DoseWidgetProvider extends AppWidgetProvider {
             boolean showActions = !completedQuickLog;
             view.setViewVisibility(R.id.widget_actions, showActions ? View.VISIBLE : View.GONE);
 
-            boolean showInlineStatus = (logged && !compactDone && !statusAtBottom) || upcomingWithUndo;
+            boolean showLoggedInline = logged && !statusAtBottom && (!compact || (!quickLog && !undoable));
+            boolean showInlineStatus = showLoggedInline || (upcomingWithUndo && !compact);
             view.setViewVisibility(R.id.widget_status_inline, showInlineStatus ? View.VISIBLE : View.GONE);
             if (showInlineStatus) {
                 view.setTextViewText(R.id.widget_status_inline, statusLabel);
