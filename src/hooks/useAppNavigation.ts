@@ -203,7 +203,7 @@ export const useAppNavigation = (user: any, session?: UiSession, onLeaveView?: (
         }, 60_000);
         return () => window.clearInterval(id);
     }, []);
-    const mainScrollRef = useRef<HTMLDivElement>(null);
+    const mainScrollRef = useRef<HTMLElement>(null);
     // The latest accepted view, even while its transition is waiting to render.
     const viewRef = useRef<ViewKey>(currentView);
     // Back and Forward can both be accepted before either transition applies.

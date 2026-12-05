@@ -1,4 +1,5 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Plus } from './icons';
 import { PHONE_TAB_ICONS } from './PhoneTabIcons';
 
 interface NavTab {
@@ -29,7 +30,9 @@ const BottomNav: React.FC<{
     activeTab: string;
     onSelect: (id: string) => void;
     pageKey?: string;
-}> = ({ tabs, activeTab, onSelect, pageKey }) => {
+    onQuickLog?: () => void;
+    quickLogLabel?: string;
+}> = ({ tabs, activeTab, onSelect, pageKey, onQuickLog, quickLogLabel }) => {
     const navRef = useRef<HTMLElement>(null);
     const rowRef = useRef<HTMLDivElement>(null);
     const marks = useRef<Record<string, HTMLSpanElement | null>>({});
@@ -92,46 +95,64 @@ const BottomNav: React.FC<{
     }, [pill, placed]);
 
     return (
-        <nav
-            ref={navRef}
-            data-hidden={hidden ? '' : undefined}
-            className="bottom-nav fixed bg-[var(--surface)] left-4 right-4 bottom-[calc(0.75rem+env(safe-area-inset-bottom,0px))] z-40 md:hidden rounded-[var(--radius-xl)] border-(length:--hairline) border-[var(--border)] shadow-[var(--shadow-xs)]"
-        >
-            <div ref={rowRef} className="relative flex items-stretch p-1.5 gap-0.5">
-                {pill && (
-                    <span
-                        aria-hidden="true"
-                        className={`absolute rounded-full bg-[var(--accent-subtle)] ${placed ? 'chip-slide' : ''}`}
-                        style={pill}
-                    />
-                )}
-                {tabs.map(({ id, icon, label }) => {
-                    const TabIcon = PHONE_TAB_ICONS[id] ?? icon;
-                    const isActive = activeTab === id;
-                    return (
-                        <button
-                            key={id}
-                            onClick={() => onSelect(id)}
-                            aria-current={isActive ? 'page' : undefined}
-                            className={`min-w-0 flex-1 flex flex-col items-center justify-start gap-0.5 py-1 rounded-[var(--radius-lg)] transition-none ${isActive ? 'text-[var(--text)]' : 'text-[var(--text-muted)]'}`}
-                        >
-                            {/* Above the pill, which is positioned too. */}
-                            <span
-                                ref={el => {
-                                    marks.current[id] = el;
-                                }}
-                                className={`relative z-10 grid h-[30px] w-[52px] place-items-center rounded-full transition-colors duration-200 ${isActive ? 'text-[var(--accent-ink)]' : ''}`}
+        <>
+            {onQuickLog && (
+                <div
+                    data-hidden={hidden ? '' : undefined}
+                    className="bottom-fab fixed end-4 bottom-[calc(var(--nav-h,72px)+1.5rem+env(safe-area-inset-bottom,0px))] z-40 md:hidden"
+                >
+                    <button
+                        type="button"
+                        onClick={onQuickLog}
+                        aria-label={quickLogLabel ?? 'Quick log'}
+                        title={quickLogLabel}
+                        className="grid size-13 place-items-center rounded-full bg-[var(--primary)] text-[var(--on-primary)] shadow-[var(--shadow-elevated)] ring-1 ring-[var(--glass-border-strong)] active:scale-95 transition-transform"
+                    >
+                        <Plus size={24} strokeWidth={2.25} />
+                    </button>
+                </div>
+            )}
+            <nav
+                ref={navRef}
+                data-hidden={hidden ? '' : undefined}
+                className="bottom-nav glass-elevated fixed left-4 right-4 bottom-[calc(0.75rem+env(safe-area-inset-bottom,0px))] z-40 md:hidden rounded-[var(--radius-xl)]"
+            >
+                <div ref={rowRef} className="relative flex items-stretch p-1.5 gap-0.5">
+                    {pill && (
+                        <span
+                            aria-hidden="true"
+                            className={`absolute rounded-full bg-[var(--accent-subtle)] border border-[var(--glass-border)] ${placed ? 'chip-slide' : ''}`}
+                            style={pill}
+                        />
+                    )}
+                    {tabs.map(({ id, icon, label }) => {
+                        const TabIcon = PHONE_TAB_ICONS[id] ?? icon;
+                        const isActive = activeTab === id;
+                        return (
+                            <button
+                                key={id}
+                                onClick={() => onSelect(id)}
+                                aria-current={isActive ? 'page' : undefined}
+                                className={`min-w-0 flex-1 flex flex-col items-center justify-start gap-0.5 py-1 rounded-[var(--radius-lg)] transition-none ${isActive ? 'text-[var(--text)]' : 'text-[var(--text-muted)]'}`}
                             >
-                                <TabIcon size={22} strokeWidth={isActive ? 2 : 1.75} />
-                            </span>
-                            <span className="self-stretch break-words px-0.5 text-center text-xs leading-4 font-medium">
-                                {label}
-                            </span>
-                        </button>
-                    );
-                })}
-            </div>
-        </nav>
+                                {/* Above the pill, which is positioned too. */}
+                                <span
+                                    ref={el => {
+                                        marks.current[id] = el;
+                                    }}
+                                    className={`relative z-10 grid h-[30px] w-[52px] place-items-center rounded-full transition-colors duration-200 ${isActive ? 'text-[var(--accent-ink)]' : ''}`}
+                                >
+                                    <TabIcon size={22} strokeWidth={isActive ? 2 : 1.75} />
+                                </span>
+                                <span className="self-stretch break-words px-0.5 text-center text-xs leading-4 font-medium">
+                                    {label}
+                                </span>
+                            </button>
+                        );
+                    })}
+                </div>
+            </nav>
+        </>
     );
 };
 

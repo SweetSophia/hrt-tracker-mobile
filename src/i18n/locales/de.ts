@@ -184,8 +184,11 @@ export const DE = {
     'settings.prediction': 'Vorhersagekurve',
     'settings.prediction_desc':
         'Die Grafik auf der Übersicht über jetzt hinaus als gestrichelte Linie fortsetzen, nach deinem Medikationsplan',
-    'app.title': 'HRT Tracker',
+    'app.title': 'MiaoTracker',
     'nav.home': 'Übersicht',
+    'nav.skip_to_main': 'Zum Hauptinhalt springen',
+    'quick_log.aria': 'Dosis schnell eintragen',
+    'history.filter_all': 'Alle',
     'notice.dismiss': 'Schließen',
     'update.ready': 'Eine neue Version ist da. Lade die App neu, um sie zu verwenden.',
     'update.refresh': 'Neu laden',

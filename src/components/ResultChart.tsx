@@ -1433,7 +1433,7 @@ const ResultChart = ({
                 {/* Hover tooltip */}
                 {showHover && (
                     <div
-                        className="absolute z-20 pointer-events-none px-2.5 py-1.5 rounded-md bg-[var(--surface)] border-(length:--hairline) border-[var(--border)]"
+                        className="glass-elevated absolute z-20 pointer-events-none px-3 py-2 rounded-xl"
                         style={{
                             left: Math.min(Math.max(X(hoverPt!.t), mL + 4), mL + plotW - 4),
                             top: Math.max(YP(hoverPt!.p ?? 0) - 12, 8),

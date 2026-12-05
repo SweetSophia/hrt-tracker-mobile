@@ -105,18 +105,21 @@ const PageHeader: React.FC<{
                 >
                     <div className={`min-w-0 ${reflow ? 'max-w-full flex-auto' : 'flex-1'}`}>
                         {onBack ? (
-                            <button
-                                onClick={onBack}
-                                className="flex min-w-0 max-w-full items-center gap-3 -ml-2 px-2 py-1.5 rounded-lg hover:bg-[var(--surface-hover)]"
-                            >
-                                <ArrowLeft size={22} aria-hidden="true" className={`${muted} shrink-0`} />
-                                <span
-                                    className={`font-display text-[1.625rem] font-semibold tracking-[-0.02em] ${titleLayout} ${on}`}
+                            <h1 className="m-0 flex min-w-0 max-w-full">
+                                <button
+                                    type="button"
+                                    onClick={onBack}
+                                    className="flex min-w-0 max-w-full items-center gap-3 -ml-2 px-2 py-1.5 rounded-xl hover:bg-[var(--surface-hover)]"
                                 >
-                                    {title}
-                                </span>
-                                <span className="sr-only">, {t('nav.back')}</span>
-                            </button>
+                                    <ArrowLeft size={22} aria-hidden="true" className={`${muted} shrink-0`} />
+                                    <span
+                                        className={`font-display text-[1.625rem] font-semibold tracking-[-0.02em] ${titleLayout} ${on}`}
+                                    >
+                                        {title}
+                                    </span>
+                                    <span className="sr-only">, {t('nav.back')}</span>
+                                </button>
+                            </h1>
                         ) : (
                             <h1 className={`text-[1.625rem] font-semibold tracking-[-0.02em] ${titleLayout} ${on}`}>
                                 {title}

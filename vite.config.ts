@@ -55,11 +55,11 @@ export const createAppConfig =
                           injectRegister: false,
                           includeAssets: ['favicon.png', 'apple-touch-icon.png', 'pwa-192x192.png', 'pwa-512x512.png'],
                           manifest: {
-                              name: 'HRT Tracker',
-                              short_name: 'HRT Tracker',
+                              name: 'MiaoTracker',
+                              short_name: 'MiaoTracker',
                               description: 'Log HRT doses and estimate hormone levels',
-                              theme_color: '#FFFFFF',
-                              background_color: '#FFFFFF',
+                              theme_color: '#0b1326',
+                              background_color: '#0b1326',
                               display: 'standalone',
                               orientation: 'portrait',
                               icons: [

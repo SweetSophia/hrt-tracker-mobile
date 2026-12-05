@@ -328,102 +328,114 @@ const Supplies: React.FC<SuppliesProps> = ({
             <div className="disclosure" data-open={adding} {...inertWhen(!adding)}>
                 <NativeBackScope active={adding}>
                     <div className="disclosure-inner">
-                        <div className={`${PAGE_COLUMN} mt-3 mb-6`}>
-                            {/* What, how it comes, what one holds, how many: the count last, on a row of its own. */}
-                            <div className="grid grid-cols-2 gap-3">
-                                <CustomSelect
-                                    label={t('supplies.drug')}
-                                    value={pick}
-                                    onChange={choose}
-                                    options={options}
-                                />
-                                <CustomSelect
-                                    label={t('supplies.pack')}
-                                    value={pack.kind}
-                                    onChange={k => setPack(packFor(k as PackKind, pickRoute, pickEster))}
-                                    options={packOptions}
-                                />
-                                <PackFields pack={pack} onChange={setPack} t={t} />
-                                <label className="block col-span-2">
-                                    <span className={labelCls}>
-                                        {t('supplies.amount')} ({packUnit(pack, t)})
-                                    </span>
-                                    <input
-                                        type="number"
-                                        inputMode="decimal"
-                                        min="0"
-                                        step="any"
-                                        value={count}
-                                        onChange={e => setCount(e.target.value)}
-                                        onKeyDown={e => {
-                                            if (e.key === 'Enter') add();
-                                        }}
-                                        className={inputCls}
-                                        style={{ fontSize: '16px' }}
+                        <div className={`${PAGE_COLUMN} mt-3 mb-5`}>
+                            <div className="glass-lens p-4 sm:p-5">
+                                {/* What, how it comes, what one holds, how many: the count last, on a row of its own. */}
+                                <div className="grid grid-cols-2 gap-3">
+                                    <CustomSelect
+                                        label={t('supplies.drug')}
+                                        value={pick}
+                                        onChange={choose}
+                                        options={options}
                                     />
-                                </label>
-                            </div>
-                            <div className="mt-4 flex justify-end gap-2">
-                                <button type="button" onClick={() => setAdding(false)} className={cancelBtn}>
-                                    {t('btn.cancel')}
-                                </button>
-                                <button type="button" onClick={add} disabled={!canAdd} className={confirmBtn}>
-                                    {t('supplies.confirm_add')}
-                                </button>
+                                    <CustomSelect
+                                        label={t('supplies.pack')}
+                                        value={pack.kind}
+                                        onChange={k => setPack(packFor(k as PackKind, pickRoute, pickEster))}
+                                        options={packOptions}
+                                    />
+                                    <PackFields pack={pack} onChange={setPack} t={t} />
+                                    <label className="block col-span-2">
+                                        <span className={labelCls}>
+                                            {t('supplies.amount')} ({packUnit(pack, t)})
+                                        </span>
+                                        <input
+                                            type="number"
+                                            inputMode="decimal"
+                                            min="0"
+                                            step="any"
+                                            value={count}
+                                            onChange={e => setCount(e.target.value)}
+                                            onKeyDown={e => {
+                                                if (e.key === 'Enter') add();
+                                            }}
+                                            className={inputCls}
+                                            style={{ fontSize: '16px' }}
+                                        />
+                                    </label>
+                                </div>
+                                <div className="mt-4 flex justify-end gap-2">
+                                    <button type="button" onClick={() => setAdding(false)} className={cancelBtn}>
+                                        {t('btn.cancel')}
+                                    </button>
+                                    <button type="button" onClick={add} disabled={!canAdd} className={confirmBtn}>
+                                        {t('supplies.confirm_add')}
+                                    </button>
+                                </div>
                             </div>
                         </div>
                     </div>
                 </NativeBackScope>
             </div>
 
-            <div className={`${PAGE_COLUMN} mt-3 space-y-8`}>
-                {/* Drawn like the other empty lists, and the one place to say
-                    what the page is for. Adding is the title bar's action. */}
+            <div className={`${PAGE_COLUMN} mt-3 space-y-5`}>
                 {statuses.length === 0 ? (
-                    <div className={`flex flex-col items-center py-16 text-center ${muted}`}>
+                    <div
+                        className={`glass-lens glass-lens-hero flex flex-col items-center py-14 px-6 text-center ${muted}`}
+                    >
                         <StockDoodle className="w-24 h-auto mb-6" />
-                        <p className="text-sm">{t('supplies.empty_list')}</p>
+                        <p className="text-sm font-medium text-[var(--text)]">{t('supplies.empty_list')}</p>
                         <p className="mt-1 max-w-xs text-xs text-balance">{t('supplies.empty_hint')}</p>
                     </div>
                 ) : (
-                    <div className={settingsSection}>
+                    <div className={`glass-lens px-4 py-1 ${settingsSection}`}>
                         {statuses.map(({ supply, remaining, runOutH, dailyUse }) => {
                             const open = openId === supply.id;
                             const low =
                                 dailyUse !== null &&
                                 (remaining <= 0 || (runOutH !== null && runOutH - nowH < leadDays * 24));
+                            const totalMg = supply.count * packUnitMG(supply.pack);
+                            const pct = totalMg > 0 ? Math.max(0, Math.min(100, (remaining / totalMg) * 100)) : 0;
                             return (
                                 <div key={supply.id}>
                                     <button
                                         type="button"
                                         onClick={() => openRow(supply, remaining)}
                                         aria-expanded={open}
-                                        className="w-full flex items-center gap-3 py-4 text-start"
+                                        className="w-full py-4 text-start"
                                     >
-                                        <div className="flex-1 min-w-0">
-                                            <p className={`text-sm font-medium ${on}`}>{supplyLabel(supply, t)}</p>
-                                            <p
-                                                className={`text-xs mt-0.5 leading-relaxed ${low ? 'text-[var(--warning)]' : muted}`}
-                                            >
-                                                {dailyUse === null || runOutH === null
-                                                    ? t('supplies.not_in_use')
-                                                    : fillNodes(t('supplies.runs_out'), {
-                                                          n: Math.max(0, Math.round((runOutH - nowH) / 24)),
-                                                          date: (
-                                                              <span className="whitespace-nowrap">
-                                                                  {dueLabel(runOutH, lang, false, nowH)}
-                                                              </span>
-                                                          ),
-                                                      })}
-                                            </p>
+                                        <div className="flex items-center gap-3">
+                                            <div className="flex-1 min-w-0">
+                                                <p className={`text-sm font-medium ${on}`}>{supplyLabel(supply, t)}</p>
+                                                <p
+                                                    className={`text-xs mt-0.5 leading-relaxed ${low ? 'text-[var(--warning)]' : muted}`}
+                                                >
+                                                    {dailyUse === null || runOutH === null
+                                                        ? t('supplies.not_in_use')
+                                                        : fillNodes(t('supplies.runs_out'), {
+                                                              n: Math.max(0, Math.round((runOutH - nowH) / 24)),
+                                                              date: (
+                                                                  <span className="whitespace-nowrap">
+                                                                      {dueLabel(runOutH, lang, false, nowH)}
+                                                                  </span>
+                                                              ),
+                                                          })}
+                                                </p>
+                                            </div>
+                                            <span className={`text-sm font-medium tabular-nums shrink-0 ${on}`}>
+                                                {fill(t('supplies.left'), { n: leftLabel(supply, remaining, t) })}
+                                            </span>
+                                            <ChevronDown
+                                                size={16}
+                                                className={`chev ${muted} shrink-0 ${open ? 'rotate-180' : ''}`}
+                                            />
                                         </div>
-                                        <span className={`text-sm tabular-nums shrink-0 ${on}`}>
-                                            {fill(t('supplies.left'), { n: leftLabel(supply, remaining, t) })}
-                                        </span>
-                                        <ChevronDown
-                                            size={16}
-                                            className={`chev ${muted} shrink-0 ${open ? 'rotate-180' : ''}`}
-                                        />
+                                        <div className="supply-bar-track mt-2.5" aria-hidden="true">
+                                            <div
+                                                className={`supply-bar-fill ${low ? 'is-low' : ''}`}
+                                                style={{ width: `${Math.round(pct)}%` }}
+                                            />
+                                        </div>
                                     </button>
                                     {/* `inert` keeps a collapsed row's inputs out of the tab order; the disclosure only hides them visually. */}
                                     <div className="disclosure" data-open={open} {...inertWhen(!open)}>
@@ -500,8 +512,8 @@ const Supplies: React.FC<SuppliesProps> = ({
                     </div>
                 )}
 
-                <section className="flex items-center justify-between gap-4">
-                    <p className={`text-sm ${on}`}>{t('supplies.lead')}</p>
+                <section className="glass-lens px-4 py-3.5 flex flex-wrap items-center justify-between gap-4">
+                    <p className={`text-sm font-medium ${on}`}>{t('supplies.lead')}</p>
                     <Segmented
                         options={LEAD_DAYS.map(d => ({ id: String(d), label: fill(t('supplies.days'), { n: d }) }))}
                         value={String(LEAD_DAYS.includes(leadDays as (typeof LEAD_DAYS)[number]) ? leadDays : 14)}

@@ -1365,7 +1365,7 @@ const DoseForm: React.FC<DoseFormProps> = ({
 
                         <div
                             className={`overflow-hidden ${
-                                showSaveTemplateInput ? 'w-0 opacity-0' : 'w-[2.35rem] opacity-100'
+                                showSaveTemplateInput ? 'w-0 opacity-0' : 'w-11 opacity-100'
                             }`}
                             {...inertWhen(showSaveTemplateInput)}
                         >
@@ -1376,7 +1376,7 @@ const DoseForm: React.FC<DoseFormProps> = ({
                                     setShowSaveTemplateInput(true);
                                     setShowTemplateMenu(false);
                                 }}
-                                className="p-2 text-[var(--text-muted)] hover:text-[var(--accent-ink)] rounded flex items-center justify-center focus-inset"
+                                className="min-h-11 min-w-11 p-2.5 text-[var(--text-muted)] hover:text-[var(--accent-ink)] hover:bg-[var(--surface-hover)] rounded-full flex items-center justify-center focus-inset"
                                 title={t('template.save_title')}
                                 aria-label={t('template.save_title')}
                             >

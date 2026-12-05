@@ -9,8 +9,13 @@ import { flushSync } from 'react-dom';
  */
 export type ViewMove = 'push' | 'pop' | 'fade' | 'none';
 
+type ViewTransitionLike = {
+    finished: Promise<void>;
+    types?: { add: (type: string) => void };
+};
+
 type ViewTransitionDocument = Document & {
-    startViewTransition?: (update: () => void | Promise<void>) => { finished: Promise<void> };
+    startViewTransition?: (update: () => void | Promise<void>) => ViewTransitionLike;
 };
 
 /** Whether the browser animates moves itself. Elsewhere the arriving page
@@ -18,9 +23,12 @@ type ViewTransitionDocument = Document & {
 export const supportsViewTransitions =
     typeof document !== 'undefined' && typeof (document as ViewTransitionDocument).startViewTransition === 'function';
 
+let activeMoveToken = 0;
+
 /**
- * Applies a change of view as a move. The page area is captured on its own
- * (`.main-view`), so the sidebar and the bottom bar stay out of it. With
+ * Applies a change of view as a move at the root level so the atmospheric
+ * canvas, blurred glass surfaces, and floating chrome stay composited across
+ * every frame without solid-color flashes or backdrop-root resets. With
  * reduced motion, or without view transitions, the change just happens.
  * `settle` runs once the arriving page has rendered in full inside the move
  * (a chart that measures itself has grown), for a scroll that needs the
@@ -36,6 +44,7 @@ export function runViewMove(move: ViewMove, apply: () => void, settle?: () => vo
         apply();
         return;
     }
+    const token = ++activeMoveToken;
     const root = document.documentElement;
     root.dataset.move = move;
     // The update stays synchronous. The browser draws no frame until it
@@ -46,7 +55,17 @@ export function runViewMove(move: ViewMove, apply: () => void, settle?: () => vo
         flushSync(apply);
         settle?.();
     });
+    // View Transition types stay active atomically until the compositor tears
+    // down the pseudo-tree; keep `data-move` as fallback for older engines and
+    // clear it on the next frame so an outgoing snapshot can never snap back.
+    transition.types?.add(move);
     transition.finished.finally(() => {
-        if (root.dataset.move === move) delete root.dataset.move;
+        const clear = () => {
+            if (activeMoveToken === token && root.dataset.move === move) {
+                delete root.dataset.move;
+            }
+        };
+        if (typeof requestAnimationFrame === 'function') requestAnimationFrame(clear);
+        else clear();
     });
 }

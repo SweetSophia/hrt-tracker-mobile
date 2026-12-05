@@ -81,7 +81,7 @@ const LevelRail: React.FC<LevelRailProps> = ({ value, band, domain, label, tone 
                     const reached = i <= cur;
                     const look =
                         i === cur
-                            ? `h-[18px] w-[3px] bg-current ${tone}`
+                            ? `h-[18px] w-[3px] bg-current shadow-[0_0_8px_currentColor] ${tone}`
                             : i >= bandL && i <= bandR
                               ? `h-[11px] w-[1.5px] ${reached ? 'bg-[var(--accent-ink)]' : 'bg-[var(--accent-ink)]/40'}`
                               : `h-2 w-[1.5px] ${reached ? 'bg-[var(--text-muted)]' : 'bg-[var(--border)]'}`;

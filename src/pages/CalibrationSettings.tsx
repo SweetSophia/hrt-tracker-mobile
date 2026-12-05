@@ -105,18 +105,19 @@ const OptionCard: React.FC<{
     children?: React.ReactNode;
 }> = ({ selected, icon: Icon, title, badge, onClick, children }) => (
     <button
+        type="button"
         onClick={onClick}
         aria-pressed={selected}
-        className="w-full text-start rounded-lg border p-4 outline-none focus:outline-none focus-visible:outline-none transition-colors"
+        className="glass-lens w-full text-start p-4 transition-colors"
         style={{
-            borderColor: selected ? 'var(--accent-ink)' : 'var(--border)',
-            background: selected ? 'color-mix(in srgb, var(--accent) 6%, transparent)' : 'transparent',
+            borderColor: selected ? 'var(--accent)' : 'var(--glass-border)',
+            backgroundColor: selected ? 'var(--accent-subtle)' : 'var(--glass-lens)',
         }}
     >
         <div className="flex items-start gap-3">
             <div
-                className="shrink-0 w-9 h-9 rounded-xl flex items-center justify-center"
-                style={{ background: 'color-mix(in srgb, var(--accent) 10%, transparent)' }}
+                className="shrink-0 w-9 h-9 rounded-xl flex items-center justify-center border border-[var(--glass-border)]"
+                style={{ backgroundColor: 'var(--accent-subtle)' }}
             >
                 <Icon size={17} className="text-[var(--accent-ink)]" />
             </div>
@@ -207,9 +208,9 @@ const CalibrationSettings: React.FC<CalibrationSettingsProps> = ({
                 <button
                     type="button"
                     onClick={onOpenGuide}
-                    className={`mb-4 w-full flex items-center justify-between gap-3 py-3 text-start outline-none focus-visible:underline ${divider}`}
+                    className="glass-lens mb-4 w-full flex items-center justify-between gap-3 px-4 py-3.5 text-start hover:bg-[var(--glass-lens-hover)]"
                 >
-                    <span className={`text-sm ${on}`}>{t('cal_guide.entry')}</span>
+                    <span className={`text-sm font-medium ${on}`}>{t('cal_guide.entry')}</span>
                     <ChevronRight size={16} className={`${muted} shrink-0`} />
                 </button>
 
@@ -272,13 +273,18 @@ const CalibrationSettings: React.FC<CalibrationSettingsProps> = ({
                 {/* Current fit */}
                 {showFit && (
                     <div className="mt-8">
-                        <p className={`text-xs font-semibold ${muted} mb-1`}>{t('cal.current')}</p>
-                        {stats.map(({ label, value }) => (
-                            <div key={label} className={`flex items-center justify-between py-3 ${divider}`}>
-                                <span className={`text-sm ${muted}`}>{label}</span>
-                                <span className={`text-sm font-medium tabular-nums ${on}`}>{value}</span>
-                            </div>
-                        ))}
+                        <p className={`text-xs font-semibold ${muted} mb-2 px-1`}>{t('cal.current')}</p>
+                        <div className="glass-lens px-4 py-1">
+                            {stats.map(({ label, value }) => (
+                                <div
+                                    key={label}
+                                    className={`flex items-center justify-between py-3 last:border-b-0 ${divider}`}
+                                >
+                                    <span className={`text-sm ${muted}`}>{label}</span>
+                                    <span className={`text-sm font-medium tabular-nums ${on}`}>{value}</span>
+                                </div>
+                            ))}
+                        </div>
                     </div>
                 )}
 

@@ -105,22 +105,18 @@
 }
 
 /* ── pages ───────────────────────────────────────────────────────────────────
-   Moves between views run as view transitions (motion/viewMove.ts), and only
-   the page area takes part: the sidebar and the bottom bar are left out of it
-   and stay exactly where they are.
+   Moves between views run as root-level view transitions (motion/viewMove.ts).
+   Keeping transitions on `root` (with no `view-transition-name` on `.main-view`
+   or `.bottom-nav`) avoids creating isolated Backdrop Roots and captures the
+   already-composited atmospheric canvas + live frosted glass + stationary nav
+   in a single GPU pass — eliminating both solid-color flashes and previous-
+   screen snap-backs on Back.
 
-   push  into a page from the one above it.
-   pop   back up to it.
-   fade  across, between sibling pages, and none, a tab chosen from a menu:
-         the page is simply there (viewMove.ts skips the transition).
-
-   Nothing here goes see-through. Both pages are captured on the page colour
-   (.main-view has a background), and neither fades: a cross-fade between two
-   pages lets the background show through halfway and reads as a flash. On a
-   phone the new page slides in over the old one, which drifts back a little,
-   and going back slides the top page away again, the way its own apps do. A
-   wide window doesn't slide a whole page across a desktop: the page that's
-   coming is put down at once a few pixels to the side and settles. */
+   `::view-transition-old(root)` stays behind (`z-index: 0`, opacity 1) while
+   `::view-transition-new(root)` smoothly resolves in on top (`z-index: 1`,
+   normal blend). Because shared pixels (the aurora background, bottom dock,
+   FAB, and sidebar) match in both snapshots, `a * C + (1 - a) * C = C` keeps
+   the atmosphere and chrome rock-steady across every frame. */
 
 :root {
     --move-dir: 1;
@@ -129,33 +125,44 @@
     --move-dir: -1;
 }
 
-.main-view {
-    view-transition-name: main-view;
+::view-transition-group(root) {
+    animation: none;
 }
 
-::view-transition-old(root),
-::view-transition-new(root) {
+::view-transition-image-pair(root) {
+    isolation: auto;
+}
+
+::view-transition-old(root) {
+    z-index: 0;
     animation: none;
     mix-blend-mode: normal;
 }
 
-::view-transition-old(main-view),
-::view-transition-new(main-view) {
+::view-transition-new(root) {
+    z-index: 1;
     mix-blend-mode: normal;
     animation-fill-mode: both;
 }
 
-/* The phone's bottom bar floats over the page area, so on its own it would be
-   part of the root picture, under the page sliding in, and gone for the
-   length of the slide. Captured by itself, it's drawn above the page and
-   stays put. */
-.bottom-nav {
-    view-transition-name: bottom-nav;
+@keyframes vt-dissolve-in {
+    from {
+        opacity: 0;
+    }
+    to {
+        opacity: 1;
+    }
 }
-::view-transition-old(bottom-nav),
-::view-transition-new(bottom-nav) {
-    animation: none;
-    mix-blend-mode: normal;
+
+@media (prefers-reduced-motion: no-preference) {
+    :root:active-view-transition-type(push)::view-transition-new(root),
+    html[data-move="push"]::view-transition-new(root) {
+        animation: vt-dissolve-in 180ms var(--ease-out) both;
+    }
+    :root:active-view-transition-type(pop)::view-transition-new(root),
+    html[data-move="pop"]::view-transition-new(root) {
+        animation: vt-dissolve-in 140ms var(--ease-out) both;
+    }
 }
 
 /* Scrolled out of the way while a page is read (BottomNav's useScrollAway):
@@ -171,100 +178,65 @@
     opacity: 0;
     pointer-events: none;
 }
+.bottom-fab {
+    transition:
+        translate var(--duration-slow) var(--ease-out),
+        opacity var(--duration-slow) var(--ease-out);
+}
+.bottom-fab[data-hidden]:not(:focus-within) {
+    translate: 0 calc(100% + 5rem + env(safe-area-inset-bottom, 0px));
+    opacity: 0;
+    pointer-events: none;
+}
 @media (prefers-reduced-motion: reduce) {
-    .bottom-nav {
+    .bottom-nav,
+    .bottom-fab {
         transition: opacity var(--duration-base) var(--ease-standard);
     }
-    .bottom-nav[data-hidden]:not(:focus-within) {
+    .bottom-nav[data-hidden]:not(:focus-within),
+    .bottom-fab[data-hidden]:not(:focus-within) {
         translate: none;
     }
 }
 
-@keyframes slide-in-from-end {
-    from {
-        transform: translateX(calc(100% * var(--move-dir)));
-    }
-}
-@keyframes drift-to-start {
-    to {
-        transform: translateX(calc(-25% * var(--move-dir)));
-    }
-}
-@keyframes slide-out-to-end {
-    to {
-        transform: translateX(calc(100% * var(--move-dir)));
-    }
-}
-@keyframes drift-from-start {
-    from {
-        transform: translateX(calc(-25% * var(--move-dir)));
-    }
-}
 @keyframes settle-from-end {
     from {
-        transform: translateX(calc(24px * var(--move-dir)));
+        transform: translate3d(calc(16px * var(--move-dir)), 0, 0);
     }
 }
 @keyframes settle-from-start {
     from {
-        transform: translateX(calc(-24px * var(--move-dir)));
-    }
-}
-
-html[data-move="push"]::view-transition-new(main-view) {
-    animation: slide-in-from-end var(--duration-page) var(--ease-page);
-}
-html[data-move="push"]::view-transition-old(main-view) {
-    animation: drift-to-start var(--duration-page) var(--ease-page);
-}
-html[data-move="pop"]::view-transition-old(main-view) {
-    z-index: 1;
-    animation: slide-out-to-end var(--duration-page) var(--ease-page);
-}
-html[data-move="pop"]::view-transition-new(main-view) {
-    animation: drift-from-start var(--duration-page) var(--ease-page);
-}
-@media (min-width: 768px) {
-    html[data-move]::view-transition-old(main-view) {
-        animation: none;
-        opacity: 0;
-    }
-    html[data-move="push"]::view-transition-new(main-view) {
-        animation: settle-from-end var(--duration-slow) var(--ease-out);
-    }
-    html[data-move="pop"]::view-transition-new(main-view) {
-        animation: settle-from-start var(--duration-slow) var(--ease-out);
+        transform: translate3d(calc(-16px * var(--move-dir)), 0, 0);
     }
 }
 
 /* Where view transitions aren't available, the page that arrives settles in
-   the same way on its own. */
+   on its own without lowering opacity (keeping backdrop-filter glass live). */
 .view-in-push {
-    animation: settle-from-end var(--duration-slow) var(--ease-out);
+    animation: settle-from-end 180ms var(--ease-out);
 }
 .view-in-pop {
-    animation: settle-from-start var(--duration-slow) var(--ease-out);
+    animation: settle-from-start 160ms var(--ease-out);
 }
 
-/* Steps inside a page (a wizard's next step, the intro's pages, a tab's
-   panel) come in from the side they're moving toward, on a small scale. */
+/* Steps inside a page (Settings categories, a wizard's step, a tab's panel)
+   glide subtly into place at opacity: 1 so ancestor elements never form a
+   temporary Backdrop Root that would flatten frosted `.glass-lens` cards. */
 @keyframes view-push-in {
     from {
-        opacity: 0;
-        transform: translateX(calc(24px * var(--move-dir)));
+        transform: translate3d(calc(14px * var(--move-dir)), 0, 0);
     }
 }
 @keyframes view-pop-in {
     from {
-        opacity: 0;
-        transform: translateX(calc(-24px * var(--move-dir)));
+        transform: translate3d(calc(-14px * var(--move-dir)), 0, 0);
     }
 }
 .view-enter-forward {
-    animation: view-push-in var(--duration-slow) var(--ease-out);
+    animation: view-push-in 180ms var(--ease-out);
 }
 .view-enter-backward {
-    animation: view-pop-in var(--duration-slow) var(--ease-out);
+    animation: view-pop-in 160ms var(--ease-out);
 }
 
 /* ── ink ─────────────────────────────────────────────────────────────────── */

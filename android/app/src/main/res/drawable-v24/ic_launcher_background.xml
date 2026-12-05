@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Twilight Aurora purple glass base gradient -->
+    <path android:pathData="M0,0 H108 V108 H0 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="11"
+                android:startY="5"
+                android:endX="97"
+                android:endY="103">
+                <item android:offset="0" android:color="#FF351968" />
+                <item android:offset="0.52" android:color="#FF5B30A6" />
+                <item android:offset="1" android:color="#FF8C5CE3" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <!-- Top-left luminous lilac orb -->
+    <path android:pathData="M0,0 H108 V108 H0 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="radial"
+                android:centerX="24"
+                android:centerY="20"
+                android:gradientRadius="60">
+                <item android:offset="0" android:color="#85C4B5FD" />
+                <item android:offset="1" android:color="#00C4B5FD" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <!-- Bottom-right warm rose-orchid bloom -->
+    <path android:pathData="M0,0 H108 V108 H0 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="radial"
+                android:centerX="91"
+                android:centerY="91"
+                android:gradientRadius="56">
+                <item android:offset="0" android:color="#6BF472B6" />
+                <item android:offset="1" android:color="#00F472B6" />
+            </gradient>
+        </aapt:attr>
+    </path>
+</vector>

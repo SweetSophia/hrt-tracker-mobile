@@ -66,6 +66,7 @@ import { describeSyncError, useCloudSync } from './hooks/useCloudSync';
 
 import Sidebar from './components/Sidebar';
 import BottomNav from './components/BottomNav';
+import QuickLogSheet from './components/QuickLogSheet';
 import { supportsViewTransitions } from './motion/viewMove';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
 import { cloudService } from './services/cloud';
@@ -272,6 +273,7 @@ const AppContent = ({ session }: { session: UiSession }) => {
     const [editFromOverview, setEditFromOverview] = useState<string | null>(null);
     const [isQuickAddOpen, setIsQuickAddOpen] = useState(false);
     const [isQuickAddLabOpen, setIsQuickAddLabOpen] = useState(false);
+    const [isQuickLogSheetOpen, setIsQuickLogSheetOpen] = useState(false);
     // Signing in happens on Account, the one place its form lives. A feature
     // that needs an account (Share) sends people there and says why, and once
     // they're in, carries on to where they were going instead of leaving them
@@ -480,6 +482,10 @@ const AppContent = ({ session }: { session: UiSession }) => {
     const [palette, setPalette] = usePortablePreference<ColorPalette>('app-palette', raw =>
         isColorPalette(raw) ? raw : 'terracotta',
     );
+    const [reducedTransparency, setReducedTransparency] = useDevicePreference(
+        'app-reduced-transparency',
+        raw => raw === 'true',
+    );
 
     // Dialogs stay open across renders, so their callbacks must not keep the
     // arrays/functions captured when the dialog opened. Every confirm path
@@ -537,13 +543,14 @@ const AppContent = ({ session }: { session: UiSession }) => {
             // oklch() in this tag.
             document
                 .querySelectorAll('meta[name="theme-color"]')
-                .forEach(meta => meta.setAttribute('content', isDark ? '#181714' : '#ffffff'));
+                .forEach(meta => meta.setAttribute('content', isDark ? '#0b1326' : '#eef2fa'));
         };
 
         // Black & white uses the original light palette under its grayscale filter.
         const isMono = theme === 'mono';
         root.classList.toggle('mono', isMono);
         root.dataset.palette = isMono ? 'terracotta' : palette;
+        root.dataset.reducedTransparency = reducedTransparency ? 'true' : 'false';
 
         if (theme === 'system') {
             const mediaQuery = window.matchMedia('(prefers-color-scheme: dark)');
@@ -554,7 +561,7 @@ const AppContent = ({ session }: { session: UiSession }) => {
         } else {
             applyTheme(theme === 'dark');
         }
-    }, [theme, palette]);
+    }, [theme, palette, reducedTransparency]);
 
     const languageOptions = useMemo(
         () => [
@@ -1055,6 +1062,7 @@ const AppContent = ({ session }: { session: UiSession }) => {
     if (showOnboarding) {
         return (
             <>
+                <div className="atmosphere-canvas" aria-hidden="true" />
                 <StorageStatus />
                 <Onboarding
                     runDemo={runDemo}
@@ -1081,7 +1089,11 @@ const AppContent = ({ session }: { session: UiSession }) => {
     }
 
     return (
-        <div className="h-[100dvh] w-full bg-[var(--bg)] flex flex-col md:flex-row font-sans text-[var(--text)] select-none overflow-hidden">
+        <div className="relative h-[100dvh] w-full bg-transparent flex flex-col md:flex-row font-sans text-[var(--text)] select-none overflow-hidden">
+            <div className="atmosphere-canvas" aria-hidden="true" />
+            <a href="#main-content" className="skip-link">
+                {t('nav.skip_to_main')}
+            </a>
             <Sidebar
                 navItems={navItems}
                 currentView={
@@ -1096,8 +1108,10 @@ const AppContent = ({ session }: { session: UiSession }) => {
                     handleTabSelect(view);
                 }}
                 modelReady={modelStatus === 'ready'}
+                onQuickLog={() => setIsQuickLogSheetOpen(true)}
+                quickLogLabel={t('quick_log.aria')}
             />
-            <div className="flex-1 flex flex-col overflow-hidden w-full bg-[var(--bg)] relative">
+            <div className="flex-1 flex flex-col overflow-hidden w-full bg-transparent relative z-10">
                 {getBuildTarget() === 'mobile' ? (
                     <div aria-hidden="true" className="shrink-0 pt-[env(safe-area-inset-top,0px)]" />
                 ) : (
@@ -1136,14 +1150,16 @@ const AppContent = ({ session }: { session: UiSession }) => {
                 <div id="prompt-slot" className="relative z-30 shrink-0" />
                 {doseWidgets && <DoseWidgetReview {...doseWidgets} />}
 
-                {/* The page area, captured on its own for page moves
-                    (motion.css), so the sidebar and the bottom bar stay put,
-                    and on the page colour, so no move goes see-through.
-                    Without view transitions the arriving page settles alone. */}
-                <div
+                {/* The page scroller sits transparently above `.atmosphere-canvas`
+                    so frosted glass surfaces blur the live aurora continuously;
+                    root-level view transitions (motion.css) preserve the composited
+                    glass across push/pop moves. */}
+                <main
+                    id="main-content"
+                    tabIndex={-1}
                     ref={mainScrollRef}
                     key={currentView}
-                    className={`main-view flex-1 flex flex-col overflow-y-auto scrollbar-hide scroll-pb-nav bg-[var(--bg)] ${supportsViewTransitions || (move !== 'push' && move !== 'pop') ? '' : `view-in-${move}`}`}
+                    className={`main-view flex-1 flex flex-col overflow-y-auto scrollbar-hide scroll-pb-nav bg-transparent ${supportsViewTransitions || (move !== 'push' && move !== 'pop') ? '' : `view-in-${move}`}`}
                 >
                     {canPresentReminder && reminderTarget && (
                         <DoseReminderReview
@@ -1398,6 +1414,8 @@ const AppContent = ({ session }: { session: UiSession }) => {
                                 setTheme={setTheme}
                                 palette={palette}
                                 setPalette={setPalette}
+                                reducedTransparency={reducedTransparency}
+                                setReducedTransparency={setReducedTransparency}
                                 onBack={() => handleViewChange('settings')}
                             />
                         )}
@@ -1581,7 +1599,7 @@ const AppContent = ({ session }: { session: UiSession }) => {
                             <Admin onBack={() => handleViewChange('settings')} />
                         )}
                     </Suspense>
-                </div>
+                </main>
 
                 {/* The bottom bar on a phone (components/BottomNav.tsx). Mobile
                     reaches admin from Settings, so there the settings tab is
@@ -1592,6 +1610,23 @@ const AppContent = ({ session }: { session: UiSession }) => {
                     activeTab={currentView === 'admin' ? 'settings' : currentTab}
                     onSelect={id => handleTabSelect(id as ViewKey)}
                     pageKey={currentView}
+                    onQuickLog={() => setIsQuickLogSheetOpen(true)}
+                    quickLogLabel={t('quick_log.aria')}
+                />
+                <QuickLogSheet
+                    isOpen={isQuickLogSheetOpen}
+                    onClose={() => setIsQuickLogSheetOpen(false)}
+                    onSave={async (ev, replacePreviousPatch) => {
+                        if (!hasCurrentRecords()) return false;
+                        return (await addEvents([ev], replacePreviousPatch)) !== null;
+                    }}
+                    templates={doseTemplates}
+                    onSaveTemplate={addTemplate}
+                    onDeleteTemplate={deleteTemplate}
+                    quickDoses={quickDoses}
+                    onAddQuickDose={addQuickDose}
+                    onDeleteQuickDose={deleteQuickDose}
+                    events={events}
                 />
             </div>
         </div>

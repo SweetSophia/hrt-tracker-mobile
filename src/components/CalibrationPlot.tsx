@@ -295,7 +295,7 @@ const CalibrationPlot: React.FC<CalibrationPlotProps> = ({ calibration, t, lang 
 
                 {hp && (
                     <div
-                        className="absolute z-20 pointer-events-none px-2.5 py-1.5 rounded-md bg-[var(--surface)] border-(length:--hairline) border-[var(--border)]"
+                        className="glass-elevated absolute z-20 pointer-events-none px-3 py-2 rounded-xl"
                         style={{
                             left: X(hp.cal),
                             top: Y(hp.obs) - 12 * ui,

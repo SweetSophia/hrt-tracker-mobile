@@ -422,6 +422,7 @@ export const DialogProvider = ({ children }: { children: React.ReactNode }) => {
             key={prompt.id}
             className="inline-prompt m-appear"
             data-prompt={prompt.type}
+            data-danger={prompt.options.danger ? 'true' : undefined}
             role={prompt.type === 'confirm' ? 'group' : 'status'}
             aria-labelledby={prompt.options.title ? titleId : messageId}
             aria-describedby={prompt.options.title ? messageId : undefined}

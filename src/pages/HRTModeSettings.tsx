@@ -24,7 +24,7 @@ const HRTModeSettings: React.FC<HRTModeSettingsProps> = ({ onBack }) => {
             <PageHeader onBack={onBack} title={t('settings.hrt_mode')} />
 
             <div className={`${PAGE_COLUMN} mt-4`}>
-                <div>
+                <div className="glass-lens px-4 py-1">
                     {options.map(({ value, labelKey, descKey }) => (
                         <button
                             key={value}

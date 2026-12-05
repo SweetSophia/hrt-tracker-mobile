@@ -186,6 +186,9 @@ export const JA = {
     'settings.prediction': '予測曲線',
     'settings.prediction_desc': '概要のグラフで、現在以降の推定濃度を服薬プランに沿って破線で表示します',
     'nav.home': '概要',
+    'nav.skip_to_main': 'メインコンテンツへスキップ',
+    'quick_log.aria': '素早く服薬を記録',
+    'history.filter_all': 'すべて',
     'notice.dismiss': 'お知らせを閉じる',
     'update.ready': '新しいバージョンの準備ができました。再読み込みすると使えます',
     'update.refresh': '再読み込み',
@@ -211,7 +214,7 @@ export const JA = {
     'androidUpdate.downloading': 'HRT Tracker {version} をダウンロード中…',
     'androidUpdate.saved':
         'HRT Tracker {version} を保存しました。ファイル管理アプリで APK を開いてインストールできます。',
-    'app.title': 'HRT Tracker',
+    'app.title': 'MiaoTracker',
     'nav.history': '記録',
     'nav.lab': '検査',
     'nav.settings': '設定',

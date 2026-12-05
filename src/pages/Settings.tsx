@@ -78,10 +78,12 @@ const rowValue = 'flex items-center gap-1 text-sm text-[var(--text-muted)]';
 const muted = 'text-[var(--text-muted)]';
 const on = 'text-[var(--text)]';
 
-const section = settingsSection;
+const section = `glass-lens px-4 py-1 ${settingsSection}`;
 
-/** The heading over a section of rows: sentence case, quiet, and close to its rows. Its own margin wins over the stack's gap below it. */
-const SectionHeading: React.FC<{ title: string }> = ({ title }) => <h2 className="group-heading mb-1">{title}</h2>;
+/** The heading over a section of rows: sentence case, quiet, and close to its rows. */
+const SectionHeading: React.FC<{ title: string }> = ({ title }) => (
+    <h2 className="group-heading mb-2! px-1">{title}</h2>
+);
 
 const NavRow: React.FC<{ label: string; value?: React.ReactNode; onClick: () => void; disabled?: boolean }> = ({
     label,
@@ -710,42 +712,43 @@ const Settings: React.FC<SettingsProps> = ({
         <div className="relative md:pb-32">
             {/* ── Mobile: the category list, then one category ─────────── */}
             <div className="md:hidden">
-                {/* Keyed so drilling in slides forward and backing out slides back. */}
-                <div key={mobileView} className={mobileAnim}>
+                {mobileView === 'list' ? (
+                    <PageHeader title={t('nav.settings')} />
+                ) : (
+                    <PageHeader onBack={exitMobileCat} title={cats.find(c => c.id === mobileView)?.label} />
+                )}
+                {/* Keep the sticky header outside the keyed content wrapper so
+                    the header bar stays flush edge-to-edge while category cards
+                    settle smoothly over the live atmospheric glass canvas. */}
+                <div key={mobileView} className={`${PAGE_COLUMN} mt-3 ${mobileAnim}`}>
                     {mobileView === 'list' ? (
-                        <>
-                            <PageHeader title={t('nav.settings')} />
-                            <div className={`${PAGE_COLUMN} mt-3 ${section}`}>
-                                {cats.map(({ id, label, Icon, hint }) => (
-                                    <button
-                                        key={id}
-                                        onClick={() => enterMobileCat(id)}
-                                        // The rule starts after the 36px tile and its 12px gap.
-                                        style={{ '--divider-inset': '3rem' } as React.CSSProperties}
-                                        className={`${rowBase} ${rowBleed}`}
-                                    >
-                                        <div className="flex items-center gap-3">
-                                            <div className="grid h-9 w-9 shrink-0 place-items-center rounded-[var(--radius-md)] bg-[var(--surface-muted)]">
-                                                <Icon size={20} strokeWidth={1.75} className={muted} />
-                                            </div>
-                                            <div className="text-start">
-                                                <p className={`text-sm font-medium ${on}`}>{label}</p>
-                                                <p className={`text-xs ${muted} mt-0.5`}>{hint}</p>
-                                            </div>
+                        <div className={section}>
+                            {cats.map(({ id, label, Icon, hint }) => (
+                                <button
+                                    key={id}
+                                    onClick={() => enterMobileCat(id)}
+                                    // The rule starts after the 36px tile and its 12px gap.
+                                    style={{ '--divider-inset': '3rem' } as React.CSSProperties}
+                                    className={`${rowBase} ${rowBleed}`}
+                                >
+                                    <div className="flex items-center gap-3">
+                                        <div className="grid h-9 w-9 shrink-0 place-items-center rounded-[var(--radius-md)] bg-[var(--glass-track)] border border-[var(--glass-border)]">
+                                            <Icon size={20} strokeWidth={1.75} className="text-[var(--accent-ink)]" />
                                         </div>
-                                        <ChevronRight
-                                            size={18}
-                                            className={`${muted} shrink-0 opacity-70 rtl:-scale-x-100`}
-                                        />
-                                    </button>
-                                ))}
-                            </div>
-                        </>
+                                        <div className="text-start">
+                                            <p className={`text-sm font-medium ${on}`}>{label}</p>
+                                            <p className={`text-xs ${muted} mt-0.5`}>{hint}</p>
+                                        </div>
+                                    </div>
+                                    <ChevronRight
+                                        size={18}
+                                        className={`${muted} shrink-0 opacity-70 rtl:-scale-x-100`}
+                                    />
+                                </button>
+                            ))}
+                        </div>
                     ) : (
-                        <>
-                            <PageHeader onBack={exitMobileCat} title={cats.find(c => c.id === mobileView)?.label} />
-                            <div className={`${PAGE_COLUMN} mt-3`}>{catContent(mobileView as SettingsCat)}</div>
-                        </>
+                        catContent(mobileView as SettingsCat)
                     )}
                 </div>
             </div>

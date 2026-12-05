@@ -575,7 +575,7 @@ const ForecastChart: React.FC<{
                 {hoverH !== null && readout && readout.length > 0 && (
                     <div
                         ref={setTipEl}
-                        className="absolute z-10 pointer-events-none px-2.5 py-1.5 rounded-md bg-[var(--surface)] border-(length:--hairline) border-[var(--border)]"
+                        className="glass-elevated absolute z-10 pointer-events-none px-3 py-2 rounded-xl"
                         style={{
                             // Right of the line when it fits, left of it when it
                             // doesn't, and never past either edge.

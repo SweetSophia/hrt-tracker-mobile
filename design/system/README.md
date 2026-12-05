@@ -1,27 +1,28 @@
-# Oyama design system, v3 (1.5.2)
+# Oyama / HRT Tracker design system, v4 (Atmospheric Glass)
 
-v2's colours, type scale, spacing, shapes and the desktop sidebar carry over
-unchanged. v3 overturns the parts that made the app feel generic: a borrowed
-icon library, fields that light up, dialogs that cover the page, and motion
-with no system behind it. The base tokens are in `src/styles/oyama-tokens.css`,
-the accent palettes in `src/styles/palettes.css`, every animation in
-`src/styles/motion.css`, and the components below in `src/components`.
+v4 adopts an Atmospheric Glass surface hierarchy while preserving Oyama's
+hand-drawn icon set, local-first clinical clarity, tabular numerals, and
+backup-compatible accent palettes (`terracotta`, `plum`, `teal`). Base tokens
+live in `src/styles/oyama-tokens.css`, palette overrides and ambient aurora orbs
+in `src/styles/palettes.css`, glass utility classes in `src/index.css`, and
+animations in `src/styles/motion.css`.
 
 ## What it should feel like
 
-A calm, precise instrument kept by hand. A white page, warm neutrals, one
-accent from the chosen palette (terracotta, plum, or teal), large light
-numerals, and everything that isn't a number drawn with the same pen as the
-doodles. Nothing performs; things settle.
+Luminous clinical depth without visual noise. A fixed ambient aurora canvas
+(`.atmosphere-canvas`) sits behind multi-tier frosted lenses (`.glass-track`,
+`.glass-lens`, `.glass-elevated`) in both Daylight Mist (light) and Twilight
+Aurora (dark) themes, paired with an explicit Reduce Transparency toggle and
+`prefers-reduced-transparency` / `forced-colors` solid fallbacks.
 
 ## Colour palettes
 
-A palette recolours the accent and the primary estimated series of the charts
-(`--accent`, `--chart-line` and `--chart-band`) in light and dark. Lab
-markers (`--chart-lab`) and the dose heatmap keep their clay colours in
-every palette, so measured levels and recorded doses stay distinct from the
-estimated levels. Black & white uses the Terracotta tokens under a grayscale
-filter. The saved palette returns when the display mode changes.
+A palette recolours the accent, the primary estimated series of the charts
+(`--accent`, `--chart-line`, `--chart-band`), and the ambient aurora orbs in
+light and dark. Lab markers (`--chart-lab`), comparison series (`--chart-second`),
+and the dose heatmap keep consistent contrast across palettes. Black & white
+uses the Terracotta tokens under a grayscale filter; the saved palette returns
+when switching back to another display mode.
 
 ## Rules
 

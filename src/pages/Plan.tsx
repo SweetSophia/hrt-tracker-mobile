@@ -238,7 +238,7 @@ const Plan: React.FC<PlanProps> = ({ onBack, plan, onSave, onDelete, events, now
                 {plan.length === 0 ? (
                     <p className={`text-sm ${muted}`}>{t('plan.empty')}</p>
                 ) : (
-                    <div className={settingsSection}>
+                    <div className={`glass-lens px-4 py-1 ${settingsSection}`}>
                         {plan.map(item => {
                             const open = openId === item.id;
                             const latest = item.schedule?.[item.schedule.length - 1];
@@ -345,7 +345,7 @@ const Plan: React.FC<PlanProps> = ({ onBack, plan, onSave, onDelete, events, now
                 )}
 
                 {plan.length > 0 && (
-                    <div className={`${settingsSection} mt-8`}>
+                    <div className={`glass-lens px-4 py-1 ${settingsSection} mt-6`}>
                         <SettingsListItem
                             icon={Calendar}
                             title={t('plan.calendar_title')}

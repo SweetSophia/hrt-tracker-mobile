@@ -61,7 +61,7 @@ export const LanguageProvider = ({ children }: { children: React.ReactNode }) =>
     setAppLocale(LANG_LOCALE[lang] ?? lang);
 
     useEffect(() => {
-        document.title = (TRANSLATIONS as Record<string, Record<string, string>>)[lang]?.['app.title'] ?? 'HRT Tracker';
+        document.title = (TRANSLATIONS as Record<string, Record<string, string>>)[lang]?.['app.title'] ?? 'MiaoTracker';
         document.documentElement.lang = LANG_LOCALE[lang] ?? lang;
     }, [lang]);
 

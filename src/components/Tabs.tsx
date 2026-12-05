@@ -70,7 +70,7 @@ function Tabs<K extends string>({
             {bar && (
                 <span
                     aria-hidden="true"
-                    className={`chip-slide pointer-events-none absolute h-0.5 bg-[var(--accent)] -bottom-px`}
+                    className="chip-slide pointer-events-none absolute h-[2.5px] rounded-full bg-[var(--accent)] -bottom-px shadow-[0_0_8px_var(--accent-subtle)]"
                     style={{ left: bar.left, width: bar.width }}
                 />
             )}

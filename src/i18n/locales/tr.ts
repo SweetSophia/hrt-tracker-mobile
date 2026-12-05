@@ -189,8 +189,11 @@ export const TR = {
     'settings.prediction': 'Tahmin eğrisi',
     'settings.prediction_desc':
         'Genel bakış grafiğini, ilaç planınıza göre şu andan sonrası için kesikli çizgiyle sürdürür',
-    'app.title': 'HRT Tracker',
+    'app.title': 'MiaoTracker',
     'nav.home': 'Genel bakış',
+    'nav.skip_to_main': 'Ana içeriğe atla',
+    'quick_log.aria': 'Hızlı doz ekle',
+    'history.filter_all': 'Tümü',
     'notice.dismiss': 'Duyuruyu kapat',
     'update.ready': 'Yeni sürüm hazır. Kullanmaya başlamak için yenileyin.',
     'update.refresh': 'Yenile',
