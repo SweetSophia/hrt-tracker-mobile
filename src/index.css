@@ -969,6 +969,10 @@ dialog.crystal-sheet[open]::backdrop {
     .settings-section > .inline-prompt {
         margin-inline: 0;
     }
+    dialog.crystal-sheet > .inline-prompt-host {
+        padding-inline: 1.25rem;
+        flex-shrink: 0;
+    }
     .inline-prompt-text {
         flex: 1 1 15rem;
         min-width: 0;
