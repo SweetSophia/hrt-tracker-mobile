@@ -189,17 +189,13 @@ public final class DoseWidgetProvider extends AppWidgetProvider {
         boolean completedQuickLog = quickLog && logged && !undoable;
         boolean upcomingWithUndo = quickLog && undoable && "upcoming".equals(primary);
         boolean compactDone = compact && logged && !completedQuickLog;
-        boolean upcomingInHeader = compact && upcomingWithUndo;
-        if (!configured || (quickLog && !compactDone && !upcomingInHeader)) {
+        if (!configured || (quickLog && !compactDone)) {
             view.setViewVisibility(R.id.widget_time, View.GONE);
         } else {
             view.setViewVisibility(R.id.widget_time, View.VISIBLE);
-            String header = upcomingInHeader ? primaryLabel
-                : compactDone ? (quickLog ? "\u2713" : "\u2713 " + time) : time;
-            view.setTextViewText(R.id.widget_time, header);
-            view.setContentDescription(R.id.widget_time, quickLog && compactDone ? primaryLabel : null);
-            view.setTextColor(R.id.widget_time, upcomingInHeader ? style.mutedTextColor
-                : compactDone ? style.loggedTextColor : style.timeColor);
+            view.setTextViewText(R.id.widget_time, quickLog ? "\u2713" : compactDone ? "\u2713 " + time : time);
+            view.setContentDescription(R.id.widget_time, quickLog ? primaryLabel : null);
+            view.setTextColor(R.id.widget_time, compactDone ? style.loggedTextColor : style.timeColor);
             if (mode == DoseWidgetAppearance.LayoutMode.TALL) {
                 view.setInt(R.id.widget_time, "setBackgroundResource", style.mutedBgRes);
             }
@@ -219,8 +215,7 @@ public final class DoseWidgetProvider extends AppWidgetProvider {
             boolean showActions = !completedQuickLog;
             view.setViewVisibility(R.id.widget_actions, showActions ? View.VISIBLE : View.GONE);
 
-            boolean showInlineStatus = (logged && !compactDone && !statusAtBottom)
-                || (upcomingWithUndo && !upcomingInHeader);
+            boolean showInlineStatus = (logged && !compactDone && !statusAtBottom) || upcomingWithUndo;
             view.setViewVisibility(R.id.widget_status_inline, showInlineStatus ? View.VISIBLE : View.GONE);
             if (showInlineStatus) {
                 view.setTextViewText(R.id.widget_status_inline, statusLabel);

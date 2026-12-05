@@ -32,14 +32,26 @@
             android:id="@+id/widget_time"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:ellipsize="end"
             android:fontFamily="sans-serif-medium"
             android:fontFeatureSettings="tnum"
             android:maxLines="1"
-            android:maxWidth="84dp"
             android:paddingStart="6dp"
             android:textColor="@color/dose_widget_light_time"
             android:textSize="12sp" />
+
+        <TextView
+            android:id="@+id/widget_status_inline"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:ellipsize="end"
+            android:fontFamily="sans-serif-medium"
+            android:gravity="end"
+            android:maxLines="1"
+            android:paddingStart="6dp"
+            android:textColor="@color/dose_widget_light_time"
+            android:textSize="12sp"
+            android:visibility="gone" />
     </LinearLayout>
 
     <FrameLayout
@@ -73,20 +85,6 @@
             android:gravity="center_vertical"
             android:orientation="horizontal"
             android:visibility="gone">
-
-            <TextView
-                android:id="@+id/widget_status_inline"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:ellipsize="end"
-                android:fontFamily="sans-serif-medium"
-                android:gravity="center_vertical"
-                android:maxLines="1"
-                android:paddingEnd="6dp"
-                android:textColor="@color/dose_widget_light_logged"
-                android:textSize="12sp"
-                android:visibility="gone" />
 
             <TextView
                 android:id="@+id/widget_undo"

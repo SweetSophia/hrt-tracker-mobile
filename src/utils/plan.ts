@@ -1,4 +1,5 @@
 import { DOSE_MG_MAX, DoseEvent, Ester, ExtraKey, GNRH_AGONISTS, Route, isDrugCode } from '../domain/engine';
+import { cleanDoseMG } from './cleanDose';
 import { Regimen, hormoneOf, lapseH } from './regimen';
 import {
     followingPlanDay,
@@ -442,7 +443,7 @@ export const planEvent = (item: PlanItem, id: string, nowMs: number): DoseEvent 
     id,
     route: item.route,
     ester: item.ester,
-    doseMG: item.doseMG,
+    doseMG: cleanDoseMG(item.doseMG),
     extras: { ...item.extras },
     timeH: nowMs / 3600000,
 });
@@ -456,7 +457,7 @@ export function adjustedPlanEvent(
     if (!matchesPlanDoseTarget(item, adjustment) || !validPlanDoseAmount(adjustment.unit, adjustment.amount))
         return null;
     const event = planEvent(item, id, now);
-    if (adjustment.unit === 'mg') event.doseMG = adjustment.amount;
+    if (adjustment.unit === 'mg') event.doseMG = cleanDoseMG(adjustment.amount);
     else {
         event.doseMG = 0;
         event.extras[ExtraKey.releaseRateUGPerDay] = adjustment.amount;

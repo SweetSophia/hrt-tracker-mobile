@@ -5,8 +5,13 @@ import { readRecordState } from '../records/commands';
 import { recordNamespace, type RecordScope } from '../records/scope';
 import { planItemLabel } from '../utils/regimenText';
 import { localPlanDay } from '../utils/planOccurrences';
-import { quickWidgetUndo, resolveWidgetSlot, widgetItems, widgetKey, type WidgetMutation } from '../utils/doseWidgets';
-import { quickLogSlot } from '../utils/quickDoseWidget';
+import {
+    quickWidgetUndo,
+    resolveQuickWidgetSlot,
+    resolveWidgetSlot,
+    widgetItems,
+    type WidgetMutation,
+} from '../utils/doseWidgets';
 import { doseWidgetLabels, type DoseWidgetSnapshot } from '../platform/contracts/doseWidgets';
 import { getDoseWidgetPort } from '../platform/doseWidgets';
 import {
@@ -108,8 +113,7 @@ export function useDoseWidgets(input: {
             const now = Date.now();
             if (target.slot.startsWith('quick:')) {
                 const revision = current.snapshots[recordNamespace(current.scope)].revision;
-                if (target.slot !== quickLogSlot(now, revision)) return null;
-                const item = active.plan.find(candidate => widgetKey(current.scope.mode, candidate) === target.key);
+                const item = resolveQuickWidgetSlot(current.scope.mode, active.plan, now, revision, target);
                 const undo = item && quickWidgetUndo(item, active.events, now);
                 return item && undo
                     ? {

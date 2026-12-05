@@ -21,6 +21,7 @@ describe('widget setup labels', () => {
     it.each(LANG_CODES)('matches the Android fallbacks and names the medication plan screen in %s', locale => {
         const pack: Record<string, string> = TRANSLATIONS[locale];
         const labels = doseWidgetLabels(key => pack[key]);
+        for (const [label, value] of Object.entries(labels)) expect(value, label).toMatch(/\S/);
         const path = new URL(
             `../../android/app/src/main/res/${ANDROID_VALUES[locale]}/dose_widget_strings.xml`,
             import.meta.url,

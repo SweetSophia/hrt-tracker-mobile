@@ -14,7 +14,6 @@ import {
     type StorageLike,
 } from '../utils/backupState';
 import { mergeImportedDataToStorage, processImportedDataToStorage } from '../utils/backupImport';
-import { cleanDoseMG } from '../utils/cleanDose';
 import { createWidgetUndoReceipt } from '../utils/doseWidgets';
 import { normalizeSupply, type Supply } from '../utils/regimen';
 import { adjustedPlanEvent, canEditPlanDose, planEvent, type PlanDoseAdjustment, type PlanItem } from '../utils/plan';
@@ -146,8 +145,6 @@ export function takePlanDose(
         ? adjustedPlanEvent(item, action.eventId, takenAt, action.adjustment)
         : planEvent(item, action.eventId, takenAt);
     if (!event) return null;
-    // A widget receipt must describe the same dose that backup validation will retain.
-    if (action.widgetTakenAt !== undefined) event.doseMG = cleanDoseMG(event.doseMG);
     return item.replacePreviousPatch
         ? planPatchReplacement(context, [event], [action.removalId], now)
         : {

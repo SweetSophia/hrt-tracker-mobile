@@ -16,7 +16,7 @@ import {
     type PlanOccurrenceRow,
     type WidgetUndoReceipt,
 } from './planOccurrences';
-import { quickLogProjection } from './quickDoseWidget';
+import { quickLogProjection, quickLogSlot } from './quickDoseWidget';
 
 export interface DoseWidgetAction {
     token: string;
@@ -137,6 +137,17 @@ export function resolveWidgetSlot(
     if (row) return { item, row, reviewAt: laterDoseTime(rows, row) };
 }
 
+/** Quick Log taps and edits must both match the same local day and confirmed records. */
+export function resolveQuickWidgetSlot(
+    mode: HRTMode,
+    plan: PlanItem[],
+    now: number,
+    revision: number,
+    target: Pick<DoseWidgetAction, 'key' | 'slot'>,
+) {
+    if (target.slot === quickLogSlot(now, revision)) return plan.find(item => widgetKey(mode, item) === target.key);
+}
+
 function widgetRecord(item: PlanItem, row: PlanOccurrenceRow, events: DoseEvent[], asOf: number): WidgetRecord {
     const event = row.event ?? row.scheduledEvent;
     if (!event) return { state: row.status };
@@ -235,7 +246,7 @@ export function widgetItems(
     events: DoseEvent[],
     now: number,
     label: (item: PlanItem) => string,
-    revision = 0,
+    revision: number,
 ) {
     const today = localPlanDay(now);
     // At opposite UTC offsets the same instant can be two civil dates earlier.

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Ester, ExtraKey, Route, type DoseEvent } from '../logic';
 import {
+    adjustedPlanEvent,
     customSeed,
     draftToItem,
     freshDraft,
@@ -24,6 +25,20 @@ const item = (over: Partial<PlanItem> = {}): PlanItem => ({
 });
 
 describe('custom plan rhythms', () => {
+    it('applies the same decimal normalization to logged and adjusted plan doses', () => {
+        const saved = item({ doseMG: 12.499934062706513 });
+        expect(planEvent(saved, 'saved', 0).doseMG).toBe(12.5);
+        expect(
+            adjustedPlanEvent(saved, 'adjusted', 0, {
+                unit: 'mg',
+                amount: 0.123456789,
+                route: saved.route,
+                ester: saved.ester,
+                placement: { kind: 'untimed' },
+            })?.doseMG,
+        ).toBe(0.123457);
+    });
+
     it('reads presets and typed whole-number rhythms', () => {
         expect(parseFrequency('e7')).toMatchObject({ everyDays: 7, timesPerDay: 1 });
         expect(parseFrequency('e4')).toMatchObject({ everyDays: 4, timesPerDay: 1 });

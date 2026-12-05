@@ -241,6 +241,8 @@ public class DoseWidgetLauncherTest {
                     resize(tile.context, host, size[0], size[1]);
                     boolean wide = size[0] == 245 && size[1] == 76;
                     TextView status = host.findViewById(wide ? R.id.widget_status_inline : R.id.widget_primary);
+                    assertEquals(View.GONE, host.findViewById(wide ? R.id.widget_primary : R.id.widget_status_inline)
+                        .getVisibility());
                     assertEquals(View.GONE, host.findViewById(R.id.widget_actions).getVisibility());
                     assertEquals(View.GONE, host.findViewById(R.id.widget_time).getVisibility());
                     assertEquals(View.VISIBLE, status.getVisibility());
@@ -273,16 +275,99 @@ public class DoseWidgetLauncherTest {
                 host.setPadding(0, 0, 0, 0);
                 for (int[] size : new int[][] {{150, 76}, {245, 76}, {245, 145}}) {
                     resize(tile.context, host, size[0], size[1]);
-                    TextView status = host.findViewById(size[0] == 150 ? R.id.widget_time : R.id.widget_status_inline);
+                    TextView status = host.findViewById(R.id.widget_status_inline);
                     assertEquals(View.VISIBLE, status.getVisibility());
                     assertEquals("Upcoming", status.getText().toString());
                     assertEquals(0, status.getLayout().getEllipsisCount(0));
+                    assertEquals(View.GONE, host.findViewById(R.id.widget_time).getVisibility());
+                    assertEquals(View.GONE, host.findViewById(R.id.widget_primary).getVisibility());
                     assertEquals(View.VISIBLE, host.findViewById(R.id.widget_actions).getVisibility());
                     assertEquals(View.VISIBLE, host.findViewById(R.id.widget_undo).getVisibility());
-                    assertEquals(View.VISIBLE, host.findViewById(R.id.widget_edit).getVisibility());
+                    TextView edit = host.findViewById(R.id.widget_edit);
+                    assertEquals(View.VISIBLE, edit.getVisibility());
+                    assertEquals("Edit", edit.getText().toString());
                 }
             });
         }
+    }
+
+    @Test
+    @SdkSuppress(minSdkVersion = 31)
+    public void minimumWidthQuickLogKeepsSpaceForTheMedicationNameWithALocalizedStatus() throws Exception {
+        try (WidgetFixture tile = new WidgetFixture()) {
+            tile.bindToProvider();
+            tile.state.bind(tile.id, "quick-dose", DoseWidgetState.QUICK_LOG);
+            long now = System.currentTimeMillis();
+            JSONObject snapshot = quickSnapshot(now, "reserved", true);
+            snapshot.getJSONObject("labels").put("upcoming", "Später fällig");
+            tile.publish(snapshot);
+            DoseWidgetProvider.renderWidgets(tile.context, tile.manager, new int[] {tile.id}, () -> now);
+
+            InstrumentationRegistry.getInstrumentation().runOnMainSync(() -> {
+                AppWidgetHostView host = tile.host.createView(tile.context, tile.id, tile.manager.getAppWidgetInfo(tile.id));
+                host.setPadding(0, 0, 0, 0);
+                resize(tile.context, host, 110, 56);
+                int headerWidth = host.findViewById(R.id.widget_header).getWidth();
+                View name = host.findViewById(R.id.widget_name);
+                assertTrue("The medication name should retain at least half the compact header",
+                    name.getWidth() >= (headerWidth - 1) / 2);
+                TextView status = host.findViewById(R.id.widget_status_inline);
+                assertEquals(View.VISIBLE, status.getVisibility());
+                assertEquals("Später fällig", status.getText().toString());
+                assertEquals(View.VISIBLE, host.findViewById(R.id.widget_actions).getVisibility());
+            });
+        }
+    }
+
+    @Test
+    @SdkSuppress(minSdkVersion = 31)
+    public void quickLogRendersRestDayAndNextDoseActions() throws Exception {
+        try (WidgetFixture tile = new WidgetFixture()) {
+            tile.bindToProvider();
+            tile.state.bind(tile.id, "quick-dose", DoseWidgetState.QUICK_LOG);
+            long now = System.currentTimeMillis();
+            JSONObject rest = quickSnapshot(now, "rest", false);
+            rest.getJSONObject("labels").put("quickRest", "No dose today");
+            tile.publish(rest);
+            assertEquals("No dose today", tile.renderedAction(now));
+
+            JSONObject next = quickSnapshot(now, "ready", true);
+            next.getJSONObject("labels").put("logNext", "Log next");
+            tile.publish(next);
+            DoseWidgetProvider.renderWidgets(tile.context, tile.manager, new int[] {tile.id}, () -> now);
+            InstrumentationRegistry.getInstrumentation().runOnMainSync(() -> {
+                AppWidgetHostView host = tile.host.createView(tile.context, tile.id, tile.manager.getAppWidgetInfo(tile.id));
+                TextView action = host.findViewById(R.id.widget_edit);
+                assertEquals(View.VISIBLE, host.findViewById(R.id.widget_actions).getVisibility());
+                assertEquals(View.VISIBLE, host.findViewById(R.id.widget_undo).getVisibility());
+                assertEquals(View.VISIBLE, action.getVisibility());
+                assertEquals("Log next", action.getText().toString());
+                assertEquals(View.GONE, host.findViewById(R.id.widget_status_inline).getVisibility());
+            });
+        }
+    }
+
+    @Test
+    public void quickLogRequiresTheCurrentBindingSlotAndReceiptForUndoAndEdit() throws Exception {
+        String slot = "quick:20802:6";
+        long now = 100;
+        JSONObject binding = new JSONObject().put("generation", "current");
+        JSONObject row = new JSONObject().put("slot", slot).put("state", "pending")
+            .put("quickLog", true).put("eventId", "dose").put("undoable", true);
+        Intent tap = new Intent().putExtra("generation", "current").putExtra("slot", slot).putExtra("eventId", "dose");
+        assertEquals("log", DoseWidgetState.requestedAction(tap.putExtra("kind", "log"), binding, row, now));
+        for (String action : new String[] {"undo", "edit"}) {
+            for (String state : new String[] {"pending", "scheduled"}) {
+                row.put("state", state);
+                tap.putExtra("kind", action);
+                assertEquals(action, DoseWidgetState.requestedAction(tap, binding, row, now));
+                assertNull(DoseWidgetState.requestedAction(new Intent(tap).putExtra("eventId", "other"), binding, row, now));
+                assertNull(DoseWidgetState.requestedAction(new Intent(tap).putExtra("generation", "old"), binding, row, now));
+                assertNull(DoseWidgetState.requestedAction(new Intent(tap).putExtra("slot", "quick:20802:5"), binding, row, now));
+            }
+        }
+        assertNull(DoseWidgetState.requestedAction(tap.putExtra("kind", "log"), binding, row, now));
+        assertNull(DoseWidgetState.requestedAction(tap.putExtra("kind", "undo"), binding, row.put("undoable", false), now));
     }
 
     private static void assertSaved(ActivityScenario<DoseWidgetConfigure> activity, int widgetId) {

@@ -1,15 +1,15 @@
 import { localPlanDay } from '../utils/planOccurrences';
 import {
     createWidgetUndoReceipt,
+    resolveQuickWidgetSlot,
     resolveWidgetSlot,
     quickWidgetUndo,
-    widgetKey,
     widgetRemovalId,
     widgetUndoIds,
     type WidgetMutation,
     type WidgetResult,
 } from '../utils/doseWidgets';
-import { quickLogProgress, quickLogSlot } from '../utils/quickDoseWidget';
+import { quickLogProgress } from '../utils/quickDoseWidget';
 import { planEdit, planOccurrenceEdit, readRecordState, stagePlanAndEvents, takePlanDose } from './commands';
 import { recordNamespace } from './scope';
 import { planRecordOperation, type RecordContext, type RecordPlan } from './snapshot';
@@ -26,8 +26,7 @@ export function planWidgetMutation(
     const { plan, events } = readRecordState(context);
     if (action.slot.startsWith('quick:')) {
         const revision = context.snapshots[recordNamespace(context.scope)].revision;
-        if (action.slot !== quickLogSlot(now, revision)) return unchanged('stale');
-        const item = plan.find(candidate => widgetKey(context.scope.mode, candidate) === action.key);
+        const item = resolveQuickWidgetSlot(context.scope.mode, plan, now, revision, action);
         if (!item) return unchanged('stale');
         const { state } = quickLogProgress(item, events, now);
         if (state === 'unavailable') return unchanged('stale');
@@ -44,7 +43,7 @@ export function planWidgetMutation(
         }
         if (action.kind !== 'log' || state !== 'ready') return unchanged('stale');
         const removalId = widgetRemovalId(eventId);
-        const dose = takePlanDose(context, item, events, { kind: 'take', eventId, removalId, widgetTakenAt: now }, now);
+        const dose = takePlanDose(context, item, events, { kind: 'take', eventId, removalId }, now);
         if (!dose) return unchanged('stale');
         const receipt = { eventId, ...createWidgetUndoReceipt(now, dose.records) };
         const update = planEdit(

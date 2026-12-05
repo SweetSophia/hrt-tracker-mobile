@@ -1007,8 +1007,10 @@ describe('complete backup bundle data layer', () => {
 
         it.each([
             ['merge', 1.234123456, 1.234123456],
+            ['merge', 0.123456789, 0.123457],
+            ['replace', 1.234123456, 1.234123456],
             ['replace', 0.123456789, 0.123457],
-        ] as const)('can undo a widget-saved decimal dose after %s restore', async (strategy, doseMG, savedMG) => {
+        ] as const)('keeps Undo on %s restore of %d mg', async (strategy, doseMG, savedMG) => {
             const source = seed();
             const decimalPlan = normalizePlanItem(plan('decimal-plan', { doseMG, timesPerDay: 1 }))!;
             source.setItem(key('transfem', 'plan'), JSON.stringify([decimalPlan]));
