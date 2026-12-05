@@ -10,7 +10,7 @@ Automatic update checks are off by default. If you turn them on or tap **Check f
 
 Dose reminders are off by default. When enabled, the app stores local recurrence times, dates to skip, opaque identifiers, and a local record revision in plain text in Android's app-private preferences. The revision helps Android discard outdated schedules. Turning off reminders stops scheduling and removes this data. If Android cannot finish removing the data, Settings shows that cleanup is pending and lets you retry. Notifications use generic wording and Android may show the app name. The notification opens the tracker for confirmation. Reminder notifications omit medication names and doses.
 
-Adding a dose widget makes the selected medication name, scheduled time, and logging status visible on your home screen. Android receives those details to display the tile. The tracker encrypts its local widget data using Android Keystore.
+Adding a dose widget makes the selected medication name and logging status visible on your home screen. A timed tile also shows its scheduled time. Android receives those details to display the tile. The tracker encrypts its local widget data using Android Keystore.
 
 The hormone widget shows your chosen estimate, an estimate graph, or a lab result with its measurement time on your home screen. Android receives the details it needs to draw the tile. The widget opts out of Android lock-screen hosting. The tracker encrypts the local cache of readings using Android Keystore and attempts to delete it when you remove the last hormone widget. If deletion fails, any remaining cache stays encrypted in the app’s private storage. The selected data source, background, and app language are stored in unencrypted app-private preferences.
 

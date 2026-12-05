@@ -42,7 +42,8 @@ import { isAppTheme, type AppTheme } from '../constants';
 import { isColorPalette, type ColorPalette } from '../appearance/palettes';
 import { isLangCode, type Lang } from '../i18n/languages';
 import { legacyCpaItem, normalizePlanItem, type PlanItem } from './plan';
-import { readPlanOutcomes, readPlanSchedule } from './planOccurrences';
+import { readPlanOutcomes, readPlanSchedule, readWidgetUndoReceipt } from './planOccurrences';
+import { quickWidgetUndo, widgetRemovalId } from './doseWidgets';
 import { normalizeSupply, type Pack, type Supply } from './regimen';
 import { cleanDoseMG } from './cleanDose';
 import { canonical, conflictingPatchRemovals, isObject } from './backupRecords';
@@ -545,6 +546,15 @@ const validatePlan = (raw: unknown, path: string): Validation<PlanItem> => {
     if (raw.schedule !== undefined && !schedule) return { error: `${path}: schedule is invalid` };
     const outcomes = readPlanOutcomes(raw.outcomes);
     if (raw.outcomes !== undefined && (!schedule || !outcomes)) return { error: `${path}: outcomes are invalid` };
+    let quickUndo: PlanItem['quickWidgetUndo'];
+    const rawReceipt = raw.quickWidgetUndo;
+    if (rawReceipt !== undefined) {
+        const receipt = readWidgetUndoReceipt(rawReceipt);
+        if (!receipt || !isObject(rawReceipt) || !isRecordId(rawReceipt.eventId)) {
+            return { error: `${path}: quickWidgetUndo is invalid` };
+        }
+        quickUndo = { ...receipt, eventId: rawReceipt.eventId };
+    }
     return {
         value: {
             id: raw.id,
@@ -555,6 +565,7 @@ const validatePlan = (raw: unknown, path: string): Validation<PlanItem> => {
             ...rhythm,
             ...(schedule ? { schedule } : {}),
             ...(outcomes ? { outcomes } : {}),
+            ...(quickUndo ? { quickWidgetUndo: quickUndo } : {}),
             // A patch plan may carry the opt-in to retire the previous patch
             // when its dose is logged; anything else, on any other route, is
             // read as off and dropped.
@@ -1341,6 +1352,38 @@ const recordsById = (records: unknown[]): Map<string, Record<string, unknown>> =
     return byId;
 };
 
+/** Restore Undo only when every record it would delete survives the import unchanged. */
+const restoreQuickUndoReceipts = (plan: PlanItem[], source: DoseEvent[], retained: unknown[]): PlanItem[] => {
+    if (!plan.some(item => item.quickWidgetUndo)) return plan;
+    // Restored event arrays have passed the import's duplicate-ID checks.
+    // A blocked or absent events category contributes no retained records.
+    const sourceById = new Map(source.map(event => [event.id, event]));
+    const retainedById = source === retained ? sourceById : recordsById(retained);
+    const retainedPatchTargets = new Set(
+        retained.flatMap(record =>
+            isObject(record) && record.route === Route.patchRemove && typeof record.patchApplicationId === 'string'
+                ? [record.patchApplicationId]
+                : [],
+        ),
+    );
+    return plan.map(item => {
+        const { quickWidgetUndo: receipt, ...withoutReceipt } = item;
+        if (!receipt) return item;
+        const event = sourceById.get(receipt.eventId);
+        if (!event) return withoutReceipt;
+        if (event.route === Route.patchApply && retainedPatchTargets.has(event.id)) return withoutReceipt;
+        const removal = receipt.pairedRemoval ? sourceById.get(widgetRemovalId(event.id)) : undefined;
+        // Check the saved records independently of the day the file is restored.
+        const undo = quickWidgetUndo(item, removal ? [event, removal] : [event], receipt.savedAt);
+        const unchanged = undo?.ids.every(id => {
+            const original = sourceById.get(id);
+            const kept = retainedById.get(id);
+            return kept && (kept === original || canonical(kept) === canonical(original));
+        });
+        return unchanged ? item : withoutReceipt;
+    });
+};
+
 interface KindDeletionPlan {
     finalMap: Record<string, number>;
     accepted: Record<string, number>;
@@ -1824,7 +1867,10 @@ const reconcileBundle = (parsed: ParsedBundle, context: CompleteBackupContext, n
             for (const category of ARRAY_CATEGORIES) {
                 const path = `${mode}.${category}`;
                 if (blocked.has(path)) continue;
-                const incoming = block[category] as { id: string }[] | undefined;
+                const incoming =
+                    category === 'plan' && block.plan
+                        ? restoreQuickUndoReceipts(block.plan, block.events ?? [], categories.events?.merged ?? [])
+                        : block[category];
                 if (!incoming) continue;
                 const duplicates = duplicateIds(incoming);
                 if (duplicates.length) {
@@ -2259,9 +2305,11 @@ export function replaceCompleteBackupBundleToStorage(
 
     for (const mode of MODE_KEYS) {
         const block = parsed.modes[mode]!;
+        const events = block.events ?? [];
+        const plan = restoreQuickUndoReceipts(block.plan ?? [], events, events);
         const modeResult: CompleteBackupMode = {};
         for (const category of ARRAY_CATEGORIES) {
-            const records = block[category] ?? [];
+            const records = category === 'plan' ? plan : (block[category] ?? []);
             writes.push({
                 key: modeKeyFor(context.owner, mode, CATEGORY_SUFFIX[category]),
                 value: JSON.stringify(records),

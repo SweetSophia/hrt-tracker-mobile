@@ -38,6 +38,20 @@
             android:paddingStart="6dp"
             android:textColor="@color/dose_widget_light_time"
             android:textSize="12sp" />
+
+        <TextView
+            android:id="@+id/widget_status_header"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:ellipsize="end"
+            android:fontFamily="sans-serif-medium"
+            android:gravity="end"
+            android:maxLines="1"
+            android:paddingStart="6dp"
+            android:textColor="@color/dose_widget_light_time"
+            android:textSize="12sp"
+            android:visibility="gone" />
     </LinearLayout>
 
     <FrameLayout

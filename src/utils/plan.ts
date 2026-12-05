@@ -1,4 +1,5 @@
 import { DOSE_MG_MAX, DoseEvent, Ester, ExtraKey, GNRH_AGONISTS, Route, isDrugCode } from '../domain/engine';
+import { cleanDoseMG } from './cleanDose';
 import { Regimen, hormoneOf, lapseH } from './regimen';
 import {
     followingPlanDay,
@@ -10,9 +11,11 @@ import {
     planScheduleOn,
     readPlanOutcomes,
     readPlanSchedule,
+    readWidgetUndoReceipt,
     revisePlanSchedule,
     type PlanOccurrenceOutcome,
     type PlanScheduleRevision,
+    type WidgetUndoReceipt,
 } from './planOccurrences';
 
 /**
@@ -33,6 +36,8 @@ export interface PlanItem {
     timesPerDay: number;
     schedule?: PlanScheduleRevision[];
     outcomes?: PlanOccurrenceOutcome[];
+    /** Latest one-tap record from an untimed launcher tile. */
+    quickWidgetUndo?: WidgetUndoReceipt & { eventId: string };
     /**
      * Logging this plan's dose also retires the patch before it; the paired
      * saving of the two records belongs to the caller. Strictly `true`, and
@@ -232,6 +237,9 @@ export const draftToItem = (d: PlanDraft, id: string, original?: PlanItem, nowMs
         timesPerDay: f.timesPerDay,
         ...(schedule ? { schedule } : {}),
         ...(original?.outcomes ? { outcomes: original.outcomes } : {}),
+        ...(original?.quickWidgetUndo && original.route === d.route && original.ester === d.ester
+            ? { quickWidgetUndo: original.quickWidgetUndo }
+            : {}),
         ...(isPatch && d.replacePreviousPatch === true ? { replacePreviousPatch: true } : {}),
     };
 };
@@ -273,6 +281,8 @@ export const normalizePlanItem = (raw: any): PlanItem | null => {
     const rhythm = { everyDays, timesPerDay: everyDays > 1 ? 1 : timesPerDay };
     const schedule = readPlanSchedule(raw.schedule, rhythm);
     const outcomes = schedule ? readPlanOutcomes(raw.outcomes) : undefined;
+    const receipt = readWidgetUndoReceipt(raw.quickWidgetUndo);
+    const eventId: unknown = raw.quickWidgetUndo?.eventId;
     return {
         id: raw.id,
         route: raw.route,
@@ -282,6 +292,7 @@ export const normalizePlanItem = (raw: any): PlanItem | null => {
         ...rhythm,
         ...(schedule ? { schedule } : {}),
         ...(outcomes ? { outcomes } : {}),
+        ...(receipt && typeof eventId === 'string' && eventId ? { quickWidgetUndo: { ...receipt, eventId } } : {}),
         ...(raw.route === Route.patchApply && raw.replacePreviousPatch === true ? { replacePreviousPatch: true } : {}),
     };
 };
@@ -432,7 +443,7 @@ export const planEvent = (item: PlanItem, id: string, nowMs: number): DoseEvent 
     id,
     route: item.route,
     ester: item.ester,
-    doseMG: item.doseMG,
+    doseMG: cleanDoseMG(item.doseMG),
     extras: { ...item.extras },
     timeH: nowMs / 3600000,
 });
@@ -446,7 +457,7 @@ export function adjustedPlanEvent(
     if (!matchesPlanDoseTarget(item, adjustment) || !validPlanDoseAmount(adjustment.unit, adjustment.amount))
         return null;
     const event = planEvent(item, id, now);
-    if (adjustment.unit === 'mg') event.doseMG = adjustment.amount;
+    if (adjustment.unit === 'mg') event.doseMG = cleanDoseMG(adjustment.amount);
     else {
         event.doseMG = 0;
         event.extras[ExtraKey.releaseRateUGPerDay] = adjustment.amount;

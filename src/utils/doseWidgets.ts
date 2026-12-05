@@ -1,5 +1,8 @@
+import { sha256 } from '@noble/hashes/sha2.js';
+import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils.js';
 import { v5 as uuidv5 } from 'uuid';
 import { Route, type DoseEvent, type HRTMode } from '../domain/types';
+import { canonical } from './backupRecords';
 import type { PlanItem } from './plan';
 import {
     followingPlanDay,
@@ -11,7 +14,9 @@ import {
     previousPlanDay,
     type PlanClockRule,
     type PlanOccurrenceRow,
+    type WidgetUndoReceipt,
 } from './planOccurrences';
+import { quickLogProjection, quickLogSlot } from './quickDoseWidget';
 
 export interface DoseWidgetAction {
     token: string;
@@ -51,29 +56,63 @@ export const widgetKey = (mode: HRTMode, item: PlanItem) =>
     uuidv5(JSON.stringify([mode, item.id, item.route, item.ester]), WIDGET_NAMESPACE);
 export const widgetRemovalId = (eventId: string) => uuidv5(JSON.stringify(['removal', eventId]), WIDGET_NAMESPACE);
 
+function widgetUndoContentHash(records: readonly DoseEvent[]) {
+    const contents = records.map(({ id, route, timeH, doseMG, ester, extras, patchApplicationId }) =>
+        canonical([id, route, timeH, doseMG, ester, extras, patchApplicationId ?? null]),
+    );
+    return bytesToHex(sha256(utf8ToBytes(JSON.stringify(contents.sort()))));
+}
+
+export function createWidgetUndoReceipt(savedAt: number, records: readonly DoseEvent[]): WidgetUndoReceipt {
+    return { savedAt, pairedRemoval: records.length === 2, contentHash: widgetUndoContentHash(records) };
+}
+
 /** Undo is available only for the exact, still-unedited records created together by this widget save. */
 export function widgetUndoIds(item: PlanItem, row: PlanOccurrenceRow, events: DoseEvent[]): string[] | undefined {
     const event = row.event;
     if (!event) return;
     const receipt = item.outcomes?.find(o => o.slot === row.slot && o.eventId === event.id)?.widgetUndo;
-    if (!receipt || event.updatedAt !== receipt.savedAt) return;
+    return receipt && widgetUndoRecordIds(receipt, event, events);
+}
+
+function widgetUndoRecordIds(receipt: WidgetUndoReceipt, event: DoseEvent, events: DoseEvent[]): string[] | undefined {
+    if (!receipt.contentHash || event.updatedAt !== receipt.savedAt) return;
     // Records-only imports can contain duplicate IDs. A bulk delete with that ID would remove both.
     if (events.filter(candidate => candidate.id === event.id).length !== 1) return;
-    if (!receipt.pairedRemoval) return [event.id];
-    const id = widgetRemovalId(event.id);
-    const matches = events.filter(candidate => candidate.id === id);
-    if (matches.length !== 1) return;
-    const removal = matches[0];
     if (
-        event.route !== Route.patchApply ||
-        removal?.route !== Route.patchRemove ||
-        removal.ester !== event.ester ||
-        removal.timeH !== event.timeH ||
-        removal.updatedAt !== receipt.savedAt ||
-        !removal.patchApplicationId
+        event.route === Route.patchApply &&
+        events.some(candidate => candidate.route === Route.patchRemove && candidate.patchApplicationId === event.id)
     )
         return;
-    return [event.id, removal.id];
+    const saved = [event];
+    if (receipt.pairedRemoval) {
+        const id = widgetRemovalId(event.id);
+        const matches = events.filter(candidate => candidate.id === id);
+        if (matches.length !== 1) return;
+        const removal = matches[0];
+        if (
+            event.route !== Route.patchApply ||
+            removal.route !== Route.patchRemove ||
+            removal.ester !== event.ester ||
+            removal.timeH !== event.timeH ||
+            removal.updatedAt !== receipt.savedAt ||
+            !removal.patchApplicationId
+        )
+            return;
+        saved.push(removal);
+    }
+    if (receipt.contentHash === widgetUndoContentHash(saved)) return saved.map(record => record.id);
+}
+
+export function quickWidgetUndo(item: PlanItem, events: DoseEvent[], now: number) {
+    const receipt = item.quickWidgetUndo;
+    if (!receipt || receipt.savedAt > now || localPlanDay(receipt.savedAt) !== localPlanDay(now)) return;
+    const event = events.find(
+        entry => entry.id === receipt.eventId && entry.route === item.route && entry.ester === item.ester,
+    );
+    if (!event || event.timeH !== receipt.savedAt / 3600000) return;
+    const ids = widgetUndoRecordIds(receipt, event, events);
+    if (ids) return { event, ids, savedAt: receipt.savedAt };
 }
 
 function laterDoseTime(rows: PlanOccurrenceRow[], row: PlanOccurrenceRow): number | null {
@@ -96,6 +135,17 @@ export function resolveWidgetSlot(
     const rows = planAgenda(item, events, now)?.today ?? [];
     const row = rows.find(candidate => candidate.slot === target.slot);
     if (row) return { item, row, reviewAt: laterDoseTime(rows, row) };
+}
+
+/** Quick Log taps and edits must both match the same local day and confirmed records. */
+export function resolveQuickWidgetSlot(
+    mode: HRTMode,
+    plan: PlanItem[],
+    now: number,
+    revision: number,
+    target: Pick<DoseWidgetAction, 'key' | 'slot'>,
+) {
+    if (target.slot === quickLogSlot(now, revision)) return plan.find(item => widgetKey(mode, item) === target.key);
 }
 
 function widgetRecord(item: PlanItem, row: PlanOccurrenceRow, events: DoseEvent[], asOf: number): WidgetRecord {
@@ -196,6 +246,7 @@ export function widgetItems(
     events: DoseEvent[],
     now: number,
     label: (item: PlanItem) => string,
+    revision: number,
 ) {
     const today = localPlanDay(now);
     // At opposite UTC offsets the same instant can be two civil dates earlier.
@@ -209,11 +260,13 @@ export function widgetItems(
         after = followingPlanDay(after);
     }
     return plan.flatMap(item => {
-        if (!item.schedule) return [];
+        const quick = quickLogProjection(item, events, now, revision);
+        const undo = quick ? quickWidgetUndo(item, events, now) : undefined;
+        const quickLog = quick && { ...quick, undo: undo && { eventId: undo.event.id, eventAt: undo.savedAt } };
         const times = new Set<string>();
         const projectedDays = new Set(days);
         const rules: PlanClockRule[] = [];
-        item.schedule.forEach((revision, index, revisions) => {
+        item.schedule?.forEach((revision, index, revisions) => {
             const end = revisions[index + 1]?.effectiveOn;
             if (end && end < firstTravelDay) return;
             for (const series of planClockSeries(revision)) {
@@ -227,7 +280,22 @@ export function widgetItems(
                 if (!end || next.day < end) projectedDays.add(next.day);
             }
         });
-        if (!rules.length) return [];
+        if (!rules.length) {
+            return quickLog
+                ? [
+                      {
+                          key: widgetKey(mode, item),
+                          label: label(item),
+                          times: [],
+                          rules,
+                          rows: [],
+                          historyAt: [],
+                          unlinkedFutureAt: [],
+                          quickLog,
+                      },
+                  ]
+                : [];
+        }
         const matching = recent.filter(event => event.route === item.route && event.ester === item.ester);
         const linked = new Map(item.outcomes?.map(outcome => [outcome.slot, outcome.eventId]));
         const rows = widgetRows(item, matching, events, projectedDays, linked, firstTravelDay, today, now);
@@ -253,6 +321,7 @@ export function widgetItems(
                 rows: linkedRows,
                 historyAt,
                 unlinkedFutureAt,
+                ...(quickLog ? { quickLog } : {}),
             },
         ];
     });

@@ -30,7 +30,7 @@ export const HELP_COPY: Record<Lang, Record<HelpCopyKey, string>> = {
             '在 Android 主屏幕的空白处按住，然后选择小组件。找到本应用，把小组件拖到主屏幕上。想把小组件放大，可以长按后拖动边框。',
         'help.widgets.medication-time.title': '药物和时间',
         'help.widgets.medication-time.body':
-            '选好药物和用药时间，再挑一个背景，点「保存」。以后想改，点小组件上的药名就行。如果列表为空，先去「用药方案」设置用药时间。',
+            '选好药物和用药时间，再挑一个背景，点「保存」。以后想改，点小组件上的药名就行。没有设置用药时间的药物可以选「快速记录」，小组件会按方案里的用药频率记录。列表为空时，先去「用药方案」添加药物。',
         'help.widgets.morning-evening.title': '早晨和晚上',
         'help.widgets.morning-evening.body':
             '为早晨的剂量加一个格子，再为晚上的剂量加一个格子。每个格子保留自己的药物和本地时间。改其中一个，不会改另一个。',
@@ -51,7 +51,7 @@ export const HELP_COPY: Record<Lang, Record<HelpCopyKey, string>> = {
             '在 Android 主畫面的空白處按住，然後選擇小工具。找到這個 App，把小工具拖到主畫面上。想放大顯示，可以長按小工具，再拖曳邊框。',
         'help.widgets.medication-time.title': '藥物和時間',
         'help.widgets.medication-time.body':
-            '選好藥物和服藥時間，再挑一個背景，點「儲存」。之後點小工具上的藥名即可重新設定。如果清單是空的，請先到「用藥方案」設定時間。',
+            '選好藥物和服藥時間，再挑一個背景，點「儲存」。之後點小工具上的藥名即可重新設定。沒有設定用藥時間的藥物可以選「快速記錄」，小工具會依用藥方案的頻率記錄。清單是空的時，請先到「用藥方案」加入藥物。',
         'help.widgets.morning-evening.title': '早晨和晚上',
         'help.widgets.morning-evening.body':
             '為早晨的劑量加一個方格，再為晚上的劑量加一個方格。每個方格保留自己的藥物和本地時間。改其中一個，不會改另一個。',
@@ -72,7 +72,7 @@ export const HELP_COPY: Record<Lang, Record<HelpCopyKey, string>> = {
             '喺 Android 主畫面空白位置撳住，然後揀小工具。搵到呢個 App，將小工具拖去主畫面。想睇清楚啲，可以撳住小工具再拖動邊框。',
         'help.widgets.medication-time.title': '藥同時間',
         'help.widgets.medication-time.body':
-            '揀好藥同本地服藥時間，再揀背景，撳「儲存」。之後想改，撳小工具上面個藥名就得。如果清單係空嘅，先去「用藥方案」設定時間。',
+            '揀好藥同本地服藥時間，再揀背景，撳「儲存」。之後想改，撳小工具上面個藥名就得。冇設定用藥時間嘅藥可以揀「快速記錄」，小工具會跟「用藥方案」嘅頻率記低。清單係空嘅話，先去「用藥方案」加藥。',
         'help.widgets.morning-evening.title': '朝早同夜晚',
         'help.widgets.morning-evening.body':
             '朝早嗰劑加一個格，夜晚嗰劑再加一個格。每個格保留自己嘅藥同本地時間。改其中一個，唔會改另一個。',
@@ -95,7 +95,7 @@ export const HELP_COPY: Record<Lang, Record<HelpCopyKey, string>> = {
             'Touch and hold an empty place on the Android home screen, then choose Widgets. Find this app and drag its widget onto the home screen. To see more detail, touch and hold the tile and drag its resize handles.',
         'help.widgets.medication-time.title': 'Medication and time',
         'help.widgets.medication-time.body':
-            'Choose the row with your medication and local time, pick a background, then tap Save. To change it later, tap the medication name on the tile. If the list is empty, set a dose time in Medication plan first.',
+            'Choose your medication, pick a background, then tap Save. For a medication without a set dose time, pick Quick log. It follows the frequency in your plan. Tap the medication name later to change the tile. If the list is empty, add a medication in Medication plan first.',
         'help.widgets.morning-evening.title': 'Morning and evening',
         'help.widgets.morning-evening.body':
             'Add a tile for the morning dose and another for the evening dose. Each tile keeps its own medication and local time. Changing one tile does not change the other.',
@@ -118,7 +118,7 @@ export const HELP_COPY: Record<Lang, Record<HelpCopyKey, string>> = {
             'Halte eine freie Stelle auf dem Android-Startbildschirm gedrückt und wähle dann Widgets. Suche diese App und ziehe das Widget auf den Startbildschirm. Halte die Kachel gedrückt und ziehe am Rahmen, um sie zu vergrößern.',
         'help.widgets.medication-time.title': 'Medikament und Uhrzeit',
         'help.widgets.medication-time.body':
-            'Tippe auf die Zeile mit dem Medikament und der gewünschten Ortszeit. Wähle einen Hintergrund und tippe auf „Speichern“. Über den Medikamentennamen auf der Kachel kannst du die Auswahl später ändern. Ist die Liste leer, lege zuerst im Medikationsplan eine Einnahmezeit fest.',
+            'Tippe auf die Zeile mit dem Medikament und der gewünschten Ortszeit. Wähle einen Hintergrund und tippe auf „Speichern“. Über den Medikamentennamen auf der Kachel kannst du die Auswahl später ändern. Für ein Medikament ohne feste Uhrzeit wähle „Schnelleintrag“. Das Widget richtet sich nach dem Rhythmus im Medikationsplan. Ist die Liste leer, füge dort zuerst ein Medikament hinzu.',
         'help.widgets.morning-evening.title': 'Morgen und Abend',
         'help.widgets.morning-evening.body':
             'Füge eine Kachel für die Morgendosis hinzu und eine weitere für die Abenddosis. Jede Kachel behält ihr Medikament und ihre lokale Uhrzeit. Eine Änderung an der einen lässt die andere unverändert.',
@@ -140,7 +140,7 @@ export const HELP_COPY: Record<Lang, Record<HelpCopyKey, string>> = {
             'Android のホーム画面の空いている場所を長押しし、ウィジェットを選びます。このアプリを見つけて、ウィジェットをホーム画面へドラッグします。タイルを長押しして枠をドラッグすると、サイズを変えられます。',
         'help.widgets.medication-time.title': '薬と時刻',
         'help.widgets.medication-time.body':
-            '薬と現地時刻が表示された行を選び、背景を選んで「保存」をタップします。後で設定を変更するには、タイルの薬名をタップします。一覧が空なら、まず「服薬プラン」で時刻を設定してください。',
+            '薬と現地時刻が表示された行を選び、背景を選んで「保存」をタップします。後で設定を変更するには、タイルの薬名をタップします。服薬時刻を設定していない薬は「クイック記録」を選べます。服薬プランの頻度に合わせて記録できます。一覧が空なら、まず「服薬プラン」に薬を追加してください。',
         'help.widgets.morning-evening.title': '朝と夜',
         'help.widgets.morning-evening.body':
             '朝の服薬にタイルをひとつ、夜の服薬にもうひとつ追加します。各タイルは自分の薬と現地時刻を保ちます。一方を変えても、もう一方は変わりません。',
@@ -162,7 +162,7 @@ export const HELP_COPY: Record<Lang, Record<HelpCopyKey, string>> = {
             'Android 홈 화면의 빈 곳을 길게 누른 다음 위젯을 선택하세요. 이 앱을 찾아 위젯을 홈 화면으로 끌어다 놓으세요. 타일을 길게 누르고 테두리를 끌면 크기를 바꿀 수 있어요.',
         'help.widgets.medication-time.title': '약과 시각',
         'help.widgets.medication-time.body':
-            '약 이름과 현지 시각이 표시된 줄을 고르고, 배경을 선택한 뒤 저장을 누르세요. 나중에 바꾸려면 타일의 약 이름을 누르세요. 목록이 비어 있으면 먼저 복용 계획에 시간을 설정하세요.',
+            '약 이름과 현지 시각이 표시된 줄을 고르고, 배경을 선택한 뒤 저장을 누르세요. 나중에 바꾸려면 타일의 약 이름을 누르세요. 복용 시간을 정하지 않은 약은 빠른 기록을 선택하세요. 복용 계획의 빈도에 맞춰 기록할 수 있어요. 목록이 비어 있으면 먼저 복용 계획에 약을 추가하세요.',
         'help.widgets.morning-evening.title': '아침과 저녁',
         'help.widgets.morning-evening.body':
             '아침 복용에 타일을 하나 두고, 저녁 복용에 타일을 하나 더 두세요. 각 타일은 자신의 약과 현지 시각을 유지해요. 하나를 바꿔도 다른 하나는 바뀌지 않아요.',
@@ -185,7 +185,7 @@ export const HELP_COPY: Record<Lang, Record<HelpCopyKey, string>> = {
             'Android ana ekranında boş bir yere basılı tutun, ardından Widget’lar seçeneğini açın. Bu uygulamayı bulun ve widget’ı ana ekrana sürükleyin. Boyutunu değiştirmek için kutucuğa basılı tutup kenarlarını sürükleyin.',
         'help.widgets.medication-time.title': 'İlaç ve saat',
         'help.widgets.medication-time.body':
-            'İlacınızı ve yerel saati gösteren satırı seçin. Bir arka plan seçip Kaydet’e dokunun. Seçimi değiştirmek için kutucuktaki ilaç adına dokunun. Liste boşsa önce “İlaç planı” bölümünde bir doz saati belirleyin.',
+            'İlacınızı ve yerel saati gösteren satırı seçin. Bir arka plan seçip Kaydet’e dokunun. Seçimi değiştirmek için kutucuktaki ilaç adına dokunun. Saati belirlenmemiş ilaçlar için Hızlı kayıt seçeneğini kullanın. Kutucuk, plandaki kullanım sıklığına uyar. Liste boşsa önce “İlaç planı” bölümüne bir ilaç ekleyin.',
         'help.widgets.morning-evening.title': 'Sabah ve akşam',
         'help.widgets.morning-evening.body':
             'Sabah dozu için bir kutucuk, akşam dozu için bir kutucuk daha ekleyin. Her kutucuk kendi ilacını ve yerel saatini tutar. Birini değiştirmek diğerini değiştirmez.',
@@ -208,7 +208,7 @@ export const HELP_COPY: Record<Lang, Record<HelpCopyKey, string>> = {
             'Нажмите и удерживайте пустое место на главном экране Android, затем выберите «Виджеты». Найдите это приложение и перетащите виджет на главный экран. Чтобы изменить размер плитки, нажмите и удерживайте её, затем потяните за край.',
         'help.widgets.medication-time.title': 'Лекарство и время',
         'help.widgets.medication-time.body':
-            'Выберите строку с лекарством и местным временем, затем фон и нажмите «Сохранить». Чтобы изменить выбор, нажмите название лекарства на плитке. Если список пуст, сначала укажите время в разделе «План приёма».',
+            'Выберите строку с лекарством и местным временем, затем фон и нажмите «Сохранить». Чтобы изменить выбор, нажмите название лекарства на плитке. Для препарата без заданного времени выберите «Быстрая запись». Виджет учитывает частоту приёма из плана. Если список пуст, сначала добавьте препарат в разделе «План приёма».',
         'help.widgets.morning-evening.title': 'Утро и вечер',
         'help.widgets.morning-evening.body':
             'Добавьте плитку для утреннего приёма и ещё одну для вечернего. Каждая плитка хранит своё лекарство и своё местное время. Изменение одной не меняет другую.',
@@ -231,7 +231,7 @@ export const HELP_COPY: Record<Lang, Record<HelpCopyKey, string>> = {
             'Натисніть і утримуйте вільне місце на головному екрані Android, потім виберіть «Віджети». Знайдіть цей застосунок і перетягніть віджет на головний екран. Щоб змінити розмір плитки, натисніть і утримуйте її, а потім потягніть за край.',
         'help.widgets.medication-time.title': 'Препарат і час',
         'help.widgets.medication-time.body':
-            'Виберіть рядок із препаратом і місцевим часом, потім тло й натисніть «Зберегти». Щоб змінити вибір, натисніть назву препарату на плитці. Якщо список порожній, спершу вкажіть час у розділі «План прийому».',
+            'Виберіть рядок із препаратом і місцевим часом, потім тло й натисніть «Зберегти». Щоб змінити вибір, натисніть назву препарату на плитці. Для препарату без заданого часу виберіть «Швидкий запис». Віджет враховує частоту прийому за планом. Якщо список порожній, спершу додайте препарат у розділі «План прийому».',
         'help.widgets.morning-evening.title': 'Ранок і вечір',
         'help.widgets.morning-evening.body':
             'Додайте плитку для ранкового прийому і ще одну для вечірнього. Кожна плитка зберігає свій препарат і свій місцевий час. Зміна однієї не змінює іншу.',

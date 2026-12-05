@@ -1,12 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { Ester, Route, type DoseEvent, type HRTMode } from '../../src/domain/types';
-import { planEdit, readRecordState } from '../../src/records/commands';
+import { planEdit, planLegacyImport, readRecordState } from '../../src/records/commands';
 import { planWidgetMutation } from '../../src/records/widgetCommands';
 import { PREFERENCES_NAMESPACE, recordNamespace } from '../../src/records/scope';
 import type { RecordContext, RecordPlan } from '../../src/records/snapshot';
 import { reminderDay, scheduleDoseReminders } from '../../src/utils/doseReminders';
 import { draftToItem, freshDraft, planEvent, type PlanItem } from '../../src/utils/plan';
-import { localPlanDay, planAgenda } from '../../src/utils/planOccurrences';
+import { followingPlanDay, localPlanDay, planAgenda } from '../../src/utils/planOccurrences';
+import { quickLogSlot } from '../../src/utils/quickDoseWidget';
 import { widgetItems, widgetKey, type WidgetMutation } from '../../src/utils/doseWidgets';
 
 const day = '2026-03-05';
@@ -51,13 +52,228 @@ function apply(before: RecordContext, mutation: WidgetMutation, now = at('20:05'
     return applyChanges(before, planWidgetMutation(before, mutation, newId, now));
 }
 
+function quickLog(before: RecordContext, item: PlanItem, now: number): WidgetMutation {
+    const revision = before.snapshots[recordNamespace(before.scope)].revision;
+    return { key: widgetKey(before.scope.mode, item), slot: quickLogSlot(now, revision), kind: 'log' };
+}
+
+describe('untimed Quick Log widgets', () => {
+    it('offers an untimed plan, logs the actual time once and undoes only its unchanged record', () => {
+        const now = at('19:00');
+        const item = draftToItem({ ...freshDraft(Route.oral, Ester.E2), freq: 'd1' }, 'untimed', undefined, now)!;
+        const before = context(item);
+        const [tile] = widgetItems('transfem', [item], [], now, () => 'Example', 1);
+        expect(tile).toMatchObject({
+            key: widgetKey('transfem', item),
+            times: [],
+            quickLog: { revision: 1, states: [{ at: at('00:00'), state: 'ready' }] },
+        });
+
+        const tap = quickLog(before, item, now);
+        expect(tap.slot).toBe('quick:20517:1');
+        const saved = apply(before, tap, now);
+        expect(saved.result).toBe('saved');
+        expect(saved.data.events).toEqual([expect.objectContaining({ id: eventId, timeH: now / 3600000 })]);
+        expect(saved.data.plan[0].outcomes).toBeUndefined();
+        expect(apply(saved.after, tap, now + 1).result).toBe('stale');
+        expect(apply(saved.after, quickLog(saved.after, item, now), now + 1).result).toBe('stale');
+
+        const undo = { ...quickLog(saved.after, item, now), kind: 'undo' as const, eventId };
+        const edited = { ...saved.data.events[0], updatedAt: now + 1 };
+        expect(apply(context(saved.data.plan[0], [edited]), { ...undo, slot: tap.slot }, now + 2).result).toBe('stale');
+        const undone = apply(saved.after, undo, now + 2);
+        expect(undone).toMatchObject({ result: 'saved', data: { events: [], plan: [item] } });
+        expect(undone.data.plan[0].quickWidgetUndo).toBeUndefined();
+        expect(apply(undone.after, tap, now + 3).result).toBe('stale');
+    });
+
+    it('expires the prior local day’s Undo even when a fresh action carries the current revision', () => {
+        const now = at('23:50');
+        const next = new Date(followingPlanDay(day) + 'T00:10:00').getTime();
+        const item = draftToItem({ ...freshDraft(Route.oral, Ester.E2), freq: 'd1' }, 'untimed', undefined, now)!;
+        const before = context(item);
+        const saved = apply(before, quickLog(before, item, now), now);
+        expect(saved.result).toBe('saved');
+        const project = (time: number) =>
+            widgetItems('transfem', saved.data.plan, saved.data.events, time, () => 'Pill', 2);
+        expect(project(now)[0].quickLog?.undo?.eventId).toBe(eventId);
+        expect(project(next)[0].quickLog?.undo).toBeUndefined();
+        const rejected = apply(saved.after, { ...quickLog(saved.after, item, next), kind: 'undo', eventId }, next);
+        expect(rejected).toMatchObject({ result: 'stale', data: { events: saved.data.events } });
+    });
+
+    it.each(['Quick Log', 'scheduled'] as const)(
+        'refuses a fresh %s Undo after a records-only replacement changes the amount at the same stamp',
+        kind => {
+            const now = at('08:01');
+            const item =
+                kind === 'scheduled'
+                    ? pill
+                    : draftToItem({ ...freshDraft(Route.oral, Ester.E2), freq: 'd1' }, 'untimed', undefined, now)!;
+            const before = context(item);
+            const log: WidgetMutation =
+                kind === 'scheduled' ? { key, slot: morning, kind: 'log' } : quickLog(before, item, now);
+            const saved = apply(before, log, now);
+            expect(saved.result).toBe('saved');
+            const changed = { ...saved.data.events[0], doseMG: saved.data.events[0].doseMG + 1 };
+            const importedAt = at('10:01');
+            const imported = applyChanges(saved.after, planLegacyImport(saved.after, [changed], 'replace', importedAt));
+            expect(imported.data.events).toEqual([changed]);
+
+            const currentLog = kind === 'scheduled' ? log : quickLog(imported.after, item, importedAt);
+            const rejected = apply(imported.after, { ...currentLog, kind: 'undo', eventId }, importedAt);
+            expect(rejected).toMatchObject({ result: 'stale', data: { events: [changed] } });
+
+            const currentItem = imported.data.plan[0];
+            const [widget] = widgetItems(
+                'transfem',
+                [currentItem],
+                imported.data.events,
+                importedAt,
+                () => 'Example',
+                3,
+            );
+            if (kind === 'scheduled') {
+                expect(widget.rows.find(row => row.slot === morning)?.undoable).toBe(false);
+            } else {
+                expect(widget.quickLog?.undo).toBeUndefined();
+            }
+        },
+    );
+
+    it('allows the next deliberate dose but rejects a stale tap and respects existing History records', () => {
+        const now = at('19:00');
+        const item = draftToItem({ ...freshDraft(Route.oral, Ester.E2), freq: 'd2' }, 'untimed', undefined, now)!;
+        const before = context(item);
+        const firstTap = quickLog(before, item, at('08:00'));
+        const first = apply(before, firstTap, at('08:00'));
+        expect(first.result).toBe('saved');
+        expect(apply(first.after, firstTap, now).result).toBe('stale');
+        const saved = apply(first.after, quickLog(first.after, item, now), now, 'second');
+        expect(saved.result).toBe('saved');
+        expect(saved.data.events).toHaveLength(2);
+        expect(apply(saved.after, quickLog(saved.after, item, now), now + 1).result).toBe('stale');
+        const replacement = { ...quickLog(saved.after, item, now), kind: 'undo' as const, eventId: 'second' };
+        expect(apply(saved.after, replacement, now + 1).data.events).toEqual(first.data.events);
+        const tomorrow = new Date(followingPlanDay(day) + 'T08:00:00').getTime();
+        expect(apply(saved.after, quickLog(saved.after, item, tomorrow), tomorrow, 'tomorrow').result).toBe('saved');
+    });
+
+    it('counts doses already entered in History, including a future record for the same day', () => {
+        const now = at('19:00');
+        const item = draftToItem({ ...freshDraft(Route.oral, Ester.E2), freq: 'd1' }, 'untimed', undefined, now)!;
+        const future = planEvent(item, 'future', at('21:00'));
+        const before = context(item, [future]);
+        const states = widgetItems('transfem', [item], [future], now, () => 'Example', 1)[0].quickLog?.states;
+        expect(states).toEqual([
+            { at: at('00:00'), state: 'reserved' },
+            { at: at('21:00'), state: 'taken' },
+            { at: new Date(followingPlanDay(day) + 'T00:00:00').getTime(), state: 'ready' },
+        ]);
+        for (const time of [now, at('21:00')]) {
+            const rejected = apply(before, quickLog(before, item, time), time);
+            expect(rejected.result).toBe('stale');
+            expect(rejected.data.events).toEqual([future]);
+        }
+    });
+
+    it('reserves the next day’s quota for an already-entered future dose', () => {
+        const now = at('19:00');
+        const tomorrow = followingPlanDay(day);
+        const nextDay = new Date(tomorrow + 'T00:00:00').getTime();
+        const recordedAt = new Date(tomorrow + 'T08:00:00').getTime();
+        const item = draftToItem({ ...freshDraft(Route.oral, Ester.E2), freq: 'd1' }, 'untimed', undefined, now)!;
+        const future = planEvent(item, 'future', recordedAt);
+        const [tile] = widgetItems('transfem', [item], [future], now, () => 'Pill', 1);
+        expect(tile.quickLog?.states).toEqual([
+            { at: at('00:00'), state: 'ready' },
+            { at: nextDay, state: 'reserved' },
+            { at: recordedAt, state: 'taken' },
+            { at: new Date(followingPlanDay(tomorrow) + 'T00:00:00').getTime(), state: 'ready' },
+        ]);
+        const before = context(item, [future]);
+        const saved = apply(before, quickLog(before, item, now), now);
+        expect(saved.result).toBe('saved');
+        const rejected = apply(saved.after, quickLog(saved.after, item, nextDay), nextDay, 'duplicate');
+        expect(rejected).toMatchObject({ result: 'stale', data: { events: saved.data.events } });
+    });
+
+    it('refuses interval rest days and releases the tile when the next dose day begins', () => {
+        const now = at('19:00');
+        const due = new Date('2026-03-07T00:00:00').getTime();
+        const item = draftToItem({ ...freshDraft(Route.oral, Ester.E2), freq: 'e3' }, 'interval', undefined, now)!;
+        const previous = planEvent(item, 'from-history', new Date('2026-03-04T22:00:00').getTime());
+        const before = context(item, [previous]);
+        expect(widgetItems('transfem', [item], [previous], now, () => 'Example', 1)[0].quickLog?.states).toEqual([
+            { at: at('00:00'), state: 'rest' },
+            { at: due, state: 'ready' },
+        ]);
+        expect(apply(before, quickLog(before, item, now), now).result).toBe('stale');
+        expect(apply(before, quickLog(before, item, due), due).result).toBe('saved');
+    });
+
+    it('undoes a patch replacement as a pair and cannot log a plan with active clock times', () => {
+        const now = at('19:00');
+        const item = draftToItem(
+            { ...freshDraft(Route.patchApply, Ester.E2), freq: 'd1', replacePreviousPatch: true },
+            'untimed-patch',
+            undefined,
+            now,
+        )!;
+        const previous = planEvent(item, 'old-patch', at('00:00') - 25 * 3600000);
+        const before = context(item, [previous]);
+        const saved = apply(before, quickLog(before, item, now), now);
+        expect(saved.data.events.map(e => e.route)).toEqual([Route.patchApply, Route.patchRemove, Route.patchApply]);
+        const [old, removal, applied] = saved.data.events;
+        const reassigned = { ...removal, patchApplicationId: 'another-patch' };
+        const sameStamp = context(saved.data.plan[0], [old, reassigned, applied]);
+        const wrongPair = apply(sameStamp, { ...quickLog(sameStamp, item, now), kind: 'undo', eventId }, now + 1);
+        expect(wrongPair).toMatchObject({ result: 'stale', data: { events: [old, reassigned, applied] } });
+        const laterRemoval = {
+            ...removal,
+            id: 'later-removal',
+            patchApplicationId: applied.id,
+            timeH: applied.timeH + 1,
+        };
+        const removedPatch = context(saved.data.plan[0], [...saved.data.events, laterRemoval]);
+        const wouldDangle = apply(
+            removedPatch,
+            { ...quickLog(removedPatch, item, now), kind: 'undo', eventId },
+            now + 1,
+        );
+        expect(wouldDangle).toMatchObject({ result: 'stale', data: { events: [...saved.data.events, laterRemoval] } });
+        const undone = apply(saved.after, { ...quickLog(saved.after, item, now), kind: 'undo', eventId }, now + 1);
+        expect(undone.data.events).toEqual([previous]);
+        const timed = context();
+        expect(apply(timed, quickLog(timed, pill, now), now).result).toBe('stale');
+    });
+});
+
 describe('scheduled dose widgets', () => {
+    it('keeps a legacy scheduled log linked and editable without trusting a timestamp-only Undo receipt', () => {
+        const now = at('08:01');
+        const item = {
+            ...pill,
+            outcomes: [{ slot: morning, eventId, widgetUndo: { savedAt: now, pairedRemoval: false } }],
+        };
+        const event = { ...planEvent(item, eventId, now), updatedAt: now };
+        const [widget] = widgetItems('transfem', [item], [event], now, () => 'Pill', 1);
+        expect(widget.rows.find(row => row.slot === morning)).toMatchObject({
+            linked: true,
+            state: 'logged',
+            eventId,
+            undoable: false,
+        });
+        const undo = apply(context(item, [event]), { key, slot: morning, kind: 'undo', eventId }, now + 1);
+        expect(undo).toMatchObject({ result: 'stale', data: { events: [event] } });
+    });
+
     it('lists recent History times and marks a row linked only when its assigned event matches the slot outcome', () => {
         const recorded = at('08:01');
         const saved = apply(context(), { key, slot: morning, kind: 'log' }, recorded);
         expect(saved.result).toBe('saved');
         const project = (item: PlanItem, events: DoseEvent[]) =>
-            widgetItems('transfem', [item], events, recorded, () => 'Example')[0];
+            widgetItems('transfem', [item], events, recorded, () => 'Example', 1)[0];
         const item = saved.data.plan[0];
         expect(project(item, saved.data.events).rows[0]).toMatchObject({ slot: morning, eventId, linked: true });
 
@@ -98,12 +314,12 @@ describe('scheduled dose widgets', () => {
                 ],
             };
             const { plan } = readRecordState(context(item));
-            const [widget] = widgetItems('transfem', plan, [], now, () => 'Pill');
+            const [widget] = widgetItems('transfem', plan, [], now, () => 'Pill', 1);
             expect(widget.times).toEqual(['08:00']);
             expect(widget.rows).toContainEqual(expect.objectContaining({ slot: skip, state: 'skipped' }));
             const untimed = { ...item, schedule: [revision, { ...item.schedule[1], clockTimes: [] }] };
             const untimedState = readRecordState(context(untimed));
-            const [existingOnly] = widgetItems('transfem', untimedState.plan, [], now, () => 'Pill');
+            const [existingOnly] = widgetItems('transfem', untimedState.plan, [], now, () => 'Pill', 1);
             expect(existingOnly?.times).toEqual([]);
             expect(existingOnly?.rows).toContainEqual(expect.objectContaining({ slot: skip, state: 'skipped' }));
             expect(existingOnly?.rules.map(rule => rule.minuteOfDay)).toEqual([480, 1200]);
@@ -141,7 +357,7 @@ describe('scheduled dose widgets', () => {
                     new Date('2026-03-01T00:00:00').getTime(),
                 )!;
                 item.outcomes = [{ slot: morning, eventId: null }];
-                const [published] = widgetItems('transfem', [item], [], now, () => 'Example');
+                const [published] = widgetItems('transfem', [item], [], now, () => 'Example', 1);
                 expect(localPlanDay(now)).not.toBe(arrival);
                 process.env.TZ = destination;
                 const row = planAgenda(item, [], now)!.today[0];
@@ -161,7 +377,7 @@ describe('scheduled dose widgets', () => {
             const eventAt = Date.parse('2026-03-06T06:10:00Z'); // March 6 at 20:10.
             const history = planEvent(pill, eventId, eventAt);
             const project = (item: PlanItem) =>
-                widgetItems('transfem', [item], [history], publishedAt, () => 'Pill')[0];
+                widgetItems('transfem', [item], [history], publishedAt, () => 'Pill', 1)[0];
             const widget = project(pill);
             expect(widget.historyAt).toEqual([eventAt]);
             expect(widget.unlinkedFutureAt).toEqual([eventAt]);
@@ -186,7 +402,7 @@ describe('scheduled dose widgets', () => {
 
     it('keeps each medication and time independent and marks the morning for review at the next time', () => {
         const second = { ...pill, id: 'plan-2', ester: Ester.CPA };
-        const items = widgetItems('transfem', [pill, second], [], at('08:01'), item => item.ester);
+        const items = widgetItems('transfem', [pill, second], [], at('08:01'), item => item.ester, 1);
         expect(items.map(i => i.times)).toEqual([
             ['08:00', '20:00'],
             ['08:00', '20:00'],
@@ -210,7 +426,7 @@ describe('scheduled dose widgets', () => {
     it('publishes the actual time of a future History entry for the launcher', () => {
         const recordedAt = at('08:45');
         const event = planEvent(pill, 'from-history', recordedAt);
-        const project = (now: number) => widgetItems('transfem', [pill], [event], now, () => 'Pill')[0].rows[0];
+        const project = (now: number) => widgetItems('transfem', [pill], [event], now, () => 'Pill', 1)[0].rows[0];
         const expected = { slot: morning, ms: at('08:00'), eventAt: recordedAt, eventId: event.id, undoable: false };
         expect(project(at('08:10'))).toMatchObject({ ...expected, state: 'scheduled' });
         expect(project(recordedAt)).toMatchObject({ ...expected, state: 'logged' });
@@ -221,7 +437,7 @@ describe('scheduled dose widgets', () => {
         const eveningTime = new Date('2027-03-05T20:45').getTime();
         const item = { ...pill, outcomes: [{ slot: skip, eventId: null }] };
         const event = planEvent(item, 'future-dose', eveningTime);
-        const [widget] = widgetItems('transfem', [item], [event], at('07:00'), () => 'Pill');
+        const [widget] = widgetItems('transfem', [item], [event], at('07:00'), () => 'Pill', 1);
         const firstDay = Date.parse(day + 'T00:00:00Z') / 86400000;
         expect(widget).toMatchObject({
             rules: [480, 1200].map(minuteOfDay => ({ firstDay, untilDay: null, intervalDays: 1, minuteOfDay })),
@@ -236,7 +452,7 @@ describe('scheduled dose widgets', () => {
     it('keeps a distant early History entry unreserved until the live agenda counts it as taken', () => {
         const early = new Date('2027-03-05T05:00').getTime();
         const event = planEvent(pill, 'early-dose', early);
-        const [widget] = widgetItems('transfem', [pill], [event], at('07:00'), () => 'Pill');
+        const [widget] = widgetItems('transfem', [pill], [event], at('07:00'), () => 'Pill', 1);
         expect(widget.rows.find(row => row.slot === '2027-03-05T08:00')).toMatchObject({
             state: 'pending',
             changes: [{ at: early, state: 'logged', eventId: event.id }],
@@ -268,7 +484,7 @@ describe('scheduled dose widgets', () => {
                     },
                 ],
             };
-            const [widget] = widgetItems('transfem', [item], [], now, () => 'Pill');
+            const [widget] = widgetItems('transfem', [item], [], now, () => 'Pill', 1);
             expect(widget?.times).toContain('23:30');
             const slot = '2026-03-28T23:30';
             const log: WidgetMutation = { key: widgetKey('transfem', item), slot, kind: 'log' };
@@ -301,6 +517,7 @@ describe('scheduled dose widgets', () => {
             [],
             new Date('2026-03-06T12:00').getTime(),
             () => 'Injection',
+            1,
         )[0];
         expect(later.times).toEqual(['09:00']);
         expect(later.rows.map(row => row.slot)).toEqual(['2026-04-02T09:00']);
@@ -318,7 +535,7 @@ describe('scheduled dose widgets', () => {
             ],
             timesPerDay: 1,
         };
-        const slots = widgetItems('transfem', [revised], [], at('07:00'), () => 'Pill')[0].rows.map(row => row.slot);
+        const slots = widgetItems('transfem', [revised], [], at('07:00'), () => 'Pill', 1)[0].rows.map(row => row.slot);
         expect(slots).toContain(evening);
         expect(slots).toContain('2026-03-06T10:30');
         expect(slots).not.toContain('2026-03-06T08:00');
@@ -403,7 +620,7 @@ describe('scheduled dose widgets', () => {
         const saved = apply(context(patch, [previous]), log);
         expect(saved.data.events.map(e => e.route)).toEqual([Route.patchApply, Route.patchRemove, Route.patchApply]);
         const project = (p: PlanItem, events: DoseEvent[]) =>
-            widgetItems('transfem', [p], events, at('20:06'), () => 'Patch')[0].rows[0];
+            widgetItems('transfem', [p], events, at('20:06'), () => 'Patch', 1)[0].rows[0];
         expect(project(saved.data.plan[0], saved.data.events)).toMatchObject({
             state: 'logged',
             eventId,

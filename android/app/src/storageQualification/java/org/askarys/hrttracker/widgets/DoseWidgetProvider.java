@@ -103,10 +103,11 @@ public final class DoseWidgetProvider extends AppWidgetProvider {
         for (int id : ids) {
             JSONObject binding = state.binding(id);
             JSONObject item = DoseWidgetState.item(snap, binding.optString("key"));
-            String time = binding.optString("time");
+            String time = DoseWidgetState.timeChoice(binding);
             // After travel, a pinned time can have a local occurrence even after leaving the picker.
             JSONObject row = item == null ? null : DoseWidgetState.row(item, time, now);
-            boolean configured = row != null || DoseWidgetState.hasTime(item, time);
+            boolean configured = row != null || DoseWidgetState.hasTime(item, time)
+                || (DoseWidgetState.QUICK_LOG.equals(time) && DoseWidgetState.hasQuickLog(item));
             DoseWidgetAppearance.Style style = DoseWidgetAppearance.styleOf(context, DoseWidgetState.theme(binding));
             updateWidget(context, manager, id, binding, item, time, configured, row, snap, now, style);
             if (row != null)
@@ -176,40 +177,63 @@ public final class DoseWidgetProvider extends AppWidgetProvider {
         view.setOnClickPendingIntent(R.id.widget_name, reconfigure);
 
         String primary = row != null ? DoseWidgetState.primary(row, now) : configured ? "open" : "configure";
+        boolean quickLog = DoseWidgetState.QUICK_LOG.equals(time);
         boolean logged = "logged".equals(primary);
-        boolean undoable = logged && row != null && row.optBoolean("undoable");
+        boolean undoable = (logged || quickLog) && row != null && row.optBoolean("undoable");
+        boolean logNext = quickLog && undoable && "log".equals(primary);
         boolean actionable = "log".equals(primary) || "review".equals(primary) || "configure".equals(primary);
         String primaryLabel = text(snap, primary,
             context.getString("configure".equals(primary) ? R.string.widget_configure : R.string.widget_open));
 
-        if (!configured) {
+        boolean compact = mode == DoseWidgetAppearance.LayoutMode.COMPACT;
+        boolean completedQuickLog = quickLog && logged && !undoable;
+        boolean upcomingWithUndo = quickLog && undoable && "upcoming".equals(primary);
+        boolean compactDone = compact && logged && !completedQuickLog;
+        if (compact) {
+            view.setViewVisibility(R.id.widget_status_header, upcomingWithUndo ? View.VISIBLE : View.GONE);
+            if (upcomingWithUndo) {
+                view.setTextViewText(R.id.widget_status_header, primaryLabel);
+                view.setTextColor(R.id.widget_status_header, style.mutedTextColor);
+            }
+        }
+        if (!configured || (quickLog && !compactDone)) {
             view.setViewVisibility(R.id.widget_time, View.GONE);
         } else {
             view.setViewVisibility(R.id.widget_time, View.VISIBLE);
-            boolean compactDone = mode == DoseWidgetAppearance.LayoutMode.COMPACT && logged;
-            view.setTextViewText(R.id.widget_time, compactDone ? "\u2713 " + time : time);
+            view.setTextViewText(R.id.widget_time, quickLog ? "\u2713" : compactDone ? "\u2713 " + time : time);
+            view.setContentDescription(R.id.widget_time, quickLog ? primaryLabel : null);
             view.setTextColor(R.id.widget_time, compactDone ? style.loggedTextColor : style.timeColor);
             if (mode == DoseWidgetAppearance.LayoutMode.TALL) {
                 view.setInt(R.id.widget_time, "setBackgroundResource", style.mutedBgRes);
             }
         }
 
-        if (logged) {
-            view.setViewVisibility(R.id.widget_primary, View.GONE);
+        if (logged || undoable) {
+            // A completed Quick Log without actions uses the normal bottom slot on vertical tiles.
+            boolean statusAtBottom = completedQuickLog && mode != DoseWidgetAppearance.LayoutMode.WIDE;
+            String statusLabel = logged ? "\u2713 " + primaryLabel : primaryLabel;
+            view.setViewVisibility(R.id.widget_primary, statusAtBottom ? View.VISIBLE : View.GONE);
             view.setOnClickPendingIntent(R.id.widget_primary, null);
-            view.setViewVisibility(R.id.widget_actions, View.VISIBLE);
+            if (statusAtBottom) {
+                view.setTextViewText(R.id.widget_primary, statusLabel);
+                view.setTextColor(R.id.widget_primary, style.loggedTextColor);
+                view.setInt(R.id.widget_primary, "setBackgroundResource", style.loggedBgRes);
+            }
+            boolean showActions = !completedQuickLog;
+            view.setViewVisibility(R.id.widget_actions, showActions ? View.VISIBLE : View.GONE);
 
-            boolean showInlineStatus = mode != DoseWidgetAppearance.LayoutMode.COMPACT || !undoable;
+            boolean showLoggedInline = logged && !statusAtBottom && (!compact || (!quickLog && !undoable));
+            boolean showInlineStatus = showLoggedInline || (upcomingWithUndo && !compact);
             view.setViewVisibility(R.id.widget_status_inline, showInlineStatus ? View.VISIBLE : View.GONE);
             if (showInlineStatus) {
-                view.setTextViewText(R.id.widget_status_inline, "\u2713 " + primaryLabel);
-                view.setTextColor(R.id.widget_status_inline, style.loggedTextColor);
+                view.setTextViewText(R.id.widget_status_inline, statusLabel);
+                view.setTextColor(R.id.widget_status_inline, logged ? style.loggedTextColor : style.mutedTextColor);
                 if (mode == DoseWidgetAppearance.LayoutMode.TALL) {
-                    view.setInt(R.id.widget_status_inline, "setBackgroundResource", style.loggedBgRes);
+                    view.setInt(R.id.widget_status_inline, "setBackgroundResource", logged ? style.loggedBgRes : style.mutedBgRes);
                 }
             }
             secondary(context, view, id, binding, row, snap, style, R.id.widget_undo, "undo", undoable);
-            secondary(context, view, id, binding, row, snap, style, R.id.widget_edit, "edit", true);
+            secondary(context, view, id, binding, row, snap, style, R.id.widget_edit, logNext ? "log" : "edit", showActions);
         } else {
             view.setViewVisibility(R.id.widget_actions, View.GONE);
             view.setViewVisibility(R.id.widget_status_inline, View.GONE);
@@ -217,6 +241,8 @@ public final class DoseWidgetProvider extends AppWidgetProvider {
             view.setOnClickPendingIntent(R.id.widget_edit, null);
 
             view.setViewVisibility(R.id.widget_primary, View.VISIBLE);
+            if (quickLog && row != null && row.optBoolean("rest"))
+                primaryLabel = text(snap, "quickRest", context.getString(R.string.widget_quick_rest));
             view.setTextViewText(R.id.widget_primary, primaryLabel);
             view.setInt(R.id.widget_primary, "setBackgroundResource", actionable ? style.ctaBgRes : style.mutedBgRes);
             view.setTextColor(R.id.widget_primary, actionable ? style.ctaTextColor : style.mutedTextColor);
@@ -224,7 +250,8 @@ public final class DoseWidgetProvider extends AppWidgetProvider {
             view.setOnClickPendingIntent(R.id.widget_primary, null);
             if ("configure".equals(primary))
                 view.setOnClickPendingIntent(R.id.widget_primary, reconfigure);
-            else if ("open".equals(primary) || "upcoming".equals(primary))
+            else if (("open".equals(primary) || "upcoming".equals(primary))
+                && !(quickLog && row != null && row.optBoolean("rest")))
                 view.setOnClickPendingIntent(R.id.widget_primary, open(context));
             else if ("log".equals(primary) || "review".equals(primary))
                 view.setOnClickPendingIntent(R.id.widget_primary, tap(context, id, binding, row, primary));
@@ -235,9 +262,10 @@ public final class DoseWidgetProvider extends AppWidgetProvider {
     private static void secondary(Context c, RemoteViews v, int id, JSONObject binding, JSONObject row, JSONObject snap,
         DoseWidgetAppearance.Style style, int target, String kind, boolean visible) {
         v.setViewVisibility(target, visible ? View.VISIBLE : View.GONE);
-        v.setTextViewText(target, text(snap, kind, ""));
-        v.setInt(target, "setBackgroundResource", style.secondaryBgRes);
-        v.setTextColor(target, style.secondaryTextColor);
+        boolean next = "log".equals(kind);
+        v.setTextViewText(target, next ? text(snap, "logNext", c.getString(R.string.widget_log_next)) : text(snap, kind, ""));
+        v.setInt(target, "setBackgroundResource", next ? style.ctaBgRes : style.secondaryBgRes);
+        v.setTextColor(target, next ? style.ctaTextColor : style.secondaryTextColor);
         v.setOnClickPendingIntent(target, visible ? tap(c, id, binding, row, kind) : null);
     }
 
@@ -264,17 +292,11 @@ public final class DoseWidgetProvider extends AppWidgetProvider {
                 String key = binding.getString("key");
                 JSONObject item = DoseWidgetState.item(state.snapshot(), key);
                 long now = System.currentTimeMillis();
-                JSONObject row = item == null ? null : DoseWidgetState.row(item, binding.getString("time"), now);
-                if (binding.getString("generation").equals(intent.getStringExtra("generation")) && row != null
-                    && row.getString("slot").equals(intent.getStringExtra("slot"))) {
-                    String event = row.optString("eventId", null);
-                    String action =
-                        DoseWidgetState.action(intent.getStringExtra("kind"), DoseWidgetState.primary(row, now),
-                            row.optBoolean("undoable"), intent.getStringExtra("eventId"), event);
-                    if (action != null) {
-                        resolvedAction = action;
-                        token = DoseWidgetState.enqueue(id, key, row.getString("slot"), action, event);
-                    }
+                JSONObject row = item == null ? null : DoseWidgetState.row(item, DoseWidgetState.timeChoice(binding), now);
+                String action = DoseWidgetState.requestedAction(intent, binding, row, now);
+                if (action != null) {
+                    resolvedAction = action;
+                    token = DoseWidgetState.enqueue(id, key, row.getString("slot"), action, row.optString("eventId", null));
                 }
             }
             if (token == null) {

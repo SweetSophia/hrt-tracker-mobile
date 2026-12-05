@@ -2,10 +2,16 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { useRecordController } from '../contexts/RecordsContext';
 import { useTranslation } from '../contexts/LanguageContext';
 import { readRecordState } from '../records/commands';
-import type { RecordScope } from '../records/scope';
+import { recordNamespace, type RecordScope } from '../records/scope';
 import { planItemLabel } from '../utils/regimenText';
 import { localPlanDay } from '../utils/planOccurrences';
-import { resolveWidgetSlot, widgetItems, type WidgetMutation } from '../utils/doseWidgets';
+import {
+    quickWidgetUndo,
+    resolveQuickWidgetSlot,
+    resolveWidgetSlot,
+    widgetItems,
+    type WidgetMutation,
+} from '../utils/doseWidgets';
 import { doseWidgetLabels, type DoseWidgetSnapshot } from '../platform/contracts/doseWidgets';
 import { getDoseWidgetPort } from '../platform/doseWidgets';
 import {
@@ -78,13 +84,19 @@ export function useDoseWidgets(input: {
             if (current.status !== 'ready') return null;
             const active = readRecordState(current);
             const labels = doseWidgetLabels(t);
+            const revision = current.snapshots[recordNamespace(current.scope)].revision;
             return {
                 snapshot: {
                     mode: current.scope.mode,
                     timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
                     labels,
-                    items: widgetItems(current.scope.mode, active.plan, active.events, asOf, item =>
-                        planItemLabel(item, active.plan, t),
+                    items: widgetItems(
+                        current.scope.mode,
+                        active.plan,
+                        active.events,
+                        asOf,
+                        item => planItemLabel(item, active.plan, t),
+                        revision,
                     ),
                 } satisfies DoseWidgetSnapshot,
                 scope: scopeKey(current.scope),
@@ -99,6 +111,20 @@ export function useDoseWidgets(input: {
             if (current.status !== 'ready') return null;
             const active = readRecordState(current);
             const now = Date.now();
+            if (target.slot.startsWith('quick:')) {
+                const revision = current.snapshots[recordNamespace(current.scope)].revision;
+                const item = resolveQuickWidgetSlot(current.scope.mode, active.plan, now, revision, target);
+                const undo = item && quickWidgetUndo(item, active.events, now);
+                return item && undo
+                    ? {
+                          name: planItemLabel(item, active.plan, t),
+                          day: localPlanDay(now),
+                          scheduledTime: '',
+                          needsReview: false,
+                          eventId: undo.event.id,
+                      }
+                    : null;
+            }
             const match = resolveWidgetSlot(current.scope.mode, active.plan, active.events, now, target);
             if (!match) return null;
             return {

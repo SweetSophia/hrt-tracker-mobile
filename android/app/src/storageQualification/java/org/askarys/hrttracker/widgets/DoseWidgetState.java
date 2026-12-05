@@ -4,6 +4,7 @@ import android.appwidget.AppWidgetManager;
 import android.appwidget.AppWidgetProviderInfo;
 import android.content.ComponentName;
 import android.content.Context;
+import android.content.Intent;
 import android.os.SystemClock;
 import android.view.ViewConfiguration;
 import java.util.ArrayDeque;
@@ -18,6 +19,7 @@ import org.json.JSONObject;
 
 /** Records are owned by the web record controller. Only the launcher projection and tile bindings are cached here. */
 final class DoseWidgetState {
+    static final String QUICK_LOG = "quick-log";
     static final ExecutorService IO = Executors.newSingleThreadExecutor();
     private final NativeSecretStore files;
     private static final ArrayDeque<JSONObject> opens = new ArrayDeque<>();
@@ -61,13 +63,14 @@ final class DoseWidgetState {
         bind(id, key, time, DoseWidgetAppearance.LIGHT);
     }
     void bind(int id, String key, String time, String theme) throws Exception {
-        files.set("tile-" + id,
-            new JSONObject()
-                .put("key", key)
-                .put("time", time)
-                .put("theme", DoseWidgetAppearance.normalizeTheme(theme))
-                .put("generation", UUID.randomUUID().toString())
-                .toString());
+        JSONObject binding = new JSONObject().put("key", key).put("theme", DoseWidgetAppearance.normalizeTheme(theme))
+            .put("generation", UUID.randomUUID().toString());
+        if (QUICK_LOG.equals(time)) binding.put("quickLog", true);
+        else binding.put("time", time);
+        files.set("tile-" + id, binding.toString());
+    }
+    static String timeChoice(JSONObject binding) {
+        return binding.optBoolean("quickLog") ? QUICK_LOG : binding.optString("time");
     }
     static String theme(JSONObject binding) {
         return DoseWidgetAppearance.normalizeTheme(binding == null ? null : binding.optString("theme"));
@@ -101,7 +104,12 @@ final class DoseWidgetState {
                 return true;
         return false;
     }
+    static boolean hasQuickLog(JSONObject item) {
+        return item != null && item.optJSONObject("quickLog") != null;
+    }
+
     static JSONObject row(JSONObject item, String time, long now) throws JSONException {
+        if (QUICK_LOG.equals(time)) return QuickDoseWidgetAgenda.select(item, now, TimeZone.getDefault());
         return DoseWidgetAgenda.select(item, time, now, TimeZone.getDefault());
     }
     static String primary(String state, long now, long due, long reviewAt, long eventAt, boolean canLogEarly) {
@@ -131,11 +139,26 @@ final class DoseWidgetState {
             return tap;
         return null;
     }
+
+    static String requestedAction(Intent intent, JSONObject binding, JSONObject row, long now) throws JSONException {
+        if (row == null || !binding.getString("generation").equals(intent.getStringExtra("generation"))
+            || !row.getString("slot").equals(intent.getStringExtra("slot"))) return null;
+        String tap = intent.getStringExtra("kind");
+        String expected = intent.getStringExtra("eventId");
+        String event = row.optString("eventId", null);
+        boolean undoable = row.optBoolean("undoable");
+        if (row.optBoolean("quickLog") && undoable && event != null && event.equals(expected)
+            && ("undo".equals(tap) || "edit".equals(tap))) return tap;
+        return action(tap, primary(row, now), undoable, expected, event);
+    }
     // A cold tap creates the process before it launches the WebView. No externally supplied URL or Intent is a command.
     static synchronized String enqueue(int tileId, String key, String slot, String kind, String eventId) throws JSONException {
         long now = SystemClock.elapsedRealtime();
-        // Log and Undo occupy the same space. A fast second tap can reach the freshly painted button.
-        if (tileId == lastQuickTile && slot.equals(lastQuickSlot) && now - lastQuickTap <= ViewConfiguration.getDoubleTapTimeout())
+        // A fast second tap can hit the freshly painted Undo or next-dose button, even after the record revision changes.
+        boolean quickLog = slot.startsWith("quick:");
+        String tapTarget = quickLog ? "quick:" + key : slot;
+        if ((quickLog || tileId == lastQuickTile) && tapTarget.equals(lastQuickSlot)
+            && now - lastQuickTap <= ViewConfiguration.getDoubleTapTimeout())
             return null;
         for (JSONObject entry : opens) {
             if (key.equals(entry.getString("key")) && slot.equals(entry.getString("slot"))
@@ -145,7 +168,7 @@ final class DoseWidgetState {
         }
         if ("log".equals(kind) || "undo".equals(kind)) {
             lastQuickTile = tileId;
-            lastQuickSlot = slot;
+            lastQuickSlot = tapTarget;
             lastQuickTap = now;
         }
         String token = UUID.randomUUID().toString();

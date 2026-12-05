@@ -1,12 +1,17 @@
 import { localPlanDay } from '../utils/planOccurrences';
 import {
+    createWidgetUndoReceipt,
+    resolveQuickWidgetSlot,
     resolveWidgetSlot,
+    quickWidgetUndo,
     widgetRemovalId,
     widgetUndoIds,
     type WidgetMutation,
     type WidgetResult,
 } from '../utils/doseWidgets';
-import { planEdit, planOccurrenceEdit, readRecordState, stagePlanAndEvents } from './commands';
+import { quickLogProgress } from '../utils/quickDoseWidget';
+import { planEdit, planOccurrenceEdit, readRecordState, stagePlanAndEvents, takePlanDose } from './commands';
+import { recordNamespace } from './scope';
 import { planRecordOperation, type RecordContext, type RecordPlan } from './snapshot';
 
 /** Re-run against the controller's queued snapshot, including after a concurrent Overview edit or backup restore. */
@@ -19,6 +24,35 @@ export function planWidgetMutation(
     const unchanged = (result: WidgetResult) => planRecordOperation(context, () => result);
     if (context.scope.backend !== 'offline') return unchanged('stale');
     const { plan, events } = readRecordState(context);
+    if (action.slot.startsWith('quick:')) {
+        const revision = context.snapshots[recordNamespace(context.scope)].revision;
+        const item = resolveQuickWidgetSlot(context.scope.mode, plan, now, revision, action);
+        if (!item) return unchanged('stale');
+        const { state } = quickLogProgress(item, events, now);
+        if (state === 'unavailable') return unchanged('stale');
+        if (action.kind === 'undo') {
+            const undo = quickWidgetUndo(item, events, now);
+            if (!undo || undo.event.id !== action.eventId) return unchanged('stale');
+            const unlinked = planEdit(
+                context,
+                { kind: 'plan', action: 'upsert', records: [{ ...item, quickWidgetUndo: undefined }] },
+                now,
+            );
+            const deleted = planEdit(context, { kind: 'events', action: 'delete', ids: undo.ids }, now);
+            return stagePlanAndEvents(context, [...unlinked.changes, ...deleted.changes], 'saved');
+        }
+        if (action.kind !== 'log' || state !== 'ready') return unchanged('stale');
+        const removalId = widgetRemovalId(eventId);
+        const dose = takePlanDose(context, item, events, { kind: 'take', eventId, removalId }, now);
+        if (!dose) return unchanged('stale');
+        const receipt = { eventId, ...createWidgetUndoReceipt(now, dose.records) };
+        const update = planEdit(
+            context,
+            { kind: 'plan', action: 'upsert', records: [{ ...item, quickWidgetUndo: receipt }] },
+            now,
+        );
+        return stagePlanAndEvents(context, [...update.changes, ...dose.changes], 'saved');
+    }
     const match = resolveWidgetSlot(context.scope.mode, plan, events, now, action);
     if (!match) return unchanged('stale');
     const { item, row, reviewAt } = match;

@@ -32,6 +32,48 @@ public class DoseWidgetAgendaTest {
         return row;
     }
 
+    @Test public void quickTilesUseTheProjectedFrequencyAfterMidnightAndRestDays() throws Exception {
+        TimeZone.setDefault(TimeZone.getTimeZone("UTC"));
+        int day = 20540;
+        long start = day * DAY;
+        long logged = start + 8 * 60 * MINUTE;
+        JSONObject item = new JSONObject().put("quickLog", new JSONObject().put("revision", 6).put("timeZone", "Etc/UTC")
+            .put("states", new JSONArray()
+                .put(new JSONObject().put("at", start).put("state", "ready"))
+                .put(new JSONObject().put("at", logged).put("state", "taken"))
+                .put(new JSONObject().put("at", start + DAY).put("state", "rest"))
+                .put(new JSONObject().put("at", start + 3 * DAY).put("state", "ready")))
+            .put("undo", new JSONObject().put("eventId", "dose").put("eventAt", logged)));
+        JSONObject row = at(item, "quick-log", logged);
+        assertEquals("quick:" + day + ":6", row.getString("slot"));
+        assertEquals("logged", DoseWidgetState.primary(row, logged));
+        assertEquals("dose", row.getString("eventId"));
+        assertTrue(row.getBoolean("undoable"));
+        row = at(item, "quick-log", start + DAY);
+        assertEquals("open", DoseWidgetState.primary(row, start + DAY));
+        assertFalse(row.has("eventId"));
+        long later = start + 180 * DAY;
+        row = at(item, "quick-log", later);
+        assertEquals("quick:" + (day + 180) + ":6", row.getString("slot"));
+        assertEquals("log", DoseWidgetState.primary(row, later));
+        item.put("zoneChanged", true);
+        assertNull(DoseWidgetState.row(item, "quick-log", later));
+        item.remove("zoneChanged");
+        item.getJSONObject("quickLog").put("timeZone", "Europe/Berlin");
+        assertNull(DoseWidgetState.row(item, "quick-log", later));
+    }
+
+    @Test public void quickTilesAcceptAMatchingFixedOffsetAndRejectADifferentOne() throws Exception {
+        TimeZone.setDefault(TimeZone.getTimeZone("GMT+02:00"));
+        long now = 20540 * DAY;
+        JSONObject quickLog = new JSONObject().put("revision", 6).put("timeZone", "GMT+02:00")
+            .put("states", new JSONArray().put(new JSONObject().put("at", now).put("state", "ready")));
+        JSONObject item = new JSONObject().put("quickLog", quickLog);
+        assertEquals("log", DoseWidgetState.primary(at(item, "quick-log", now), now));
+        quickLog.put("timeZone", "GMT+03:00");
+        assertNull(DoseWidgetState.row(item, "quick-log", now));
+    }
+
     @Test public void nuukCarryKeepsItsOwnSlotUntilTheNextEveningForCachedAndRecurringRows() throws Exception {
         TimeZone.setDefault(TimeZone.getTimeZone("America/Nuuk"));
         // March 28 23:30 advances to March 29 00:30 local (01:30 UTC).

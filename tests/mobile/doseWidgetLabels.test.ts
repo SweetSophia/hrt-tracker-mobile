@@ -21,6 +21,7 @@ describe('widget setup labels', () => {
     it.each(LANG_CODES)('matches the Android fallbacks and names the medication plan screen in %s', locale => {
         const pack: Record<string, string> = TRANSLATIONS[locale];
         const labels = doseWidgetLabels(key => pack[key]);
+        for (const [label, value] of Object.entries(labels)) expect(value, label).toMatch(/\S/);
         const path = new URL(
             `../../android/app/src/main/res/${ANDROID_VALUES[locale]}/dose_widget_strings.xml`,
             import.meta.url,
@@ -30,5 +31,9 @@ describe('widget setup labels', () => {
         expect(labels.configure).toBe(resources.match(/<string name="widget_configure">([^<]+)<\/string>/)?.[1]);
         expect(labels.emptyHint).toBe(resources.match(/<string name="widget_empty">([^<]+)<\/string>/)?.[1]);
         expect(labels.emptyHint).toContain(pack['plan.title']);
+        expect(labels.choose).toBe(resources.match(/<string name="widget_choose">([^<]+)<\/string>/)?.[1]);
+        expect(labels.quickLog).toBe(resources.match(/<string name="widget_quick_log">([^<]+)<\/string>/)?.[1]);
+        expect(labels.logNext).toBe(resources.match(/<string name="widget_log_next">([^<]+)<\/string>/)?.[1]);
+        expect(labels.quickRest).toBe(resources.match(/<string name="widget_quick_rest">([^<]+)<\/string>/)?.[1]);
     });
 });

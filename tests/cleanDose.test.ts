@@ -3,6 +3,13 @@ import { cleanDoseMG } from '../src/utils/cleanDose';
 import { mergeSyncStates, normalizeSyncState } from '../src/utils/syncMerge';
 
 describe('cleanDoseMG', () => {
+    it('does not cross the microgram rounding threshold on repeated normalization', () => {
+        const mg = 1.234123456;
+        const cleaned = cleanDoseMG(mg);
+        expect(cleanDoseMG(cleaned)).toBe(cleaned);
+        expect(Math.abs(cleaned - mg)).toBeLessThanOrEqual(mg * 1e-4);
+    });
+
     it('drops the float tail a unit conversion left', () => {
         expect(cleanDoseMG(12.499934062706513)).toBe(12.5);
         expect(cleanDoseMG(5.00006)).toBe(5);

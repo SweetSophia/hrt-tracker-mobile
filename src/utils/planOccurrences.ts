@@ -49,7 +49,29 @@ export interface PlanOccurrenceOutcome {
     /** Null is a skip. A recorded dose is identified by its existing event ID. */
     eventId: string | null;
     /** Exact write receipt for the tile's Undo action, retained through process restarts. */
-    widgetUndo?: { savedAt: number; pairedRemoval: boolean };
+    widgetUndo?: WidgetUndoReceipt;
+}
+
+export interface WidgetUndoReceipt {
+    savedAt: number;
+    pairedRemoval: boolean;
+    /** Legacy receipts are still readable, but cannot prove the dose contents are unchanged. */
+    contentHash?: string;
+}
+
+export function readWidgetUndoReceipt(value: unknown): WidgetUndoReceipt | undefined {
+    if (!isObject(value)) return;
+    const { savedAt, pairedRemoval, contentHash } = value;
+    if (
+        typeof savedAt !== 'number' ||
+        !Number.isSafeInteger(savedAt) ||
+        savedAt <= 0 ||
+        typeof pairedRemoval !== 'boolean'
+    )
+        return;
+    if (contentHash === undefined) return { savedAt, pairedRemoval };
+    if (typeof contentHash === 'string' && /^[0-9a-f]{64}$/.test(contentHash))
+        return { savedAt, pairedRemoval, contentHash };
 }
 
 export interface PlanOccurrence {
@@ -116,18 +138,9 @@ export function readPlanOutcomes(value: unknown): PlanOccurrenceOutcome[] | unde
         const linked = typeof eventId === 'string' && eventId ? eventId : null;
         if (eventId !== null && (!linked || linkedEvents.has(linked))) return undefined;
         if (linked) linkedEvents.add(linked);
-        const receipt = raw.widgetUndo;
+        const receipt = linked ? readWidgetUndoReceipt(raw.widgetUndo) : undefined;
         const outcome: PlanOccurrenceOutcome = { slot, eventId: linked };
-        if (
-            linked &&
-            isObject(receipt) &&
-            typeof receipt.savedAt === 'number' &&
-            Number.isSafeInteger(receipt.savedAt) &&
-            receipt.savedAt > 0 &&
-            typeof receipt.pairedRemoval === 'boolean'
-        ) {
-            outcome.widgetUndo = { savedAt: receipt.savedAt, pairedRemoval: receipt.pairedRemoval };
-        }
+        if (receipt) outcome.widgetUndo = receipt;
         outcomes.set(slot, outcome);
     }
     return [...outcomes.values()];

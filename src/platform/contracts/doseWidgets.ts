@@ -8,6 +8,9 @@ export const DOSE_WIDGET_PLUGIN = 'HrtDoseWidgets';
 /** Labels for launcher tiles and their setup screen. Medication names stay in `items`. */
 export interface DoseWidgetLabels {
     log: string;
+    logNext: string;
+    quickLog: string;
+    quickRest: string;
     logged: string;
     undo: string;
     edit: string;
@@ -44,6 +47,9 @@ export interface DoseWidgetPort {
 export function doseWidgetLabels(t: (key: string) => string): DoseWidgetLabels {
     return {
         log: t('doseWidget.log'),
+        logNext: t('doseWidget.log_next'),
+        quickLog: t('doseWidget.quick_log'),
+        quickRest: t('doseWidget.quick_rest'),
         logged: t('plan.clock_logged'),
         undo: t('plan.undo'),
         edit: t('plan.edit_dose'),
