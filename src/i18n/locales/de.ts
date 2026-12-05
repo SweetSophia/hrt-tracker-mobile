@@ -78,7 +78,7 @@ export const DE = {
     'plan.calendar_desc':
         'Speichert deinen Plan als Kalenderdatei, damit deine Kalender-App dich erinnert, und es wird nichts irgendwohin gesendet',
     'plan.calendar_note':
-        'Aus deinem Plan in Oyama Tracker. Trage die Dosis in der App ein, sobald du sie genommen hast.',
+        'Aus deinem Plan in MiaoTracker. Trage die Dosis in der App ein, sobald du sie genommen hast.',
     'plan.calendar_done':
         'Öffne die gerade gespeicherte Datei, um sie deinem Kalender hinzuzufügen, und speichere erneut, wenn sich der Plan ändert',
     'plan.calendar_download_requested':
@@ -199,7 +199,7 @@ export const DE = {
     'androidUpdate.checking': 'Suche nach Updates…',
     'androidUpdate.current': 'Du bist auf dem neuesten Stand.',
     'androidUpdate.noRelease': 'Kein stabiles Android-Release gefunden.',
-    'androidUpdate.available': 'HRT Tracker {version} ist verfügbar.',
+    'androidUpdate.available': 'MiaoTracker {version} ist verfügbar.',
     'androidUpdate.checkError': 'Updates konnten nicht geprüft werden. Versuche es erneut.',
     'androidUpdate.catalogTooLarge':
         'Die Releaseliste ist zu groß, um sie hier zu prüfen. Updates findest du auf GitHub.',
@@ -212,9 +212,9 @@ export const DE = {
     'androidUpdate.view': 'Release ansehen',
     'androidUpdate.download': 'Herunterladen',
     'androidUpdate.downloadError': 'Das Update konnte nicht heruntergeladen werden. Versuche es erneut.',
-    'androidUpdate.downloading': 'HRT Tracker {version} wird heruntergeladen…',
+    'androidUpdate.downloading': 'MiaoTracker {version} wird heruntergeladen…',
     'androidUpdate.saved':
-        'HRT Tracker {version} wurde gespeichert. Öffne die APK im Dateimanager, um sie zu installieren.',
+        'MiaoTracker {version} wurde gespeichert. Öffne die APK im Dateimanager, um sie zu installieren.',
     'nav.history': 'Verlauf',
     'nav.lab': 'Laborwerte',
     'nav.settings': 'Einstellungen',

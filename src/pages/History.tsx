@@ -92,7 +92,7 @@ const PinnedDayLabel: React.FC<{ children: React.ReactNode; headerHeight?: numbe
             <div ref={setMarker} aria-hidden="true" className="h-0" />
             <div
                 data-held={held}
-                className="glass glass-bar sticky z-10 -mx-6 px-6 md:-mx-8 md:px-8 pt-2 pb-1.5 after:pointer-events-none after:absolute after:inset-x-0 after:top-full after:h-3 after:bg-[linear-gradient(var(--glass-header),transparent)] after:opacity-0 after:content-[''] data-[held=true]:after:opacity-100"
+                className="sticky z-10 -mx-6 px-6 md:-mx-8 md:px-8 pt-2 pb-1.5 bg-[var(--glass-header)] data-[held=true]:bg-[var(--surface-solid)] after:pointer-events-none after:absolute after:inset-x-0 after:top-full after:h-3 after:bg-[linear-gradient(var(--glass-header),transparent)] after:opacity-0 after:content-[''] data-[held=true]:after:opacity-100"
                 style={{ top: 'var(--page-header-h, 5rem)' }}
             >
                 {children}
@@ -209,6 +209,11 @@ const History: React.FC<HistoryProps> = ({
 
     const allEvents = useMemo(() => groupedEvents.flatMap(g => g.events), [groupedEvents]);
 
+    const revealEvent = (event: DoseEvent) => {
+        if (event.timeH > hoursNow()) setPlannedOpen(true);
+        else setRouteFilter(filter => (filter === event.route ? filter : 'all'));
+    };
+
     // Sent here to edit one dose: its form is already open (editingId starts
     // on it), and its row is brought into view, with the
     // planned section unfolded first if that's where it sits. The request is
@@ -224,7 +229,7 @@ const History: React.FC<HistoryProps> = ({
         if (!openEditId) return;
         setEditingId(openEditId);
         const ev = allEvents.find(e => e.id === openEditId);
-        if (ev && ev.timeH > Date.now() / 3600000) setPlannedOpen(true);
+        if (ev) revealEvent(ev);
         onOpenEditHandled?.();
         window.clearTimeout(centerTimer.current);
         centerTimer.current = window.setTimeout(() => {
@@ -267,7 +272,7 @@ const History: React.FC<HistoryProps> = ({
         // there would be no row to show. Measured against now, not the last
         // render's nowH: typing in the form does not re-render this page, so
         // that could be minutes old.
-        if (e.timeH > hoursNow()) setPlannedOpen(true);
+        revealEvent(e);
         setSavedMarkOn(false);
         setSaved({ id: e.id });
     };
@@ -541,7 +546,7 @@ const History: React.FC<HistoryProps> = ({
     const renderDay = ({ key, label, events: dayEvents }: DoseDayGroup, pinned: boolean) => {
         const text = <span className="text-xs font-semibold text-[var(--text-muted)]">{label}</span>;
         return (
-            <div key={key} className="mb-4 last:mb-0">
+            <div key={key} className="history-day mb-4 last:mb-0">
                 {pinned ? (
                     <PinnedDayLabel headerHeight={headerHeight}>{text}</PinnedDayLabel>
                 ) : (

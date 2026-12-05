@@ -81,7 +81,7 @@ export const EN_BASE = {
     'plan.calendar_title': 'Remind me in my calendar',
     'plan.calendar_desc':
         'Saves your plan as a calendar file so your calendar app reminds you, and nothing is sent anywhere',
-    'plan.calendar_note': "From your plan in Oyama Tracker. Log the dose in the app once you've taken it.",
+    'plan.calendar_note': "From your plan in MiaoTracker. Log the dose in the app once you've taken it.",
     'plan.calendar_done':
         'Open the file you just saved to add it to your calendar, and save again whenever the plan changes',
     'plan.calendar_download_requested':
@@ -198,7 +198,7 @@ export const EN_BASE = {
     'androidUpdate.checking': 'Checking for updates…',
     'androidUpdate.current': 'You’re up to date.',
     'androidUpdate.noRelease': 'No stable Android release found.',
-    'androidUpdate.available': 'HRT Tracker {version} is available.',
+    'androidUpdate.available': 'MiaoTracker {version} is available.',
     'androidUpdate.checkError': 'Couldn’t check for updates. Try again.',
     'androidUpdate.catalogTooLarge': 'The release list is too large to check here. See GitHub for updates.',
     'androidUpdate.preferenceError': 'Couldn’t save update settings. Try again.',
@@ -210,8 +210,8 @@ export const EN_BASE = {
     'androidUpdate.view': 'View release',
     'androidUpdate.download': 'Download',
     'androidUpdate.downloadError': 'Couldn’t download the update. Try again.',
-    'androidUpdate.downloading': 'Downloading HRT Tracker {version}…',
-    'androidUpdate.saved': 'HRT Tracker {version} was saved. Open the APK in your file manager to install it.',
+    'androidUpdate.downloading': 'Downloading MiaoTracker {version}…',
+    'androidUpdate.saved': 'MiaoTracker {version} was saved. Open the APK in your file manager to install it.',
     'nav.history': 'History',
     'nav.lab': 'Labs',
     'nav.settings': 'Settings',

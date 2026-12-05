@@ -287,8 +287,8 @@ const Lab: React.FC<LabProps> = ({
                                                 className={`mt-[7px] w-1.5 h-1.5 rounded-full shrink-0 ${unused ? 'bg-[var(--border-strong)]' : 'bg-[var(--accent)]'}`}
                                             />
                                             <span className="flex-1 min-w-0">
-                                                <span className="flex items-center justify-between mb-1">
-                                                    <span className="text-sm">
+                                                <span className="mb-1 flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1">
+                                                    <span className="max-w-full text-sm [overflow-wrap:anywhere]">
                                                         <span className={`font-medium tabular-nums ${on}`}>
                                                             {formatRecordSummary(res.concValue, locale)}{' '}
                                                             {clinicalUnit(res.unit)}
@@ -298,7 +298,7 @@ const Lab: React.FC<LabProps> = ({
                                                             {t(isT ? 'label.t' : 'label.e2')}
                                                         </span>
                                                     </span>
-                                                    <span className={`text-xs tabular-nums ${muted} shrink-0`}>
+                                                    <span className={`ms-auto shrink-0 text-xs tabular-nums ${muted}`}>
                                                         {formatTime(d)}
                                                     </span>
                                                 </span>

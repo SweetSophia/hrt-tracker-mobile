@@ -1,6 +1,6 @@
 import type { BackPort } from '../platform/contracts/lifecycle';
 
-export const BACK_PRIORITY = { reminder: 5, form: 10, input: 20, prompt: 30 } as const;
+export const BACK_PRIORITY = { reminder: 5, form: 10, input: 20, prompt: 30, modal: 40 } as const;
 
 /** Explicit owners keep one native Back from closing an interaction and navigating underneath it. */
 export class BackOwners {

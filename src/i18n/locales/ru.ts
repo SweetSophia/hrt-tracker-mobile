@@ -82,7 +82,7 @@ export const RU = {
     'plan.calendar_title': 'Напоминать в календаре',
     'plan.calendar_desc':
         'Сохраняет план как файл календаря, чтобы напоминало ваше приложение календаря, и ничего никуда не отправляется',
-    'plan.calendar_note': 'Из вашего плана в Oyama Tracker. Отметьте дозу в приложении, когда примете её.',
+    'plan.calendar_note': 'Из вашего плана в MiaoTracker. Отметьте дозу в приложении, когда примете её.',
     'plan.calendar_download_requested':
         'Скачивание файла календаря запрошено. После завершения откройте файл, чтобы добавить события.',
     'plan.calendar_done':
@@ -199,7 +199,7 @@ export const RU = {
     'androidUpdate.checking': 'Проверка обновлений…',
     'androidUpdate.current': 'У вас последняя версия.',
     'androidUpdate.noRelease': 'Стабильный выпуск для Android не найден.',
-    'androidUpdate.available': 'Доступен HRT Tracker {version}.',
+    'androidUpdate.available': 'Доступен MiaoTracker {version}.',
     'androidUpdate.checkError': 'Не удалось проверить обновления. Попробуйте ещё раз.',
     'androidUpdate.catalogTooLarge': 'Список выпусков слишком большой. Проверьте наличие обновлений на GitHub.',
     'androidUpdate.preferenceError': 'Не удалось сохранить настройки обновлений. Попробуйте ещё раз.',
@@ -211,9 +211,9 @@ export const RU = {
     'androidUpdate.view': 'Открыть релиз',
     'androidUpdate.download': 'Скачать',
     'androidUpdate.downloadError': 'Не удалось скачать обновление. Попробуйте ещё раз.',
-    'androidUpdate.downloading': 'Загружается HRT Tracker {version}…',
+    'androidUpdate.downloading': 'Загружается MiaoTracker {version}…',
     'androidUpdate.saved':
-        'Файл HRT Tracker {version} сохранён. Чтобы установить приложение, откройте APK в файловом менеджере.',
+        'Файл MiaoTracker {version} сохранён. Чтобы установить приложение, откройте APK в файловом менеджере.',
     'nav.history': 'История',
     'nav.lab': 'Анализы',
     'nav.settings': 'Настройки',

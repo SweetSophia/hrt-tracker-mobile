@@ -71,6 +71,7 @@ interface Prompt {
  *  which takes the whole screen instead. A press anywhere else (the bars
  *  around the page, the banner) has no row of its own to go under. */
 const PAGE_AREA = '.main-view, [data-prompt-area]';
+const MODAL_AREA = 'dialog[open][data-prompt-area]';
 
 /** What was last pressed, with a pointer or a key, so the prompt it causes can
  *  be put under it. Safari doesn't focus a button that's clicked, so focus
@@ -142,7 +143,7 @@ function hostAfter(row: HTMLElement): HTMLElement {
  *  in the bars around the page, or it was in the banner itself, where what it
  *  raises follows it. A press inside a line already in the page counts like
  *  any other, so what it raises goes right under that line. */
-function findHost(): HTMLElement | null {
+function findHost(underRow = true): HTMLElement | null {
     if (lastPress.el && (!lastPress.el.isConnected || Date.now() - lastPress.at >= 15000)) lastPress.el = null;
     const pressed = usable(lastPress.el)
         ? lastPress.el
@@ -150,9 +151,17 @@ function findHost(): HTMLElement | null {
           ? document.activeElement
           : null;
     const area = pressed?.closest(PAGE_AREA);
-    if (!pressed || !area || pressed.closest('.prompt-banner')) return null;
-    const row = rowFor(pressed, area);
-    return row ? hostAfter(row) : null;
+    const modal = document.querySelector<HTMLElement>(MODAL_AREA);
+    if (underRow && pressed && area && (!modal || modal.contains(pressed)) && !pressed.closest('.prompt-banner')) {
+        const row = rowFor(pressed, area);
+        if (row) return hostAfter(row);
+    }
+    // Even a prompt with no surviving row needs a reachable place in a native modal.
+    if (!modal) return null;
+    const host = document.createElement('div');
+    host.className = 'inline-prompt-host';
+    modal.insertBefore(host, modal.firstChild);
+    return host;
 }
 
 /**
@@ -301,7 +310,8 @@ export const DialogProvider = ({ children }: { children: React.ReactNode }) => {
         [cancel, handleConfirm],
     );
 
-    useNativeBackOwner(() => dismiss(), !!prompt, BACK_PRIORITY.prompt);
+    const modalOffset = prompt?.view?.closest(MODAL_AREA) ? BACK_PRIORITY.modal : 0;
+    useNativeBackOwner(() => dismiss(), !!prompt, modalOffset + BACK_PRIORITY.prompt);
 
     const showDialog = useCallback<ShowDialog>(
         (type, message, onConfirm, options) => {
@@ -313,7 +323,7 @@ export const DialogProvider = ({ children }: { children: React.ReactNode }) => {
             ownStepPendingRef.current = isSteppingBack();
             // Asked as the page closes ("Password changed" as its form shuts):
             // in the banner over the page it closes to, not in the one leaving.
-            const host = ownStepPendingRef.current ? null : findHost();
+            const host = findHost(!ownStepPendingRef.current);
             const id = ++lastId.current;
             const next: Prompt = {
                 id,
@@ -359,7 +369,7 @@ export const DialogProvider = ({ children }: { children: React.ReactNode }) => {
     useEffect(() => {
         if (!prompt) return;
         const onKey = (e: KeyboardEvent) => {
-            if (e.key !== 'Escape') return;
+            if (e.key !== 'Escape' || (e.target instanceof Element && e.target.closest(MODAL_AREA))) return;
             e.stopPropagation();
             dismiss();
         };
@@ -401,7 +411,7 @@ export const DialogProvider = ({ children }: { children: React.ReactNode }) => {
                 return;
             }
             if (current.view?.isConnected) {
-                const moved = { ...current, host: null };
+                const moved = { ...current, host: current.view.closest(MODAL_AREA) ? findHost(false) : null };
                 promptRef.current = moved;
                 setPrompt(moved);
             } else dismiss(false);

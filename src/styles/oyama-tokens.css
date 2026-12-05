@@ -15,12 +15,13 @@
     --surface: #ffffff;
     --surface-solid: #ffffff;
     --surface-solid-elevated: #ffffff;
+    --surface-solid-track: #e7ebf2;
     --surface-muted: rgba(15, 23, 42, 0.055);
     --surface-hover: rgba(15, 23, 42, 0.06);
     --surface-pressed: rgba(15, 23, 42, 0.11);
     --surface-glass: rgba(255, 255, 255, 0.84);
     --control-thumb: #ffffff;
-    --field: rgba(255, 255, 255, 0.78);
+    --field: var(--glass-input);
 
     /* 4-tier glass surfaces */
     --glass-track: rgba(15, 23, 42, 0.055);
@@ -185,6 +186,11 @@
     --blur-glass: 20px;
     --blur-elevated: 36px;
     --blur-scrim: 8px;
+    --glass-filter: blur(var(--blur-glass)) saturate(1.6);
+    --lens-filter: blur(var(--blur-glass)) saturate(1.5);
+    --elevated-filter: blur(var(--blur-elevated)) saturate(1.8);
+    --track-filter: blur(var(--blur-track));
+    --scrim-filter: blur(var(--blur-scrim));
 
     --page-column: 44rem;
     --page-column-wide: 78rem;
@@ -322,12 +328,12 @@
     --surface: #151e34;
     --surface-solid: #151e34;
     --surface-solid-elevated: #1c2742;
+    --surface-solid-track: #263047;
     --surface-muted: rgba(255, 255, 255, 0.07);
     --surface-hover: rgba(255, 255, 255, 0.11);
     --surface-pressed: rgba(255, 255, 255, 0.16);
     --surface-glass: rgba(18, 27, 50, 0.88);
     --control-thumb: rgba(255, 255, 255, 0.16);
-    --field: rgba(10, 17, 36, 0.54);
 
     /* 4-tier glass surfaces */
     --glass-track: rgba(255, 255, 255, 0.065);
@@ -451,32 +457,44 @@
 
 /* Reduced transparency & no-backdrop-filter fallbacks */
 :root[data-reduced-transparency="true"] {
+    --glass-track: var(--surface-solid-track);
     --glass-lens: var(--surface-solid);
+    --glass-lens-hover: var(--surface-solid-track);
     --glass-elevated: var(--surface-solid-elevated);
     --glass-header: var(--surface-solid);
     --glass-input: var(--surface-solid);
     --surface-glass: var(--surface-solid-elevated);
-    --blur-track: 0px;
-    --blur-glass: 0px;
-    --blur-elevated: 0px;
+    --glass-filter: none;
+    --lens-filter: none;
+    --elevated-filter: none;
+    --track-filter: none;
+    --scrim-filter: none;
+    --atmosphere-display: none;
 }
 
-@media (prefers-reduced-transparency: reduce) {
+@media (prefers-reduced-transparency: reduce), (forced-colors: active) {
     :root {
+        --glass-track: var(--surface-solid-track);
         --glass-lens: var(--surface-solid);
+        --glass-lens-hover: var(--surface-solid-track);
         --glass-elevated: var(--surface-solid-elevated);
         --glass-header: var(--surface-solid);
         --glass-input: var(--surface-solid);
         --surface-glass: var(--surface-solid-elevated);
-        --blur-track: 0px;
-        --blur-glass: 0px;
-        --blur-elevated: 0px;
+        --glass-filter: none;
+        --lens-filter: none;
+        --elevated-filter: none;
+        --track-filter: none;
+        --scrim-filter: none;
+        --atmosphere-display: none;
     }
 }
 
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
     :root {
+        --glass-track: var(--surface-solid-track);
         --glass-lens: var(--surface-solid);
+        --glass-lens-hover: var(--surface-solid-track);
         --glass-elevated: var(--surface-solid-elevated);
         --glass-header: var(--surface-solid);
         --glass-input: var(--surface-solid);

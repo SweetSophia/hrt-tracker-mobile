@@ -18,9 +18,7 @@
    5. Reduced motion lands everything on its final frame at once, so nothing
       is lost, only the travel.
 
-   Durations, shortest first: instant 90ms (a press), quick 150ms (a colour),
-   base 220ms (a change of state), slow 320ms (an unfold), page 380ms, ink
-   560ms (a pen stroke), sweep 900ms (the chart line). */
+   The duration tokens are defined in oyama-tokens.css. */
 
 /* ── keyframes ───────────────────────────────────────────────────────────── */
 
@@ -155,12 +153,10 @@
 }
 
 @media (prefers-reduced-motion: no-preference) {
-    :root:active-view-transition-type(push)::view-transition-new(root),
-    html[data-move="push"]::view-transition-new(root) {
+    :root:is(:active-view-transition-type(push), [data-move="push"])::view-transition-new(root) {
         animation: vt-dissolve-in 180ms var(--ease-out) both;
     }
-    :root:active-view-transition-type(pop)::view-transition-new(root),
-    html[data-move="pop"]::view-transition-new(root) {
+    :root:is(:active-view-transition-type(pop), [data-move="pop"])::view-transition-new(root) {
         animation: vt-dissolve-in 140ms var(--ease-out) both;
     }
 }
@@ -191,7 +187,7 @@
 @media (prefers-reduced-motion: reduce) {
     .bottom-nav,
     .bottom-fab {
-        transition: opacity var(--duration-base) var(--ease-standard);
+        transition: none;
     }
     .bottom-nav[data-hidden]:not(:focus-within),
     .bottom-fab[data-hidden]:not(:focus-within) {

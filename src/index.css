@@ -157,6 +157,7 @@ html {
    Promoted to its own static GPU layer with strict containment so route
    changes and scrolling inside `.main-view` never repaint or flash the aurora. */
 .atmosphere-canvas {
+    display: var(--atmosphere-display, block);
     position: fixed;
     inset: 0;
     z-index: 0;
@@ -366,6 +367,10 @@ h1.font-sans {
     outline-offset: 2px;
     box-shadow: 0 0 0 5px var(--focus-ring-halo);
 }
+/* The template controls sit flush against the edge of a clipped container. */
+.focus-inset:focus-visible {
+    outline-offset: -3px;
+}
 :where(main, h1, h2, section)[tabindex="-1"]:focus {
     outline: none;
     box-shadow: none;
@@ -381,36 +386,25 @@ select:focus-visible {
 /* Chrome & Atmospheric Glass Lenses (Levels 1, 2, 3) */
 .glass {
     background-color: var(--surface-glass);
-    -webkit-backdrop-filter: blur(var(--blur-glass)) saturate(1.6);
-    backdrop-filter: blur(var(--blur-glass)) saturate(1.6);
-}
-@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-    .glass {
-        background-color: var(--surface-solid-elevated);
-    }
+    -webkit-backdrop-filter: var(--glass-filter);
+    backdrop-filter: var(--glass-filter);
 }
 
 .glass-bar {
     background-color: var(--surface-glass-bar);
 }
-@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-    .glass-bar {
-        background-color: var(--surface-solid);
-    }
-}
-
 .glass-track {
     background-color: var(--glass-track);
-    -webkit-backdrop-filter: blur(var(--blur-track));
-    backdrop-filter: blur(var(--blur-track));
+    -webkit-backdrop-filter: var(--track-filter);
+    backdrop-filter: var(--track-filter);
     border: var(--hairline) solid var(--glass-border);
 }
 
 .glass-lens {
     position: relative;
     background-color: var(--glass-lens);
-    -webkit-backdrop-filter: blur(var(--blur-glass)) saturate(1.5);
-    backdrop-filter: blur(var(--blur-glass)) saturate(1.5);
+    -webkit-backdrop-filter: var(--lens-filter);
+    backdrop-filter: var(--lens-filter);
     border: 1px solid var(--glass-border);
     border-radius: var(--radius-lg);
     box-shadow:
@@ -422,10 +416,26 @@ select:focus-visible {
     border-radius: var(--radius-xl);
 }
 
+/* A year of dose history can mount hundreds of day cards at once. Keep their
+   tint and border while reserving backdrop filtering for the page header. */
+.history-day > .glass-lens {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+}
+
+.chart-range > [role="tab"] {
+    min-width: 0;
+    min-height: 26px;
+    height: auto;
+    padding-inline: min(0.75rem, 3vw);
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+
 .glass-elevated {
     background-color: var(--glass-elevated);
-    -webkit-backdrop-filter: blur(var(--blur-elevated)) saturate(1.8);
-    backdrop-filter: blur(var(--blur-elevated)) saturate(1.8);
+    -webkit-backdrop-filter: var(--elevated-filter);
+    backdrop-filter: var(--elevated-filter);
     border: 1px solid var(--glass-border-strong);
     box-shadow:
         inset 0 1px 0 var(--glass-edge-shine),
@@ -495,6 +505,7 @@ select:focus-visible {
 /* Native <dialog> Elevated Crystal Sheet for 1-Tap Quick-Log */
 dialog.crystal-sheet {
     width: min(34rem, calc(100vw - 1.5rem));
+    max-height: calc(100vh - 2rem);
     max-height: calc(100dvh - 2rem);
     margin: auto;
     padding: 0;
@@ -502,8 +513,8 @@ dialog.crystal-sheet {
     border-radius: var(--radius-xl);
     background-color: var(--glass-elevated);
     color: var(--text);
-    -webkit-backdrop-filter: blur(var(--blur-elevated)) saturate(1.8);
-    backdrop-filter: blur(var(--blur-elevated)) saturate(1.8);
+    -webkit-backdrop-filter: var(--elevated-filter);
+    backdrop-filter: var(--elevated-filter);
     box-shadow:
         inset 0 1px 0 var(--glass-edge-shine),
         var(--shadow-elevated);
@@ -520,7 +531,7 @@ dialog.crystal-sheet[open] {
     display: flex;
     flex-direction: column;
     opacity: 1;
-    transform: translateY(0) scale(1);
+    transform: none;
 }
 @starting-style {
     dialog.crystal-sheet[open] {
@@ -529,9 +540,10 @@ dialog.crystal-sheet[open] {
     }
 }
 dialog.crystal-sheet::backdrop {
-    background-color: var(--scrim);
-    -webkit-backdrop-filter: blur(var(--blur-scrim));
-    backdrop-filter: blur(var(--blur-scrim));
+    /* Chromium before 122 does not inherit custom properties on ::backdrop. */
+    background-color: var(--scrim, rgba(0, 0, 0, 0.4));
+    -webkit-backdrop-filter: var(--scrim-filter, none);
+    backdrop-filter: var(--scrim-filter, none);
     opacity: 0;
     transition:
         opacity var(--duration-slow) var(--ease-out),
@@ -547,7 +559,20 @@ dialog.crystal-sheet[open]::backdrop {
     }
 }
 
+.switch-track {
+    border-color: var(--ink-rule-color);
+}
+.switch-knob {
+    background-color: var(--text-muted);
+}
+.switch-track[aria-checked="true"] .switch-knob {
+    background-color: var(--on-accent);
+}
+
 @media (forced-colors: active) {
+    html.mono {
+        filter: none;
+    }
     .glass,
     .glass-bar,
     .glass-track,
@@ -557,7 +582,29 @@ dialog.crystal-sheet[open]::backdrop {
         background: Canvas !important;
         border: 1px solid CanvasText !important;
         box-shadow: none !important;
-        backdrop-filter: none !important;
+    }
+    .switch-track {
+        forced-color-adjust: none;
+        background-color: ButtonFace;
+        border-color: ButtonText;
+    }
+    .switch-track .switch-knob {
+        background-color: ButtonText;
+    }
+    .switch-track[aria-checked="true"] {
+        background-color: Highlight;
+    }
+    .switch-track[aria-checked="true"] .switch-knob {
+        background-color: HighlightText;
+    }
+    .switch-track:focus-visible {
+        outline-color: Highlight;
+        box-shadow: none;
+    }
+    .supply-bar-fill,
+    .supply-bar-fill.is-low {
+        forced-color-adjust: none;
+        background-color: Highlight;
     }
 }
 
@@ -689,7 +736,7 @@ dialog.crystal-sheet[open]::backdrop {
         line-height: 1.4;
         color: var(--text);
         background-color: var(--glass-input);
-        border: 1px solid var(--glass-border);
+        border: 1px solid var(--ink-rule-color);
         border-radius: var(--radius-md);
         outline: none;
         transition:
@@ -715,7 +762,7 @@ dialog.crystal-sheet[open]::backdrop {
     }
     textarea.input-base {
         padding: 0.75rem 0.9375rem;
-        border: 1px solid var(--glass-border);
+        border: 1px solid var(--ink-rule-color);
         border-radius: var(--radius-md);
         transition: border-color var(--duration-quick) var(--ease-standard);
     }
@@ -793,7 +840,7 @@ dialog.crystal-sheet[open]::backdrop {
         text-align: start;
         color: var(--text);
         background-color: var(--glass-input);
-        border: 1px solid var(--glass-border);
+        border: 1px solid var(--ink-rule-color);
         border-radius: var(--radius-md);
         transition:
             border-color var(--duration-quick) var(--ease-standard),
@@ -1004,8 +1051,8 @@ input[type="range"]::-webkit-slider-thumb:hover {
     border-radius: var(--radius-md);
     border: 1px solid var(--glass-border-strong);
     background: var(--glass-elevated);
-    -webkit-backdrop-filter: blur(var(--blur-glass));
-    backdrop-filter: blur(var(--blur-glass));
+    -webkit-backdrop-filter: var(--lens-filter);
+    backdrop-filter: var(--lens-filter);
     color: var(--text);
     box-shadow: var(--shadow-elevated);
     pointer-events: none;
@@ -1035,4 +1082,22 @@ input[type="range"]::-webkit-slider-thumb:hover {
     font-size: 0.8125rem;
     line-height: 1.45;
     color: var(--text-muted);
+}
+
+@media (prefers-reduced-motion: reduce) {
+    dialog.crystal-sheet,
+    dialog.crystal-sheet::backdrop,
+    .supply-bar-fill {
+        transition: none;
+    }
+    :is(.btn-primary, .btn-tonal, .btn-secondary, .btn-danger, .btn-ghost):active:not(:disabled) {
+        transform: none;
+    }
+    .bottom-fab button:active,
+    .side-panel button:active {
+        scale: none;
+    }
+    .opsec-mermaid-tooltip {
+        animation: none;
+    }
 }

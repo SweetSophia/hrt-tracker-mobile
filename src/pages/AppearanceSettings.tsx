@@ -19,6 +19,14 @@ interface AppearanceSettingsProps {
 const ROW =
     'flex min-h-12 w-full items-center justify-between gap-3 border-b-(length:--hairline) border-[var(--border)] py-3 text-start text-sm text-[var(--text)] last:border-b-0';
 
+const SYSTEM_SOLID_SURFACES = '(prefers-reduced-transparency: reduce), (forced-colors: active)';
+const subscribeSolidSurfaces = (notify: () => void) => {
+    const media = window.matchMedia(SYSTEM_SOLID_SURFACES);
+    media.addEventListener('change', notify);
+    return () => media.removeEventListener('change', notify);
+};
+const systemUsesSolidSurfaces = () => window.matchMedia(SYSTEM_SOLID_SURFACES).matches;
+
 const AppearanceSettings: React.FC<AppearanceSettingsProps> = ({
     theme,
     setTheme,
@@ -31,6 +39,10 @@ const AppearanceSettings: React.FC<AppearanceSettingsProps> = ({
     const { t } = useTranslation();
     const paletteDisabled = theme === 'mono';
     const reducedId = React.useId();
+    const systemSolid = React.useSyncExternalStore(subscribeSolidSurfaces, systemUsesSolidSurfaces);
+    const reducedLabel = systemSolid
+        ? `${t('appearance.reduced_transparency')} (${t('theme.system')})`
+        : t('appearance.reduced_transparency');
 
     return (
         <div className="relative space-y-4 md:pb-32">
@@ -52,7 +64,7 @@ const AppearanceSettings: React.FC<AppearanceSettingsProps> = ({
                         >
                             <span className="size-2 rounded-full" style={{ backgroundColor: 'var(--accent)' }} />
                             {t(`theme.${theme}`)}
-                            {!paletteDisabled && ` · ${t(`appearance.palette.${palette}`)}`}
+                            {!paletteDisabled && ` (${t(`appearance.palette.${palette}`)})`}
                         </span>
                     </div>
                     <div className="mt-3 flex items-baseline gap-2 tabular-nums">
@@ -134,10 +146,8 @@ const AppearanceSettings: React.FC<AppearanceSettingsProps> = ({
                             {t('appearance.glass_section')}
                         </h2>
                         <div className="flex min-h-14 items-center justify-between gap-4 py-2">
-                            <label htmlFor={reducedId} className="cursor-pointer">
-                                <span className="block text-sm text-[var(--text)]">
-                                    {t('appearance.reduced_transparency')}
-                                </span>
+                            <label htmlFor={reducedId} className={systemSolid ? undefined : 'cursor-pointer'}>
+                                <span className="block text-sm text-[var(--text)]">{reducedLabel}</span>
                                 <span
                                     id={`${reducedId}-desc`}
                                     className="mt-0.5 block text-xs text-[var(--text-muted)]"
@@ -147,9 +157,10 @@ const AppearanceSettings: React.FC<AppearanceSettingsProps> = ({
                             </label>
                             <Switch
                                 id={reducedId}
-                                checked={reducedTransparency}
+                                checked={systemSolid || reducedTransparency}
+                                disabled={systemSolid}
                                 onChange={setReducedTransparency}
-                                label={t('appearance.reduced_transparency')}
+                                label={reducedLabel}
                                 describedBy={`${reducedId}-desc`}
                             />
                         </div>

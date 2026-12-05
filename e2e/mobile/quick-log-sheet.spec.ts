@@ -1,0 +1,297 @@
+import { expect, test, type Page } from '@playwright/test';
+import { WEB_STORE_LOCK } from '../../src/platform/web/recordStore';
+import { baseStorage, seedStorage, type DoseEventFixture } from '../helpers';
+
+const template = {
+    id: 'synthetic-quick-log-template',
+    name: 'Synthetic oral template',
+    route: 'oral',
+    ester: 'EV',
+    doseMG: 2,
+    extras: {},
+    createdAt: 1700000000000,
+};
+const launcher = (page: Page) => page.getByRole('button', { name: 'Quick log dose', exact: true });
+const sheet = (page: Page) => page.getByRole('dialog', { name: 'Add dose', exact: true });
+const events = (page: Page): Promise<DoseEventFixture[]> =>
+    page.evaluate(() => JSON.parse(localStorage.getItem('hrt-events') ?? '[]'));
+
+test.use({ viewport: { width: 390, height: 844 } });
+
+test.beforeEach(async ({ context }) => {
+    await seedStorage(context, baseStorage({ 'hrt-dose-templates': JSON.stringify([template]) }));
+});
+
+async function openSheet(page: Page) {
+    await page.goto('/');
+    await launcher(page).click();
+    await expect(sheet(page).getByRole('heading', { name: 'Add dose' })).toBeFocused();
+    return sheet(page);
+}
+
+// Only the native App and launcher transport is mocked. The release bundle
+// parses the shortcut and dispatches Back through its normal interaction owners.
+async function installBridge(page: Page) {
+    await page.addInitScript(() => {
+        const listeners = new Map<string, { event: string; callback: (payload: object) => void }>();
+        let nextId = 0;
+        Object.assign(window, {
+            androidBridge: {},
+            Capacitor: {
+                PluginHeaders: [
+                    {
+                        name: 'App',
+                        methods: [
+                            { name: 'addListener', rtype: 'callback' },
+                            { name: 'removeListener', rtype: 'promise' },
+                            { name: 'minimizeApp', rtype: 'promise' },
+                        ],
+                    },
+                    { name: 'HrtLauncherShortcut', methods: [{ name: 'publishAddDose', rtype: 'promise' }] },
+                ],
+                nativeCallback(
+                    plugin: string,
+                    method: string,
+                    options: { eventName: string },
+                    callback: (payload: object) => void,
+                ) {
+                    if (plugin !== 'App' || method !== 'addListener') throw new Error('Unexpected bridge call');
+                    const id = String(++nextId);
+                    listeners.set(id, { event: options.eventName, callback });
+                    return id;
+                },
+                async nativePromise(plugin: string, method: string, options: { callbackId: string }) {
+                    if (plugin === 'App' && method === 'removeListener') listeners.delete(options.callbackId);
+                    else if (plugin !== 'HrtLauncherShortcut' || method !== 'publishAddDose')
+                        throw new Error('Unexpected bridge call');
+                },
+            },
+        });
+        document.addEventListener('synthetic-app-event', event => {
+            const { name, payload } = (event as CustomEvent).detail;
+            for (const listener of listeners.values()) if (listener.event === name) listener.callback(payload);
+        });
+    });
+}
+
+const nativeEvent = (page: Page, name: 'appUrlOpen' | 'backButton') =>
+    page.evaluate(name => {
+        const payload = name === 'appUrlOpen' ? { url: 'hrttracker://add-dose' } : { canGoBack: true };
+        document.dispatchEvent(new CustomEvent('synthetic-app-event', { detail: { name, payload } }));
+    }, name);
+
+test('the reference confirmation takes focus and Escape returns to its link without losing the sheet', async ({
+    page,
+}) => {
+    const dialog = await openSheet(page);
+    const route = dialog.getByRole('button', { name: /^Route / });
+    await route.click();
+    await dialog.getByRole('option', { name: 'Injection', exact: true }).click();
+    await route.click();
+    await dialog.getByRole('button', { name: /^Usage & dosage/ }).click();
+    const reference = dialog.getByRole('link', { name: 'Injectable E2 simulator (English)' });
+    await reference.click();
+    const question = dialog.getByRole('group', { name: /transfemscience\.org/ });
+    await expect(question.getByRole('button', { name: 'OK' })).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(question).toHaveCount(0);
+    await expect(reference).toBeFocused();
+    await reference.click();
+    await question.getByRole('button', { name: 'Cancel' }).click();
+    await expect(reference).toBeFocused();
+    await reference.click();
+    await expect(question).toBeVisible();
+    await page.mouse.click(1, 1);
+    await expect(launcher(page)).toBeFocused();
+    await expect(page.getByRole('group', { name: /transfemscience\.org/ })).toHaveCount(0);
+    expect(await events(page)).toEqual([]);
+});
+
+test('native Back cancels the template confirmation, then the menu, then the sheet', async ({ page }) => {
+    await installBridge(page);
+    const dialog = await openSheet(page);
+    const load = dialog.getByRole('button', { name: 'Load template' });
+    await load.click();
+    const remove = dialog.getByRole('button', { name: 'Delete ' + template.name });
+    await remove.click();
+    const question = dialog.getByRole('group', { name: 'Delete this template?' });
+    const keep = question.getByRole('button', { name: 'Keep it' });
+    await expect(keep).toBeFocused();
+    await keep.click({ trial: true });
+    await nativeEvent(page, 'backButton');
+    await expect(remove).toBeFocused();
+    await expect(question).toHaveCount(0);
+    await remove.click();
+    await expect(question.getByRole('button', { name: 'Keep it' })).toBeFocused();
+    // Android can deliver another Back before the previous React render paints.
+    await page.evaluate(() => {
+        for (let i = 0; i < 2; i++) {
+            document.dispatchEvent(
+                new CustomEvent('synthetic-app-event', {
+                    detail: { name: 'backButton', payload: { canGoBack: true } },
+                }),
+            );
+        }
+    });
+    await expect(load).toBeFocused();
+    await expect(load).toHaveAttribute('aria-expanded', 'false');
+    await nativeEvent(page, 'backButton');
+    await expect(launcher(page)).toBeFocused();
+    expect(await page.evaluate(() => JSON.parse(localStorage.getItem('hrt-dose-templates') ?? '[]'))).toEqual([
+        template,
+    ]);
+});
+
+test('desktop Quick Log cancels from the keyboard and saves one record without changing the page', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Settings', exact: true }).click();
+    await launcher(page).click();
+    const dialog = sheet(page);
+    await expect(dialog.getByRole('heading', { name: 'Add dose' })).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(dialog.getByRole('button', { name: 'Cancel', exact: true }).first()).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(launcher(page)).toBeFocused();
+    expect(await events(page)).toEqual([]);
+    await launcher(page).click();
+    await dialog.getByRole('button', { name: 'Load template' }).click();
+    await dialog
+        .getByRole('button', { name: new RegExp(template.name) })
+        .filter({ hasText: template.name })
+        .click();
+    await dialog.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(launcher(page)).toBeFocused();
+    await expect(page.getByRole('heading', { name: 'Settings', exact: true })).toBeVisible();
+    expect(await events(page)).toMatchObject([{ doseMG: 2, route: 'oral', ester: 'EV' }]);
+});
+
+test('a shortcut reports the blocked action in the sheet and opens History after cancellation', async ({ page }) => {
+    await installBridge(page);
+    const dialog = await openSheet(page);
+    const amount = dialog.getByRole('textbox', { name: 'Dose (mg)', exact: true });
+    await amount.fill('3');
+    await nativeEvent(page, 'appUrlOpen');
+    await expect(dialog.getByRole('status').filter({ hasText: 'Finish the current step' })).toBeInViewport();
+    await expect(amount).toBeFocused();
+    await expect(amount).toHaveValue('3');
+    const route = dialog.getByRole('button', { name: /^Route / });
+    await route.click();
+    await page.keyboard.press('Escape');
+    await expect(route).toBeFocused();
+    await expect(route).toHaveAttribute('aria-expanded', 'false');
+    await nativeEvent(page, 'backButton');
+    await expect(launcher(page)).toBeFocused();
+    await nativeEvent(page, 'appUrlOpen');
+    await expect(page.getByRole('main').getByRole('textbox', { name: 'Dose (mg)', exact: true })).toBeVisible();
+    expect(await events(page)).toEqual([]);
+});
+
+test('Back leaves an underlying History selector and its draft intact', async ({ page }) => {
+    await installBridge(page);
+    await page.goto('/');
+    await page.getByRole('button', { name: 'History', exact: true }).click();
+    await page.getByRole('main').getByRole('button', { name: 'Add dose', exact: true }).first().click();
+    const form = page.getByRole('main').locator('form');
+    const amount = form.getByRole('textbox', { name: 'Dose (mg)', exact: true });
+    await amount.fill('4');
+    const route = form.getByRole('button', { name: /^Route / });
+    await route.click();
+    await launcher(page).focus();
+    await launcher(page).click();
+    await expect(sheet(page)).toBeVisible();
+    await nativeEvent(page, 'backButton');
+    await expect(launcher(page)).toBeFocused();
+    await expect(route).toHaveAttribute('aria-expanded', 'true');
+    await expect(amount).toHaveValue('4');
+    expect(await events(page)).toEqual([]);
+});
+
+test('Escape leaves a confirmation in the background editor for its owner', async ({ page }) => {
+    await page.goto('/');
+    await page.getByRole('button', { name: 'History', exact: true }).click();
+    const main = page.getByRole('main');
+    await main.getByRole('button', { name: 'Add dose', exact: true }).first().click();
+    await main.getByRole('button', { name: 'Load template' }).click();
+    await main.getByRole('button', { name: 'Delete ' + template.name }).click();
+    const keep = main.getByRole('button', { name: 'Keep it', exact: true });
+    await expect(keep).toBeFocused();
+    await launcher(page).focus();
+    await launcher(page).click();
+    await expect(sheet(page)).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(launcher(page)).toBeFocused();
+    await keep.click();
+    expect(await events(page)).toEqual([]);
+});
+
+test('a pending save survives Back and Escape, and a failed write keeps a retryable draft', async ({ page }) => {
+    await installBridge(page);
+    const dialog = await openSheet(page);
+    const amount = dialog.getByRole('textbox', { name: 'Dose (mg)', exact: true });
+    await amount.fill('3');
+    const release = await page.evaluateHandle(async lock => {
+        const write = Storage.prototype.setItem;
+        Storage.prototype.setItem = function (key, value) {
+            if (key === 'hrt-events') {
+                Storage.prototype.setItem = write;
+                throw new DOMException('Synthetic Quick Log write failure', 'AbortError');
+            }
+            write.call(this, key, value);
+        };
+        let finish!: () => void;
+        const held = new Promise<void>(resolve => {
+            finish = resolve;
+        });
+        await new Promise<void>(ready => {
+            void navigator.locks.request(lock, async () => {
+                ready();
+                await held;
+            });
+        });
+        return finish;
+    }, WEB_STORE_LOCK);
+    const submit = dialog.locator('button[type="submit"]');
+    try {
+        await submit.click();
+        await expect(submit).toBeDisabled();
+        await expect(dialog.getByRole('button', { name: 'Cancel', exact: true }).first()).toBeDisabled();
+        await expect(dialog.getByRole('button', { name: 'Cancel', exact: true }).last()).toBeDisabled();
+        await page.mouse.click(1, 1);
+        await nativeEvent(page, 'backButton');
+        await page.keyboard.press('Escape');
+        await expect(amount).toHaveValue('3');
+    } finally {
+        await release.evaluate(unlock => unlock());
+    }
+    const failure = dialog.getByRole('alert').filter({ hasText: 'Changes could not be saved' });
+    await expect(failure).toBeInViewport();
+    const refresh = failure.getByRole('button', { name: 'Refresh records' });
+    await refresh.click({ trial: true });
+    await refresh.focus();
+    await expect(refresh).toBeFocused();
+    await expect(amount).toHaveValue('3');
+    expect(await events(page)).toEqual([]);
+    await submit.click();
+    await expect(launcher(page)).toBeFocused();
+    expect(await events(page)).toMatchObject([{ doseMG: 3 }]);
+});
+
+test('without showModal the launcher opens the existing dose form', async ({ page }) => {
+    await page.addInitScript(() => {
+        Object.defineProperty(HTMLDialogElement.prototype, 'showModal', { value: undefined });
+    });
+    await page.goto('/');
+    await launcher(page).click();
+    const form = page.getByRole('main').locator('form');
+    await expect(form.getByRole('textbox', { name: 'Dose (mg)', exact: true })).toBeVisible();
+    await expect(sheet(page)).toHaveCount(0);
+    const amount = form.getByRole('textbox', { name: 'Dose (mg)', exact: true });
+    await amount.fill('3');
+    await launcher(page).focus();
+    await launcher(page).click();
+    await expect(page.getByRole('status').filter({ hasText: 'Finish the current step' })).toBeVisible();
+    await expect(amount).toHaveValue('3');
+    await form.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect.poll(() => events(page)).toMatchObject([{ doseMG: 3 }]);
+});

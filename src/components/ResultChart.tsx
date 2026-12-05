@@ -980,9 +980,12 @@ const ResultChart = ({
     return (
         <div className="w-full">
             {/* Header: title + range chips — flat, matching the page */}
-            <div className="flex items-center justify-between gap-3 mb-1">
-                <h2 className="text-sm font-medium text-[var(--text)] truncate">{title ?? t('chart.title')}</h2>
+            <div className="mb-1 flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+                <h2 className="max-w-full text-sm font-medium text-[var(--text)] [overflow-wrap:anywhere]">
+                    {title ?? t('chart.title')}
+                </h2>
                 <Segmented
+                    className="chart-range ms-auto max-w-full"
                     options={rangeOpts.map(o => ({ id: o.key, label: o.label }))}
                     value={range}
                     onChange={selectRange}

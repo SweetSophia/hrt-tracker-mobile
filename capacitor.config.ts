@@ -2,7 +2,7 @@ import type { CapacitorConfig } from '@capacitor/cli';
 
 const config: CapacitorConfig = {
     appId: 'org.askarys.hrttracker.spike',
-    appName: 'HRT Tracker Prototype',
+    appName: 'MiaoTracker',
     loggingBehavior: 'none',
     webDir: 'dist-mobile',
     includePlugins:

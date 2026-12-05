@@ -90,7 +90,7 @@ export const TR = {
     'plan.calendar_title': 'Takvimimde hatırlat',
     'plan.calendar_desc':
         'Planı takvim dosyası olarak kaydeder, takvim uygulaman hatırlatır ve hiçbir yere bir şey gönderilmez',
-    'plan.calendar_note': "Oyama Tracker'daki planınızdan. Dozu aldıktan sonra uygulamaya kaydedin.",
+    'plan.calendar_note': "MiaoTracker'daki planınızdan. Dozu aldıktan sonra uygulamaya kaydedin.",
     'plan.calendar_done': 'Takvime eklemek için az önce kaydettiğin dosyayı aç, plan değişince yeniden kaydet',
     'dose.line_what': '{dose} {drug}',
     'dose.line_when': '{route}, {when}',
@@ -204,7 +204,7 @@ export const TR = {
     'androidUpdate.checking': 'Güncellemeler kontrol ediliyor…',
     'androidUpdate.current': 'Uygulamanız güncel.',
     'androidUpdate.noRelease': 'Kararlı bir Android sürümü bulunamadı.',
-    'androidUpdate.available': 'HRT Tracker {version} kullanılabilir.',
+    'androidUpdate.available': 'MiaoTracker {version} kullanılabilir.',
     'androidUpdate.checkError': 'Güncellemeler kontrol edilemedi. Tekrar deneyin.',
     'androidUpdate.catalogTooLarge':
         'Sürüm listesi burada kontrol edilemeyecek kadar büyük. Güncellemeler için GitHub’a bakın.',
@@ -217,8 +217,8 @@ export const TR = {
     'androidUpdate.view': 'Sürümü görüntüle',
     'androidUpdate.download': 'İndir',
     'androidUpdate.downloadError': 'Güncelleme indirilemedi. Tekrar deneyin.',
-    'androidUpdate.downloading': 'HRT Tracker {version} indiriliyor…',
-    'androidUpdate.saved': 'HRT Tracker {version} kaydedildi. Yüklemek için dosya yöneticisinde APK dosyasını açın.',
+    'androidUpdate.downloading': 'MiaoTracker {version} indiriliyor…',
+    'androidUpdate.saved': 'MiaoTracker {version} kaydedildi. Yüklemek için dosya yöneticisinde APK dosyasını açın.',
     'nav.history': 'Geçmiş',
     'nav.lab': 'Tahliller',
     'nav.settings': 'Ayarlar',

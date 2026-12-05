@@ -353,8 +353,21 @@ const AppContent = ({ session }: { session: UiSession }) => {
         setIsQuickAddOpen(true);
         handleViewChange('history');
     };
+    const openQuickLog = () => {
+        if (typeof HTMLDialogElement === 'undefined' || typeof HTMLDialogElement.prototype.showModal !== 'function') {
+            // Reuse History's inline editor on older engines. Navigating away from
+            // another active editor here would discard its draft.
+            if (hasLauncherShortcutBlocker() || appBackOwners.hasActiveOwner()) {
+                setShortcutNotice(attempt => attempt + 1);
+                return;
+            }
+            openDoseEntry();
+            return;
+        }
+        setIsQuickLogSheetOpen(true);
+    };
     useLauncherShortcut(showOnboarding ? null : t('btn.add'), action => {
-        if (showOnboarding || (currentView === 'history' && isQuickAddOpen)) return;
+        if (showOnboarding || (!isQuickLogSheetOpen && currentView === 'history' && isQuickAddOpen)) return;
         if (
             isSteppingBack() ||
             hasLauncherShortcutBlocker() ||
@@ -1088,10 +1101,38 @@ const AppContent = ({ session }: { session: UiSession }) => {
         );
     }
 
+    const shortcutFeedback = (getBuildTarget() === 'mobile' || shortcutNotice > 0) && (
+        <div
+            role="status"
+            aria-atomic="true"
+            className={
+                isQuickLogSheetOpen
+                    ? 'shrink-0'
+                    : 'pointer-events-none absolute inset-x-4 bottom-[calc(var(--nav-clearance)+env(safe-area-inset-bottom,0px))] z-30 md:bottom-4'
+            }
+        >
+            {shortcutNotice > 0 && (
+                <p
+                    key={shortcutNotice}
+                    className="mx-auto w-fit max-w-md wrap-break-word rounded-[var(--radius-md)] border-(length:--hairline) border-[var(--border)] bg-[var(--surface)] px-4 py-2 text-sm text-[var(--text)] shadow-[var(--shadow-sm)]"
+                >
+                    {fill(t('launcher.finish_current'), { action: t('btn.add') })}
+                </p>
+            )}
+        </div>
+    );
+
     return (
         <div className="relative h-[100dvh] w-full bg-transparent flex flex-col md:flex-row font-sans text-[var(--text)] select-none overflow-hidden">
             <div className="atmosphere-canvas" aria-hidden="true" />
-            <a href="#main-content" className="skip-link">
+            <a
+                href="#main-content"
+                className="skip-link"
+                onClick={event => {
+                    event.preventDefault();
+                    mainScrollRef.current?.focus();
+                }}
+            >
                 {t('nav.skip_to_main')}
             </a>
             <Sidebar
@@ -1108,7 +1149,7 @@ const AppContent = ({ session }: { session: UiSession }) => {
                     handleTabSelect(view);
                 }}
                 modelReady={modelStatus === 'ready'}
-                onQuickLog={() => setIsQuickLogSheetOpen(true)}
+                onQuickLog={openQuickLog}
                 quickLogLabel={t('quick_log.aria')}
             />
             <div className="flex-1 flex flex-col overflow-hidden w-full bg-transparent relative z-10">
@@ -1124,27 +1165,12 @@ const AppContent = ({ session }: { session: UiSession }) => {
 
                 {/* Operator banner. Outside the scroller and keyed off nothing in
                     this component, so it stays put across view changes. */}
-                <StorageStatus />
+                {!isQuickLogSheetOpen && <StorageStatus />}
                 <JsDependencyNotice />
                 {getCapabilities().remoteBackend && <SiteNoticeBanner />}
                 <UpdatePrompt />
                 {androidUpdates && <AndroidUpdateNotice updates={androidUpdates} />}
-                {getBuildTarget() === 'mobile' && (
-                    <div
-                        role="status"
-                        aria-atomic="true"
-                        className="pointer-events-none absolute inset-x-4 bottom-[calc(var(--nav-clearance)+env(safe-area-inset-bottom,0px))] z-30 md:bottom-4"
-                    >
-                        {shortcutNotice > 0 && (
-                            <p
-                                key={shortcutNotice}
-                                className="mx-auto w-fit max-w-md wrap-break-word rounded-[var(--radius-md)] border-(length:--hairline) border-[var(--border)] bg-[var(--surface)] px-4 py-2 text-sm text-[var(--text)] shadow-[var(--shadow-sm)]"
-                            >
-                                {fill(t('launcher.finish_current'), { action: t('btn.add') })}
-                            </p>
-                        )}
-                    </div>
-                )}
+                {!isQuickLogSheetOpen && shortcutFeedback}
                 {/* Where a prompt goes when nothing on the page was pressed to
                     put it under (contexts/DialogContext.tsx). */}
                 <div id="prompt-slot" className="relative z-30 shrink-0" />
@@ -1610,24 +1636,28 @@ const AppContent = ({ session }: { session: UiSession }) => {
                     activeTab={currentView === 'admin' ? 'settings' : currentTab}
                     onSelect={id => handleTabSelect(id as ViewKey)}
                     pageKey={currentView}
-                    onQuickLog={() => setIsQuickLogSheetOpen(true)}
+                    onQuickLog={openQuickLog}
                     quickLogLabel={t('quick_log.aria')}
                 />
-                <QuickLogSheet
-                    isOpen={isQuickLogSheetOpen}
-                    onClose={() => setIsQuickLogSheetOpen(false)}
-                    onSave={async (ev, replacePreviousPatch) => {
-                        if (!hasCurrentRecords()) return false;
-                        return (await addEvents([ev], replacePreviousPatch)) !== null;
-                    }}
-                    templates={doseTemplates}
-                    onSaveTemplate={addTemplate}
-                    onDeleteTemplate={deleteTemplate}
-                    quickDoses={quickDoses}
-                    onAddQuickDose={addQuickDose}
-                    onDeleteQuickDose={deleteQuickDose}
-                    events={events}
-                />
+                {isQuickLogSheetOpen && (
+                    <QuickLogSheet
+                        onClose={() => setIsQuickLogSheetOpen(false)}
+                        onSave={async (ev, replacePreviousPatch) => {
+                            if (!hasCurrentRecords()) return false;
+                            return (await addEvents([ev], replacePreviousPatch)) !== null;
+                        }}
+                        templates={doseTemplates}
+                        onSaveTemplate={addTemplate}
+                        onDeleteTemplate={deleteTemplate}
+                        quickDoses={quickDoses}
+                        onAddQuickDose={addQuickDose}
+                        onDeleteQuickDose={deleteQuickDose}
+                        events={events}
+                    >
+                        <StorageStatus />
+                        {shortcutFeedback}
+                    </QuickLogSheet>
+                )}
             </div>
         </div>
     );

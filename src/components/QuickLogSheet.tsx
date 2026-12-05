@@ -1,15 +1,15 @@
-import React, { useEffect, useId, useRef } from 'react';
+import React, { useId, useLayoutEffect, useRef, useState } from 'react';
 import { DoseEvent } from '../../logic';
-import { BACK_PRIORITY } from '../application/backNavigation';
+import { appBackOwners } from '../application/backNavigation';
 import { useLauncherShortcutBlocker } from '../hooks/useLauncherShortcut';
-import { NativeBackScope, useNativeBackOwner } from '../hooks/useNativeBackOwner';
+import { NativeBackScope } from '../hooks/useNativeBackOwner';
 import { Close } from './icons';
 import DoseForm, { type DoseTemplate } from './DoseForm';
 import type { QuickDose } from './dose_form/QuickDoseButtons';
 import { useTranslation } from '../contexts/LanguageContext';
 
 interface QuickLogSheetProps {
-    isOpen: boolean;
+    children: React.ReactNode;
     onClose: () => void;
     onSave: (event: DoseEvent, replacePreviousPatch?: boolean) => Promise<boolean>;
     templates: DoseTemplate[];
@@ -27,7 +27,7 @@ interface QuickLogSheetProps {
  * with Android native Back navigation and launcher shortcut guards.
  */
 const QuickLogSheet: React.FC<QuickLogSheetProps> = ({
-    isOpen,
+    children,
     onClose,
     onSave,
     templates,
@@ -43,33 +43,45 @@ const QuickLogSheet: React.FC<QuickLogSheetProps> = ({
     const titleRef = useRef<HTMLHeadingElement>(null);
     const titleId = useId();
 
-    useNativeBackOwner(onClose, isOpen, BACK_PRIORITY.form);
-    useLauncherShortcutBlocker(isOpen);
+    const [saving, setSaving] = useState(false);
+    useLauncherShortcutBlocker(true);
 
-    useEffect(() => {
-        const dlg = dialogRef.current;
-        if (!dlg) return;
-        if (isOpen) {
-            if (!dlg.open && typeof dlg.showModal === 'function') {
-                dlg.showModal();
-                titleRef.current?.focus({ preventScroll: true });
-            }
-        } else if (dlg.open) {
-            dlg.close();
-        }
-    }, [isOpen]);
+    useLayoutEffect(() => {
+        const dialog = dialogRef.current!;
+        dialog.showModal();
+        titleRef.current?.focus({ preventScroll: true });
+
+        // Use the same priority order as system Back. The browser's default Escape
+        // would otherwise close the dialog as well as an expanded input or prompt.
+        const onEscape = (event: KeyboardEvent) => {
+            if (event.key !== 'Escape' || event.isComposing || !dialog.open) return;
+            event.preventDefault();
+            event.stopImmediatePropagation();
+            appBackOwners.handle();
+        };
+        window.addEventListener('keydown', onEscape, true);
+        return () => {
+            window.removeEventListener('keydown', onEscape, true);
+            dialog.close();
+        };
+    }, []);
+
+    const cancel = () => {
+        if (!saving) onClose();
+    };
 
     return (
         <dialog
             ref={dialogRef}
             className="crystal-sheet"
+            data-prompt-area
             aria-labelledby={titleId}
             onCancel={e => {
                 e.preventDefault();
-                onClose();
+                appBackOwners.handle();
             }}
             onClick={e => {
-                if (e.target === e.currentTarget) onClose();
+                if (e.target === e.currentTarget) cancel();
             }}
         >
             <div className="flex items-center justify-between gap-3 px-5 py-4 border-b-(length:--hairline) border-[var(--border)] shrink-0">
@@ -83,40 +95,44 @@ const QuickLogSheet: React.FC<QuickLogSheetProps> = ({
                 </h2>
                 <button
                     type="button"
-                    onClick={onClose}
-                    aria-label={t('btn.close')}
+                    onClick={cancel}
+                    disabled={saving}
+                    aria-label={t('btn.cancel')}
                     className="btn-ghost logging-touch-target min-h-11 min-w-11 p-2"
                 >
                     <Close size={20} />
                 </button>
             </div>
 
-            {isOpen && (
-                <div className="overflow-y-auto px-5 py-4 flex-1 min-h-0">
-                    <NativeBackScope active={isOpen}>
-                        <DoseForm
-                            key="quick-log-sheet"
-                            eventToEdit={null}
-                            onSave={async (ev, replacePreviousPatch) => {
+            {children}
+            <div className="overflow-y-auto px-5 py-4 flex-1 min-h-0">
+                <NativeBackScope active modal>
+                    <DoseForm
+                        eventToEdit={null}
+                        onSave={async (ev, replacePreviousPatch) => {
+                            setSaving(true);
+                            try {
                                 const saved = await onSave(ev, replacePreviousPatch);
-                                if (saved) onClose();
+                                if (saved && dialogRef.current?.open) onClose();
                                 return saved;
-                            }}
-                            onCancel={onClose}
-                            onDelete={async () => false}
-                            templates={templates}
-                            onSaveTemplate={onSaveTemplate}
-                            onDeleteTemplate={onDeleteTemplate}
-                            isInline
-                            hideHeader
-                            quickDoses={quickDoses}
-                            onAddQuickDose={onAddQuickDose}
-                            onDeleteQuickDose={onDeleteQuickDose}
-                            events={events}
-                        />
-                    </NativeBackScope>
-                </div>
-            )}
+                            } finally {
+                                setSaving(false);
+                            }
+                        }}
+                        onCancel={cancel}
+                        onDelete={async () => false}
+                        templates={templates}
+                        onSaveTemplate={onSaveTemplate}
+                        onDeleteTemplate={onDeleteTemplate}
+                        isInline
+                        hideHeader
+                        quickDoses={quickDoses}
+                        onAddQuickDose={onAddQuickDose}
+                        onDeleteQuickDose={onDeleteQuickDose}
+                        events={events}
+                    />
+                </NativeBackScope>
+            </div>
         </dialog>
     );
 };

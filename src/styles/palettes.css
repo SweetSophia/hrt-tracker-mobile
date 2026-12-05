@@ -27,9 +27,9 @@
     --accent-subtle: rgba(126, 58, 242, 0.12);
     --accent-subtle-hover: rgba(126, 58, 242, 0.2);
     --on-accent-subtle: #5b21b6;
-    --chart-line: #8b5cf6;
-    --chart-band: rgba(139, 92, 246, 0.13);
-    --chart-band-edge: rgba(139, 92, 246, 0.34);
+    --chart-line: #8046de;
+    --chart-band: rgba(128, 70, 222, 0.13);
+    --chart-band-edge: rgba(128, 70, 222, 0.34);
     --orb-1: rgba(196, 181, 253, 0.62);
     --orb-2: rgba(244, 184, 224, 0.56);
     --orb-3: rgba(199, 210, 254, 0.54);
@@ -60,9 +60,9 @@
     --accent-subtle: rgba(15, 118, 110, 0.12);
     --accent-subtle-hover: rgba(15, 118, 110, 0.2);
     --on-accent-subtle: #115e59;
-    --chart-line: #0d9488;
-    --chart-band: rgba(13, 148, 136, 0.13);
-    --chart-band-edge: rgba(13, 148, 136, 0.34);
+    --chart-line: #0e7b72;
+    --chart-band: rgba(14, 123, 114, 0.13);
+    --chart-band-edge: rgba(14, 123, 114, 0.34);
     --orb-1: rgba(153, 246, 228, 0.58);
     --orb-2: rgba(147, 197, 253, 0.56);
     --orb-3: rgba(199, 210, 254, 0.46);
