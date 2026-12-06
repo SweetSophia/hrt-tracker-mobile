@@ -7,11 +7,13 @@ import {
     interpolateConcentration_CPA,
     interpolateConcentration_T,
     LabResult,
+    Route,
     CalibrationMethod,
     CalibrationHistoryMode,
     PKCustomParams,
     applyPKOverrides,
 } from '../domain/engine';
+import { patchRemovalPairs } from '../domain/shared/patch';
 import { createDayLabelFormatter, toDayKey } from '../utils/helpers';
 import { detectRegimens, Supply } from '../utils/regimen';
 import { PlanItem, regimensFromPlan } from '../utils/plan';
@@ -198,7 +200,13 @@ export const useAppData = (showDialog: ShowDialog, { withPrediction = false }: {
     // key such as "20260827" would have come back oldest-first.
     const groupedEvents = useMemo<DoseDayGroup[]>(() => {
         const formatLabel = createDayLabelFormatter(lang);
-        const sorted = [...events].sort((a, b) => b.timeH - a.timeH);
+        // Show an older patch coming off before the new one goes on, even if an import reordered the records.
+        const patchRemovalOrder = (event: DoseEvent) => {
+            if (event.route !== Route.patchRemove) return 1;
+            const applied = patchRemovalPairs(events).get(event);
+            return applied && applied.timeH < event.timeH ? 0 : 1;
+        };
+        const sorted = [...events].sort((a, b) => b.timeH - a.timeH || patchRemovalOrder(a) - patchRemovalOrder(b));
         const groups: DoseDayGroup[] = [];
         for (const e of sorted) {
             const at = new Date(e.timeH * 3600000);

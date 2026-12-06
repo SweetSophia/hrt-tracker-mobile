@@ -50,6 +50,7 @@ test('Overview logs a patch change at the tap time and undo restores the previou
     await expect.poll(async () => (await events()).length).toBe(3);
     const records = await events();
     const replacement = records.find(e => e.route === 'patchApply' && e.id !== prior.id)!;
+    expect(records.map(e => e.route)).toEqual(['patchApply', 'patchRemove', 'patchApply']);
     expect(records.find(e => e.route === 'patchRemove')).toMatchObject({
         timeH: replacement.timeH,
         patchApplicationId: prior.id,
@@ -59,6 +60,37 @@ test('Overview logs a patch change at the tap time and undo restores the previou
     await page.reload();
     await expect(page.getByRole('button', { name: 'Done', exact: true })).toBeVisible();
     expect(await events()).toEqual([prior]);
+});
+
+test('History shows the previous patch removal before a same-time replacement regardless of stored order', async ({
+    page,
+    context,
+}) => {
+    const timeH = Math.floor(Date.now() / 3_600_000) - 1;
+    const replacement = {
+        id: 'new-patch',
+        route: 'patchApply',
+        ester: 'E2',
+        doseMG: 0,
+        timeH,
+        extras: { releaseRateUGPerDay: 100 },
+    };
+    const previous = { ...replacement, id: 'old-patch', timeH: timeH - 72 };
+    const removal = {
+        ...replacement,
+        id: 'removed-old-patch',
+        route: 'patchRemove',
+        extras: {},
+        patchApplicationId: previous.id,
+    };
+    await seedStorage(context, baseStorage({ 'hrt-events': JSON.stringify([previous, replacement, removal]) }));
+    await gotoApp(page);
+    await page.getByRole('button', { name: 'History', exact: true }).click();
+    const rows = page.locator('[data-event-id]');
+    await expect(rows).toHaveCount(3);
+    await expect(rows.nth(0)).toHaveAttribute('data-event-id', removal.id);
+    await expect(rows.nth(0)).toContainText('worn 3');
+    await expect(rows.nth(1)).toHaveAttribute('data-event-id', replacement.id);
 });
 
 test('History can edit a removal logged by a testosterone patch plan', async ({ page, context }) => {

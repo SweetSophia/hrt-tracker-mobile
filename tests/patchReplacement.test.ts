@@ -202,8 +202,10 @@ describe('patchEntriesWithReplacements generates the records for an opted-in sav
             patchApplicationId: 'a1',
         });
         expect(out[1]).toEqual(next);
-        const merged = [a1, ...out];
+        // A restored history can put the fresh application before the removal at the same time.
+        const merged = [a1, next, out[0]];
         expect(resolvePatchWearH(a1, merged)).toBe(72);
+        expect(patchRemovalTimes(merged).has(next)).toBe(false);
     });
 
     it('keeps the planned wear for an on-time rotation', () => {
