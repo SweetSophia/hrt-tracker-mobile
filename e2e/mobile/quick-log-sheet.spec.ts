@@ -723,6 +723,52 @@ test('opening Quick Log preserves Forward from a history stack created by the pr
     await expect(page.getByRole('region', { name: 'Add a drug', exact: true })).toBeVisible();
 });
 
+test('a legacy app Forward route seen in this document survives Quick Log without the Navigation API', async ({
+    page,
+}) => {
+    await page.addInitScript(() => Object.defineProperty(window, 'navigation', { value: undefined }));
+    await page.goto('/');
+    await page.evaluate(() => history.pushState({ hrtNav: 1, view: 'plan', depth: 1 }, ''));
+    // Load the app inside the legacy child so its normal startup Back sees the actual app entry.
+    await page.reload();
+    await expect.poll(() => page.evaluate(() => history.state)).toMatchObject({ view: 'home', depth: 0 });
+    await launcher(page).click();
+    await expect(sheet(page)).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(sheet(page)).toHaveCount(0);
+    await page.goForward();
+    await expect(page.getByRole('region', { name: 'Add a drug', exact: true })).toBeVisible();
+});
+
+test('browser Back closes Quick Log when reopened before visiting any child page', async ({ page }) => {
+    const previousUrl = 'http://previous.example.test/';
+    await page.route(previousUrl, route =>
+        route.fulfill({ contentType: 'text/html', body: '<title>Previous document</title><p>Previous document</p>' }),
+    );
+    await page.goto(previousUrl);
+    await page.goto('/');
+    const appUrl = page.url();
+    await launcher(page).click();
+    await expect(sheet(page)).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(sheet(page)).toHaveCount(0);
+    await expect.poll(() => page.evaluate(() => history.state)).toMatchObject({ view: 'home', depth: 0 });
+    await launcher(page).click();
+    await sheet(page).getByRole('textbox', { name: 'Dose (mg)', exact: true }).fill('3');
+
+    let warned = false;
+    page.once('dialog', dialog => {
+        warned = true;
+        void dialog.accept();
+    });
+    await page.goBack();
+    expect(warned).toBe(false);
+    await expect(page).toHaveURL(appUrl);
+    await expect(sheet(page)).toHaveCount(0);
+    await expect.poll(() => page.evaluate(() => history.state)).toMatchObject({ view: 'home', depth: 0 });
+    expect(await events(page)).toHaveLength(0);
+});
+
 test('browser Back at a revisited root closes Quick Log before it can leave the app', async ({ page }) => {
     const previousUrl = 'http://previous.example.test/';
     await page.route(previousUrl, route =>
@@ -891,6 +937,9 @@ test('retapping Settings after canceling Quick Log keeps the Settings list and i
 test('a stale Quick Log Forward entry leaves an active page confirmation intact', async ({ page }) => {
     await page.goto('/');
     await page.getByRole('button', { name: 'History', exact: true }).click();
+    // Earlier versions stored closed sheets as separate browser history entries.
+    await page.evaluate(() => history.pushState({ hrtNav: 1, view: 'history', depth: 1, overlay: 'quick-log' }, ''));
+    await page.goBack();
     const main = page.getByRole('main');
     await main.getByRole('button', { name: 'Add dose', exact: true }).first().click();
     await main.getByRole('button', { name: 'Load template' }).click();
@@ -898,12 +947,6 @@ test('a stale Quick Log Forward entry leaves an active page confirmation intact'
     const pagePrompt = main.getByRole('group', { name: 'Delete this template?' });
     await expect(pagePrompt).toBeVisible();
 
-    await launcher(page).focus();
-    await launcher(page).click();
-    await expect(sheet(page)).toBeVisible();
-    await page.keyboard.press('Escape');
-    await expect(sheet(page)).toHaveCount(0);
-    await expect(pagePrompt).toBeVisible();
     await expect.poll(() => page.evaluate(() => history.state)).toMatchObject({ view: 'history', depth: 0 });
 
     const historyEntries = await trackHistory(page);

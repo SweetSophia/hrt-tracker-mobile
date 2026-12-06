@@ -52,6 +52,7 @@ let overlayHistoryEvent = false;
 
 let activeOverlayHandler: (() => boolean) | null = null;
 let overlayBase: NavEntry | null = null;
+let observedLegacyForward = false;
 let pendingOverlayStepBack = false;
 let overlayStepTimer = 0;
 let bounceDestination: number | null = null;
@@ -84,6 +85,7 @@ export const pushNavEntry = (
     shownDepth = depth;
     shownOverlay = overlay;
     shownRootBackstop = rootBackstop;
+    observedLegacyForward = false;
 };
 
 export const replaceNavEntry = (view: ViewKey, depth: number, cat?: string) => {
@@ -107,10 +109,14 @@ type BrowserNavigation = {
 
 const hasSameDocumentForward = () => {
     const navigation = (window as Window & { navigation?: BrowserNavigation }).navigation;
-    if (!navigation?.currentEntry) return false;
+    if (!navigation?.currentEntry) return observedLegacyForward;
     const next = navigation.entries()[navigation.currentEntry.index + 1];
     return next?.sameDocument && next.url === window.location.href;
 };
+
+window.addEventListener('pagehide', () => {
+    observedLegacyForward = false;
+});
 
 // A stack left over from an older app may have Forward but no Back entry
 // underneath. Keep its known Forward route and protect the open sheet if
@@ -125,7 +131,11 @@ const setOverlayBase = (entry: NavEntry | null) => {
     overlayBase = entry;
     if ((entry?.depth ?? 0) !== 0 || entry?.rootBackstop) return;
     if (hasSameDocumentForward()) window.addEventListener('beforeunload', protectLegacyRoot);
-    else pushOverlayFromBase(entry);
+    else {
+        shownRootBackstop = ensureRootBackstop(entry ?? { hrtNav: 1, view: 'home', depth: 0 });
+        shownDepth = 0;
+        shownOverlay = undefined;
+    }
 };
 
 const stepOffOverlay = () => {
@@ -197,6 +207,9 @@ window.addEventListener('popstate', () => {
     shownOverlay = current?.overlay;
     shownRootBackstop = current?.rootBackstop;
     overlayHistoryEvent = false;
+    if (current?.depth === 0 && !current.rootBackstop && prevDepth > 0 && !prevOverlay) {
+        observedLegacyForward = true;
+    }
 
     // 1) Return leg of bouncing a user Back/Forward straight back to the active entry.
     if (bounceDestination !== null) {
@@ -279,8 +292,8 @@ window.addEventListener('popstate', () => {
  * - At depth > 0, avoids pushState so existing Forward branches and background
  *   programmatic route steps stay untouched, bouncing user Back/Forward straight
  *   back to the exact departed entry.
- * - At depth 0, uses the Back entry under a route stack, or adds a temporary
- *   guard when the new root has no Forward route.
+ * - At depth 0, uses the Back entry under a route stack. A fresh root gets
+ *   the same entry when the sheet opens for the first time.
  * `onBackPop` returns true when the overlay closed, or false when it stayed open
  * (e.g. a nested confirmation handled Back first, or a save is pending).
  */
