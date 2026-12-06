@@ -124,21 +124,23 @@ const SwitchRow: React.FC<{
 }> = ({ label, desc, checked, onChange, disabled }) => {
     const id = React.useId();
     return (
-        <div className={`${rowBase} cursor-default`}>
-            <label htmlFor={id} className="cursor-pointer">
+        <div className={`${rowBase} flex-wrap gap-y-2 cursor-default`}>
+            <label htmlFor={id} className="min-w-0 grow basis-[8rem] cursor-pointer [overflow-wrap:anywhere]">
                 <span className={`block ${rowLabel}`}>{label}</span>
                 <span id={`${id}-desc`} className={`block text-xs ${muted} mt-0.5`}>
                     {desc}
                 </span>
             </label>
-            <Switch
-                id={id}
-                checked={checked}
-                onChange={onChange}
-                label={label}
-                describedBy={`${id}-desc`}
-                disabled={disabled}
-            />
+            <div className="ms-auto flex shrink-0">
+                <Switch
+                    id={id}
+                    checked={checked}
+                    onChange={onChange}
+                    label={label}
+                    describedBy={`${id}-desc`}
+                    disabled={disabled}
+                />
+            </div>
         </div>
     );
 };
@@ -724,7 +726,7 @@ const Settings: React.FC<SettingsProps> = ({
                 {mobileView === 'list' ? (
                     <PageHeader title={t('nav.settings')} />
                 ) : (
-                    <PageHeader onBack={exitMobileCat} title={cats.find(c => c.id === mobileView)?.label} />
+                    <PageHeader onBack={exitMobileCat} title={cats.find(c => c.id === mobileView)?.label} reflow />
                 )}
                 {/* Keep the sticky header outside the keyed content wrapper so
                     the header bar stays flush edge-to-edge while category cards

@@ -22,7 +22,6 @@ const WeightSettings: React.FC<WeightSettingsProps> = ({ weight, onSave, onBack 
     const pointerSave = useRef(false);
     const inputRef = useRef<HTMLInputElement>(null);
     const helpRef = useRef<HTMLParagraphElement>(null);
-    const headerHeight = useRef(0);
 
     useEffect(() => {
         setWeightStr(savedWeight);
@@ -47,10 +46,20 @@ const WeightSettings: React.FC<WeightSettingsProps> = ({ weight, onSave, onBack 
         // When the field keeps focus, reveal the group starting at the field.
         const pane = scroller.getBoundingClientRect();
         const top = target.getBoundingClientRect().top;
-        const errorBottom = help.getBoundingClientRect().bottom;
-        const clearTop = pane.top + headerHeight.current;
+        const error = help.getBoundingClientRect();
+        const header = scroller.querySelector('.glass-bar');
+        const stickyHeight =
+            header && getComputedStyle(header).position === 'sticky' ? header.getBoundingClientRect().height : 0;
         const clearance = parseFloat(getComputedStyle(scroller).scrollPaddingBottom) || 0;
-        if (top < clearTop || errorBottom > pane.bottom - clearance) {
+        const clearBottom = pane.bottom - clearance;
+        let clearTop = pane.top + stickyHeight;
+
+        if (!input && stickyHeight === 0 && error.height > clearBottom - clearTop) {
+            // Leave a line of room for scrolling down as the dock retracts.
+            const lineHeight = parseFloat(getComputedStyle(help).lineHeight) || 0;
+            clearTop += Math.min(lineHeight, Math.max(0, pane.height - error.height));
+        }
+        if (top < clearTop || error.bottom > clearBottom) {
             scroller.scrollBy({ top: top - clearTop });
         }
     }, [invalidSubmission]);
@@ -68,20 +77,23 @@ const WeightSettings: React.FC<WeightSettingsProps> = ({ weight, onSave, onBack 
     };
 
     return (
-        <div className="relative md:pb-32">
+        <div className="@container relative md:pb-32">
             <PageHeader
                 onBack={onBack}
                 title={t('status.weight')}
                 reflow
-                onHeightChange={height => {
-                    headerHeight.current = height;
-                }}
+                className="@max-[14rem]:static!"
+                columnClassName={`${PAGE_COLUMN} @max-[14rem]:px-[min(1.5rem,5cqi)]!`}
             />
 
-            <form onSubmit={handleSubmit} noValidate className={`${PAGE_COLUMN} mt-4`}>
-                <div className="glass-lens p-5">
+            <form
+                onSubmit={handleSubmit}
+                noValidate
+                className={`${PAGE_COLUMN} mt-4 @max-[14rem]:px-[min(1.5rem,5cqi)]!`}
+            >
+                <div className="glass-lens p-5 @max-[14rem]:px-[min(1.25rem,5cqi)]!">
                     <div className="flex flex-wrap items-center justify-between gap-4">
-                        <div className="min-w-0 max-w-full">
+                        <div className="min-w-0 max-w-full @max-[14rem]:w-full">
                             <div className="flex items-end gap-2">
                                 <input
                                     ref={inputRef}

@@ -188,24 +188,46 @@ async function openEnlargedGermanWeight(page: Page, context: BrowserContext) {
     return page.getByRole('main');
 }
 
-function firstTextLineIsVisible(locator: Locator) {
+function allTextFragmentsAreUnobscured(locator: Locator) {
     return locator.evaluate(el => {
+        const pane = el.closest('main')?.getBoundingClientRect();
+        const painted = { opacityProperty: true, visibilityProperty: true };
+        if (!pane || !el.checkVisibility(painted)) return false;
+
+        // Measure the chrome while it moves so the assertion waits for it to clear the text.
+        const chrome = [...document.querySelectorAll('main .glass-bar, .bottom-nav, .bottom-fab')]
+            .filter(part => part.checkVisibility(painted))
+            .map(part => part.getBoundingClientRect());
         const range = document.createRange();
         range.selectNodeContents(el);
-        const firstLine = range.getClientRects()[0];
-        if (!firstLine) return false;
-        const hit = document.elementFromPoint(
-            firstLine.left + firstLine.width / 2,
-            firstLine.top + firstLine.height / 2,
+        const fragments = [...range.getClientRects()].filter(rect => rect.width > 0 && rect.height > 0);
+
+        return (
+            fragments.length > 0 &&
+            fragments.every(rect => {
+                const insidePane =
+                    rect.left >= Math.max(0, pane.left) &&
+                    rect.right <= Math.min(innerWidth, pane.right) &&
+                    rect.top >= Math.max(0, pane.top) &&
+                    rect.bottom <= Math.min(innerHeight, pane.bottom);
+                const clearsChrome = chrome.every(
+                    box =>
+                        rect.right <= box.left ||
+                        rect.left >= box.right ||
+                        rect.bottom <= box.top ||
+                        rect.top >= box.bottom,
+                );
+                const hit = document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2);
+                return insidePane && clearsChrome && el.contains(hit);
+            })
         );
-        return el.contains(hit);
     });
 }
 
 test.describe('enlarged text in Settings on a touch screen', () => {
     test.use({ hasTouch: true, isMobile: true });
 
-    test('General keeps navigation labels and values inside their rows at 360px', async ({ context, page }) => {
+    test('General keeps labels, values, and switches inside their rows at 360px', async ({ context, page }) => {
         await page.setViewportSize({ width: 360, height: 640 });
         await seedStorage(context, baseStorage({ 'app-theme': 'system' }));
         await gotoApp(page);
@@ -231,6 +253,19 @@ test.describe('enlarged text in Settings on a touch screen', () => {
                 ),
             )
             .toEqual([]);
+        const switches = main.getByRole('switch', { name: /Age adjustment|Prediction curve|Pixel cats/ });
+        await expect(switches).toHaveCount(3);
+        await expect
+            .poll(() =>
+                switches.evaluateAll(elements =>
+                    elements.every(control => {
+                        const row = control.closest('.settings-section > div')?.getBoundingClientRect();
+                        const box = control.getBoundingClientRect();
+                        return !!row && box.left >= row.left - 1 && box.right <= row.right + 1;
+                    }),
+                ),
+            )
+            .toBe(true);
         await expect.poll(() => main.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
         await main.getByRole('button', { name: 'Appearance System', exact: true }).tap();
         await expect(page.getByRole('switch', { name: /Reduce transparency/ })).toBeVisible();
@@ -247,8 +282,7 @@ test.describe('enlarged text in Settings on a touch screen', () => {
             await save.tap();
             await expect(input).toHaveAttribute('aria-invalid', 'true');
             await expect(help).toHaveText('Das Gewicht muss zwischen 20 und 400 kg liegen.');
-            await expect(help).toBeInViewport({ ratio: 0.99 });
-            await expect.poll(() => firstTextLineIsVisible(help)).toBe(true);
+            await expect.poll(() => allTextFragmentsAreUnobscured(help)).toBe(true);
             await expect(help).toBeFocused();
         }
         await expect(input).toHaveValue('1');
@@ -273,7 +307,7 @@ test.describe('enlarged text in Settings on a touch screen', () => {
                 }),
             )
             .toBe(true);
-        await expect.poll(() => firstTextLineIsVisible(help)).toBe(true);
+        await expect.poll(() => allTextFragmentsAreUnobscured(help)).toBe(true);
 
         await page.keyboard.type('20');
         await expect(input).toHaveValue('120');

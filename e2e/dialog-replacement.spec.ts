@@ -47,6 +47,28 @@ test('replacing an alert never runs its acknowledgement action', async ({ page }
     expect(await counts(page)).toEqual({ cancelled: 0, confirmed: 0 });
 });
 
+test('browser Back acknowledges an inline alert without returning to its offscreen trigger', async ({ page }) => {
+    const trigger = page.getByRole('button', { name: 'Alert with callback', exact: true });
+    await trigger.evaluate(button => {
+        button.style.width = '100%';
+        button.parentElement!.style.paddingBottom = '200vh';
+        history.scrollRestoration = 'manual';
+        history.pushState(null, '', '#alert');
+    });
+    await trigger.click();
+    const alert = page.locator('main [data-prompt="alert"]');
+    await expect(alert.getByRole('button', { name: 'OK', exact: true })).toBeFocused();
+    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+    await expect(trigger).not.toBeInViewport();
+
+    await page.goBack();
+
+    await expect(alert).toHaveCount(0);
+    expect(await counts(page)).toEqual({ cancelled: 0, confirmed: 1 });
+    await expect(trigger).not.toBeInViewport();
+    await expect(trigger).not.toBeFocused();
+});
+
 for (const attribute of ['inert', 'hidden']) {
     test(`a retained ${attribute} prompt host cancels once without confirming`, async ({ page }) => {
         const chooser = page.waitForEvent('filechooser');

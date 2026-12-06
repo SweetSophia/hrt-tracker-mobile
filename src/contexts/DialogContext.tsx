@@ -320,11 +320,14 @@ export const DialogProvider = ({ children }: { children: React.ReactNode }) => {
     // Close first, then run the action: an action that raises a follow-up
     // ("Deleted." after "Delete this?") would otherwise be shut by the close
     // that came after it.
-    const handleConfirm = useCallback(() => {
-        const run = promptRef.current?.onConfirm;
-        close();
-        run?.();
-    }, [close]);
+    const handleConfirm = useCallback(
+        (refocus: boolean) => {
+            const run = promptRef.current?.onConfirm;
+            close(refocus);
+            run?.();
+        },
+        [close],
+    );
 
     const cancel = useCallback(
         (refocus = true) => {
@@ -340,7 +343,7 @@ export const DialogProvider = ({ children }: { children: React.ReactNode }) => {
         (refocus = true) => {
             if (!promptRef.current) return;
             if (promptRef.current.type === 'confirm') cancel(refocus);
-            else handleConfirm();
+            else handleConfirm(refocus);
         },
         [cancel, handleConfirm],
     );
@@ -506,7 +509,7 @@ export const DialogProvider = ({ children }: { children: React.ReactNode }) => {
                 <button
                     ref={okRef}
                     type="button"
-                    onClick={handleConfirm}
+                    onClick={() => handleConfirm(true)}
                     className={`${prompt.options.danger ? 'btn-danger' : prompt.type === 'confirm' ? 'btn-primary' : 'btn-secondary'} btn-sm`}
                 >
                     {prompt.options.confirmLabel ?? t('btn.ok')}

@@ -689,14 +689,11 @@ test('opening and canceling Quick Log preserves Forward from a tab root, includi
     await page.goBack();
     await expect(plan).toBeVisible();
 
-    for (const reloadLegacyEntry of [false, true]) {
-        if (reloadLegacyEntry) {
-            // A root created by the previous web version has only the page and depth.
-            await page.evaluate(() => history.replaceState({ hrtNav: 1, view: 'home', depth: 0 }, ''));
-            await page.reload();
-        }
+    for (const reload of [false, true]) {
+        if (reload) await page.reload();
         await launcher(page).click();
         await expect(sheet(page)).toBeVisible();
+        await expect.poll(() => page.evaluate(() => history.state)).toMatchObject({ view: 'home', depth: 0 });
         await page.keyboard.press('Escape');
         await expect(sheet(page)).toHaveCount(0);
         await expect.poll(() => page.evaluate(() => history.state)).toMatchObject({ view: 'home', depth: 0 });
@@ -705,6 +702,25 @@ test('opening and canceling Quick Log preserves Forward from a tab root, includi
         await page.goBack();
         await expect(plan).toBeVisible();
     }
+});
+
+test('opening Quick Log preserves Forward from a history stack created by the previous web version', async ({
+    page,
+}) => {
+    await page.goto('/');
+    await page.evaluate(() => {
+        history.replaceState({ hrtNav: 1, view: 'home', depth: 0 }, '');
+        history.pushState({ hrtNav: 1, view: 'plan', depth: 1 }, '');
+    });
+    await page.goBack();
+    await page.reload();
+    await launcher(page).click();
+    await expect(sheet(page)).toBeVisible();
+    expect(await page.evaluate(() => history.state)).toMatchObject({ view: 'home', depth: 0 });
+    await page.keyboard.press('Escape');
+    await expect(sheet(page)).toHaveCount(0);
+    await page.goForward();
+    await expect(page.getByRole('region', { name: 'Add a drug', exact: true })).toBeVisible();
 });
 
 test('browser Back at a revisited root closes Quick Log before it can leave the app', async ({ page }) => {
@@ -731,7 +747,7 @@ test('browser Back at a revisited root closes Quick Log before it can leave the 
     await expect(page).toHaveURL(appUrl);
     await expect(route).toHaveAttribute('aria-expanded', 'false');
     await expect(dialog.getByRole('textbox', { name: 'Dose (mg)', exact: true })).toHaveValue('3');
-    await expect.poll(() => page.evaluate(() => history.state)).toMatchObject({ view: 'plan', depth: 1 });
+    await expect.poll(() => page.evaluate(() => history.state)).toMatchObject({ view: 'home', depth: 0 });
     await page.goBack();
     await expect(page).toHaveURL(appUrl);
     await expect(dialog).toHaveCount(0);
@@ -743,9 +759,12 @@ test('browser Back at a revisited root closes Quick Log before it can leave the 
     await expect(plan).toBeVisible();
     await page.goBack();
     await expect(page).toHaveURL(previousUrl);
+    await page.goForward();
+    await expect(plan).toBeVisible();
+    await expect.poll(() => page.evaluate(() => history.state)).toMatchObject({ view: 'home', depth: 0 });
 });
 
-test('a revisited root protects a pending Quick Log save without the Navigation API', async ({ page }) => {
+test('a reloaded root protects a pending Quick Log save without the Navigation API', async ({ page }) => {
     await page.addInitScript(() => Object.defineProperty(window, 'navigation', { value: undefined }));
     await page.goto('/');
     const plan = page.getByRole('button', { name: 'Medication plan', exact: true });
@@ -754,12 +773,14 @@ test('a revisited root protects a pending Quick Log save without the Navigation 
     await expect(planWizard).toBeVisible();
     await page.goBack();
     await expect(plan).toBeVisible();
+    await page.reload();
+    await expect(plan).toBeVisible();
     await launcher(page).click();
 
     const dialog = sheet(page);
     const submit = dialog.locator('button[type="submit"]');
     await dialog.getByRole('textbox', { name: 'Dose (mg)', exact: true }).fill('3');
-    await expect.poll(() => page.evaluate(() => history.state)).toMatchObject({ view: 'plan', depth: 1 });
+    expect(await page.evaluate(() => history.state)).toMatchObject({ view: 'home', depth: 0 });
     const release = await holdRecordStore(page);
     const historyEntries = await trackHistory(page);
     try {
@@ -769,8 +790,8 @@ test('a revisited root protects a pending Quick Log save without the Navigation 
         await expect
             .poll(() => historyEntries.jsonValue())
             .toMatchObject([
+                { view: 'home', depth: -1 },
                 { view: 'home', depth: 0 },
-                { view: 'plan', depth: 1 },
             ]);
         await expect(dialog).toBeVisible();
     } finally {
@@ -782,6 +803,89 @@ test('a revisited root protects a pending Quick Log save without the Navigation 
     expect(await events(page)).toMatchObject([{ doseMG: 3 }]);
     await page.goForward();
     await expect(planWizard).toBeVisible();
+});
+
+test('Forward while Quick Log is open stays in the app even with another document beyond Plan', async ({ page }) => {
+    const futureUrl = 'http://future.example.test/';
+    await page.route(futureUrl, route =>
+        route.fulfill({ contentType: 'text/html', body: '<title>Future document</title><p>Future document</p>' }),
+    );
+    await page.goto('/');
+    const appUrl = page.url();
+    const plan = page.getByRole('button', { name: 'Medication plan', exact: true });
+    const planWizard = page.getByRole('region', { name: 'Add a drug', exact: true });
+    await plan.click();
+    await expect(planWizard).toBeVisible();
+    await page.goto(futureUrl);
+    await page.goBack();
+    // A cached document can still be on Plan. A fresh document resumes at its root.
+    await expect(plan.or(planWizard)).toBeVisible();
+    if (await planWizard.isVisible()) await page.goBack();
+    await expect(plan).toBeVisible();
+    await launcher(page).click();
+    const dialog = sheet(page);
+    await dialog.getByRole('textbox', { name: 'Dose (mg)', exact: true }).fill('3');
+
+    const historyEntries = await trackHistory(page);
+    await page.goForward();
+    await expect(page).toHaveURL(appUrl);
+    await expect
+        .poll(() => historyEntries.jsonValue())
+        .toMatchObject([
+            { view: 'plan', depth: 1 },
+            { view: 'home', depth: 0 },
+        ]);
+    await expect(dialog.getByRole('textbox', { name: 'Dose (mg)', exact: true })).toHaveValue('3');
+
+    // Let a user Back reach the same root while the corrective Back is held.
+    const releaseCorrection = await page.evaluateHandle(() => {
+        const go = history.go;
+        let held = false;
+        history.go = delta => {
+            if (delta === -1) held = true;
+            else go.call(history, delta);
+        };
+        return () => {
+            history.go = go;
+            return held;
+        };
+    });
+    await page.goForward();
+    expect(await page.evaluate(() => history.state)).toMatchObject({ view: 'plan', depth: 1 });
+    expect(await releaseCorrection.evaluate(release => release())).toBe(true);
+    await page.goBack();
+    await expect.poll(() => page.evaluate(() => history.state)).toMatchObject({ view: 'home', depth: 0 });
+    await expect(dialog).toBeVisible();
+
+    await page.keyboard.press('Escape');
+    await expect(dialog).toHaveCount(0);
+    await page.goForward();
+    await expect(planWizard).toBeVisible();
+    await page.goForward();
+    await expect(page).toHaveURL(futureUrl);
+});
+
+test('retapping Settings after canceling Quick Log keeps the Settings list and its Forward category', async ({
+    page,
+}) => {
+    await page.goto('/');
+    const settings = page.getByRole('button', { name: 'Settings', exact: true });
+    const general = page.getByRole('button', { name: /^General/ });
+    const category = page.getByRole('heading', { name: /^General\b/ });
+    await settings.click();
+    await general.click();
+    await expect(category).toBeVisible();
+    await page.goBack();
+    await expect(general).toBeVisible();
+    await launcher(page).click();
+    await expect(sheet(page)).toBeVisible();
+    expect(await page.evaluate(() => history.state)).toMatchObject({ view: 'settings', depth: 0 });
+    await page.keyboard.press('Escape');
+    await expect(sheet(page)).toHaveCount(0);
+    await settings.click();
+    await expect(general).toBeVisible();
+    await page.goForward();
+    await expect(category).toBeVisible();
 });
 
 test('a stale Quick Log Forward entry leaves an active page confirmation intact', async ({ page }) => {

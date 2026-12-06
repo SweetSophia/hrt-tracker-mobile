@@ -17,6 +17,7 @@ import {
     pushNavEntry,
     readNavEntry,
     replaceNavEntry,
+    resumeFromRootBackstop,
     stepBack,
     TAB_RESELECT,
 } from './navHistory';
@@ -362,11 +363,12 @@ export const useAppNavigation = (user: any, session?: UiSession, onLeaveView?: (
     // than leave them there for Back to replay. `pending` also keeps this from
     // stepping back twice should it ever run twice (a remount, or Strict Mode).
     useEffect(() => {
+        const returningToBase = resumeFromRootBackstop();
         if (resuming.current || pending.current) return;
         const depth = navDepth();
-        if (depth > 0) {
+        if (returningToBase || depth > 0) {
             pending.current = { view: 'home', direction: 'forward', how: 'none' };
-            stepBack(depth);
+            if (!returningToBase) stepBack(depth);
         } else {
             replaceNavEntry('home', 0);
         }
