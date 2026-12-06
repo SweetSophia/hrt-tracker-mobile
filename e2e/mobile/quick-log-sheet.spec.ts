@@ -723,22 +723,28 @@ test('opening Quick Log preserves Forward from a history stack created by the pr
     await expect(page.getByRole('region', { name: 'Add a drug', exact: true })).toBeVisible();
 });
 
-test('a legacy app Forward route seen in this document survives Quick Log without the Navigation API', async ({
-    page,
-}) => {
-    await page.addInitScript(() => Object.defineProperty(window, 'navigation', { value: undefined }));
-    await page.goto('/');
-    await page.evaluate(() => history.pushState({ hrtNav: 1, view: 'plan', depth: 1 }, ''));
-    // Load the app inside the legacy child so its normal startup Back sees the actual app entry.
-    await page.reload();
-    await expect.poll(() => page.evaluate(() => history.state)).toMatchObject({ view: 'home', depth: 0 });
-    await launcher(page).click();
-    await expect(sheet(page)).toBeVisible();
-    await page.keyboard.press('Escape');
-    await expect(sheet(page)).toHaveCount(0);
-    await page.goForward();
-    await expect(page.getByRole('region', { name: 'Add a drug', exact: true })).toBeVisible();
-});
+for (const reloadAt of ['child', 'root'] as const) {
+    test(`legacy Forward survives Quick Log without the Navigation API after reloading the ${reloadAt}`, async ({
+        page,
+    }) => {
+        await page.addInitScript(() => Object.defineProperty(window, 'navigation', { value: undefined }));
+        await page.goto('/');
+        await page.evaluate(() => {
+            history.replaceState({ hrtNav: 1, view: 'home', depth: 0 }, '');
+            history.pushState({ hrtNav: 1, view: 'plan', depth: 1 }, '');
+        });
+        if (reloadAt === 'root') await page.goBack();
+        await page.reload();
+        // Loading inside the child allows startup Back to observe the old app entry.
+        await expect.poll(() => page.evaluate(() => history.state)).toMatchObject({ view: 'home', depth: 0 });
+        await launcher(page).click();
+        await expect(sheet(page)).toBeVisible();
+        await page.keyboard.press('Escape');
+        await expect(sheet(page)).toHaveCount(0);
+        await page.goForward();
+        await expect(page.getByRole('region', { name: 'Add a drug', exact: true })).toBeVisible();
+    });
+}
 
 test('browser Back closes Quick Log when reopened before visiting any child page', async ({ page }) => {
     const previousUrl = 'http://previous.example.test/';
@@ -870,7 +876,8 @@ test('Forward while Quick Log is open stays in the app even with another documen
     await expect(plan).toBeVisible();
     await launcher(page).click();
     const dialog = sheet(page);
-    await dialog.getByRole('textbox', { name: 'Dose (mg)', exact: true }).fill('3');
+    const amount = dialog.getByRole('textbox', { name: 'Dose (mg)', exact: true });
+    await amount.fill('3');
 
     const historyEntries = await trackHistory(page);
     await page.goForward();
@@ -881,7 +888,7 @@ test('Forward while Quick Log is open stays in the app even with another documen
             { view: 'plan', depth: 1 },
             { view: 'home', depth: 0 },
         ]);
-    await expect(dialog.getByRole('textbox', { name: 'Dose (mg)', exact: true })).toHaveValue('3');
+    await expect(amount).toHaveValue('3');
 
     // Let a second traversal land one entry below the expected root.
     await page.clock.install();
@@ -912,6 +919,7 @@ test('Forward while Quick Log is open stays in the app even with another documen
             { view: 'home', depth: 0 },
         ]);
     await expect(dialog).toBeVisible();
+    await expect(amount).toHaveValue('3');
     await page.clock.resume();
 
     await page.keyboard.press('Escape');
@@ -922,39 +930,61 @@ test('Forward while Quick Log is open stays in the app even with another documen
     await expect(page).toHaveURL(futureUrl);
 });
 
-test('Forward directly to another document warns while Quick Log has a draft', async ({ page }) => {
-    const futureUrl = 'http://future.example.test/';
-    await page.route(futureUrl, route =>
-        route.fulfill({ contentType: 'text/html', body: '<title>Future document</title><p>Future document</p>' }),
-    );
-    await page.goto('/');
-    const appUrl = page.url();
-    const plan = page.getByRole('button', { name: 'Medication plan', exact: true });
-    await plan.click();
-    await expect(page.getByRole('region', { name: 'Add a drug', exact: true })).toBeVisible();
-    await page.goBack();
-    await expect(plan).toBeVisible();
-    await page.goto(futureUrl);
-    await page.goBack();
-    await expect(plan).toBeVisible();
-    await launcher(page).click();
-    const amount = sheet(page).getByRole('textbox', { name: 'Dose (mg)', exact: true });
-    await amount.fill('3');
+for (const draft of ['an entered dose', 'a retained patch rate'] as const) {
+    test(`Forward directly to another document warns while Quick Log has ${draft}`, async ({ page }) => {
+        const futureUrl = 'http://future.example.test/';
+        await page.route(futureUrl, route =>
+            route.fulfill({ contentType: 'text/html', body: '<title>Future document</title><p>Future document</p>' }),
+        );
+        await page.goto('/');
+        const appUrl = page.url();
+        const plan = page.getByRole('button', { name: 'Medication plan', exact: true });
+        await plan.click();
+        await expect(page.getByRole('region', { name: 'Add a drug', exact: true })).toBeVisible();
+        await page.goBack();
+        await expect(plan).toBeVisible();
+        await page.goto(futureUrl);
+        await page.goBack();
+        await expect(plan).toBeVisible();
+        await launcher(page).click();
+        const dialog = sheet(page);
+        const amount = dialog.getByRole('textbox', { name: 'Dose (mg)', exact: true });
+        const rate = dialog.getByRole('textbox', { name: /^Rate / });
+        if (draft === 'a retained patch rate') {
+            const route = dialog.getByRole('button', { name: /^Route / });
+            await route.click();
+            await dialog.getByRole('option', { name: 'Patch apply', exact: true }).click();
+            await route.click();
+            await rate.fill('50');
+            await dialog.getByRole('tab', { name: 'Total dose (mg)', exact: true }).click();
+            await expect(amount).toHaveValue('');
+        } else await amount.fill('3');
 
-    const warning = page.waitForEvent('dialog', { timeout: 5000 }).then(async dialog => {
-        expect(dialog.type()).toBe('beforeunload');
-        await dialog.dismiss();
+        const warning = page.waitForEvent('dialog', { timeout: 5000 }).then(async dialog => {
+            expect(dialog.type()).toBe('beforeunload');
+            await dialog.dismiss();
+        });
+        // The canceled traversal never commits a new document.
+        await page.evaluate(() => history.forward());
+        await warning;
+        await expect(page).toHaveURL(appUrl);
+        if (draft === 'a retained patch rate') {
+            await dialog.getByRole('tab', { name: /^Rate / }).click();
+            await expect(rate).toHaveValue('50');
+        } else await expect(amount).toHaveValue('3');
+        await page.keyboard.press('Escape');
+        await expect(sheet(page)).toHaveCount(0);
+
+        let warningAfterClose: string | undefined;
+        page.once('dialog', async dialog => {
+            warningAfterClose = dialog.type();
+            await dialog.accept();
+        });
+        await page.goForward();
+        await expect(page).toHaveURL(futureUrl);
+        expect(warningAfterClose).toBeUndefined();
     });
-    // The canceled traversal never commits a new document.
-    await page.evaluate(() => history.forward());
-    await warning;
-    await expect(page).toHaveURL(appUrl);
-    await expect(amount).toHaveValue('3');
-    await page.keyboard.press('Escape');
-    await expect(sheet(page)).toHaveCount(0);
-    await page.goForward();
-    await expect(page).toHaveURL(futureUrl);
-});
+}
 
 test('ordinary Back can reach the first browser entry when Quick Log is closed', async ({ page }) => {
     await page.goto('/');

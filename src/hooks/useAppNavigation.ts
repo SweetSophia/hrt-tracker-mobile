@@ -189,7 +189,9 @@ export interface NavigationSession {
 }
 
 type NavigationIntent = { kind: 'page' | 'tab'; view: ViewKey };
-type PendingNavigation = NavigationIntent | { kind: 'land'; view: ViewKey; direction: Direction; how: ViewMove };
+type PendingNavigation = (NavigationIntent | { kind: 'land'; view: ViewKey; direction: Direction; how: ViewMove }) & {
+    retriedRoot?: boolean;
+};
 
 export const useAppNavigation = (user: any, session?: UiSession, onLeaveView?: () => void) => {
     const { t } = useTranslation();
@@ -397,13 +399,20 @@ export const useAppNavigation = (user: any, session?: UiSession, onLeaveView?: (
             return true;
         };
 
-        const onStalled = () => {
+        const onStalled = (event: Event) => {
+            const next = pending.current;
+            if (!next) return;
             const entry = readNavEntry();
-            if (!entry || entry.depth < 0 || entry.overlay || entry.view !== viewRef.current) {
-                pending.current = null;
+            if (entry?.depth === -1 && !next.retriedRoot && resumeFromRootBackstop()) {
+                next.retriedRoot = true;
                 return;
             }
-            resumePending(entry);
+            const atDestination = (event as CustomEvent<{ atDestination: boolean }>).detail?.atDestination;
+            if (atDestination && entry && entry.depth >= 0 && !entry.overlay && entry.view === viewRef.current) {
+                resumePending(entry);
+            } else {
+                pending.current = null;
+            }
         };
 
         const onPop = () => {
@@ -480,6 +489,7 @@ export const useAppNavigation = (user: any, session?: UiSession, onLeaveView?: (
         currentView,
         isViewActive: (view: ViewKey) =>
             currentView === view && viewRef.current === view && pendingViewUpdates.current === 0 && !isSteppingBack(),
+        hasPendingNavigation: () => pending.current !== null,
         /** The tab to light: the view's own, or the one it was opened under. */
         currentTab: openedUnder ? tabForView(openedUnder) : tabForView(currentView),
         transitionDirection,

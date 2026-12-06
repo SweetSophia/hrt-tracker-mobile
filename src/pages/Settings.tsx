@@ -2,7 +2,7 @@ import { HELP_CATEGORIES, visibleHelpCategories } from '../content/help/catalog'
 import { readHelpPlatform } from '../content/help/platform';
 import { getBuildTarget, getCapabilities } from '../platform/runtime';
 import { MOBILE_PROJECT_REPOSITORY, WEB_PROJECT_REPOSITORY } from '../data/projectRepositories';
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Bookmark, ChevronRight, Sliders, Database, Info } from '../components/icons';
 import { Lang } from '../i18n/translations';
 import { AppTheme } from '../constants';
@@ -19,10 +19,14 @@ import type { AndroidUpdates } from '../hooks/useAndroidUpdates';
 import type { AndroidDoseReminders } from '../hooks/useAndroidDoseReminders';
 import {
     isOverlayHistoryEvent,
+    isOverlayTraversing,
+    isSteppingBack,
     navDepth,
+    OVERLAY_TRAVERSAL_STALLED,
     pushNavEntry,
     readNavEntry,
     replaceNavEntry,
+    resumeFromRootBackstop,
     stepBack,
     TAB_RESELECT,
 } from '../hooks/navHistory';
@@ -372,6 +376,7 @@ const Settings: React.FC<SettingsProps> = ({
     const showHelp = helpTopics.length > 0;
     const [cat, setCat] = useState<SettingsCat>(_savedCat === 'help' && !showHelp ? 'general' : _savedCat);
     const [mobileView, setMobileView] = useState<MobileView>(() => mobileViewFromHistory(showHelp));
+    const pendingMobileCat = useRef<SettingsCat | null>(null);
     // A hint, not a countdown: the row is read when Settings opens. The page
     // behind it always has the live status.
     const [voteClosed] = useState(() => voteStatusAt(Math.floor(Date.now() / 1000)) === 'closed');
@@ -381,13 +386,21 @@ const Settings: React.FC<SettingsProps> = ({
         setCat(c);
     };
 
-    const enterMobileCat = (c: SettingsCat) => {
+    const openMobileCat = useCallback((c: SettingsCat) => {
         _savedCat = c;
         setCat(c);
         setMobileView(c);
         const entry = readNavEntry();
         if (entry?.cat) replaceNavEntry('settings', entry.depth, c);
         else pushNavEntry('settings', navDepth() + 1, c);
+    }, []);
+
+    const enterMobileCat = (c: SettingsCat) => {
+        if (resumeFromRootBackstop() || isOverlayTraversing()) {
+            pendingMobileCat.current = c;
+            return;
+        }
+        openMobileCat(c);
     };
 
     const exitMobileCat = () => leaveMobileCat(setMobileView);
@@ -395,20 +408,43 @@ const Settings: React.FC<SettingsProps> = ({
     // The system Back (or Forward) moving between the list and a category,
     // and the Settings tab tapped again while a category is open.
     useEffect(() => {
+        const syncMobileView = () => {
+            const entry = readNavEntry();
+            if (entry?.view === 'settings' && !entry.overlay) setMobileView(mobileViewFromHistory(showHelp));
+        };
+        const resumeMobileCat = () => {
+            const next = pendingMobileCat.current;
+            if (!next || isOverlayTraversing() || isSteppingBack()) return false;
+            pendingMobileCat.current = null;
+            const entry = readNavEntry();
+            if (entry?.view !== 'settings' || entry.depth !== 0 || entry.overlay) return false;
+            openMobileCat(next);
+            return true;
+        };
         const onPop = () => {
-            if (isOverlayHistoryEvent()) return;
-            if (readNavEntry()?.view === 'settings') setMobileView(mobileViewFromHistory(showHelp));
+            if (resumeMobileCat() || isOverlayHistoryEvent()) return;
+            syncMobileView();
+        };
+        const onStalled = (event: Event) => {
+            const atDestination = (event as CustomEvent<{ atDestination: boolean }>).detail?.atDestination;
+            if (atDestination && resumeMobileCat()) return;
+            pendingMobileCat.current = null;
+            syncMobileView();
         };
         const onReselect = (e: Event) => {
-            if ((e as CustomEvent<{ view: string }>).detail?.view === 'settings') leaveMobileCat(setMobileView);
+            if ((e as CustomEvent<{ view: string }>).detail?.view !== 'settings') return;
+            pendingMobileCat.current = null;
+            leaveMobileCat(setMobileView);
         };
         window.addEventListener('popstate', onPop);
+        window.addEventListener(OVERLAY_TRAVERSAL_STALLED, onStalled);
         window.addEventListener(TAB_RESELECT, onReselect);
         return () => {
             window.removeEventListener('popstate', onPop);
+            window.removeEventListener(OVERLAY_TRAVERSAL_STALLED, onStalled);
             window.removeEventListener(TAB_RESELECT, onReselect);
         };
-    }, [showHelp]);
+    }, [openMobileCat, showHelp]);
 
     const navTo = (fn: () => void, forCat: SettingsCat) => {
         _savedCat = forCat;

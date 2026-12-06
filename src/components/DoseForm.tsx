@@ -216,6 +216,8 @@ const DoseForm: React.FC<DoseFormProps> = ({
     const [customHoldInput, setCustomHoldInput] = useState<string>('10');
     const [customHoldValue, setCustomHoldValue] = useState<number>(10);
     const [lastEditedField, setLastEditedField] = useState<'raw' | 'bio'>('bio');
+    const [draftInitialization, setDraftInitialization] = useState(0);
+    const initialDraft = useRef<{ initialization: number; values: string } | null>(null);
 
     const slExtras = useMemo(() => {
         if (route !== Route.sublingual) return null;
@@ -412,6 +414,7 @@ const DoseForm: React.FC<DoseFormProps> = ({
             if (last) fillFrom(last, false);
         }
 
+        if (onDraftPresenceChange) setDraftInitialization(value => value + 1);
         // Use timeout to allow state to settle
         const timer = setTimeout(() => {
             isInitializingRef.current = false;
@@ -488,8 +491,33 @@ const DoseForm: React.FC<DoseFormProps> = ({
     const patchWearH = patchWear.kind === 'number' && patchWear.value > 0 ? patchWear.value * 24 : 0;
     const customHold = parseRecordDecimal(customHoldInput, locale);
     const hasCustomHold = route === Route.sublingual && useCustomTheta;
-    const hasDoseDraft = route === Route.patchRemove || amount.kind !== 'empty';
-    useLayoutEffect(() => onDraftPresenceChange?.(hasDoseDraft), [hasDoseDraft, onDraftPresenceChange]);
+    // Include the other amount field, retained patch values, and edits made
+    // before entering any amount. Prefilled values are the baseline.
+    const draftValues = onDraftPresenceChange
+        ? JSON.stringify([
+              dateStr,
+              route,
+              ester,
+              rawDose,
+              e2Dose,
+              patchMode,
+              patchRate,
+              patchWearDays,
+              replacePreviousPatch,
+              gelSite,
+              slTier,
+              useCustomTheta,
+              customHoldInput,
+              templateName,
+          ])
+        : null;
+    useLayoutEffect(() => {
+        if (draftValues === null) return;
+        if (initialDraft.current?.initialization !== draftInitialization) {
+            initialDraft.current = { initialization: draftInitialization, values: draftValues };
+        }
+        onDraftPresenceChange?.(draftValues !== initialDraft.current.values);
+    }, [draftInitialization, draftValues, onDraftPresenceChange]);
     const malformedField: DoseErrorField | null =
         (route !== Route.patchRemove && amount.kind === 'invalid') || !Number.isFinite(savedDoseMG)
             ? amountField

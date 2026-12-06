@@ -261,8 +261,17 @@ const AppContent = ({ session }: { session: UiSession }) => {
     const cancelScreenExport = useCallback(() => {
         pendingScreenExport.current?.abort();
     }, []);
-    const { currentView, currentTab, move, handleViewChange, handleTabSelect, mainScrollRef, navItems, isViewActive } =
-        useAppNavigation(user, session, cancelScreenExport);
+    const {
+        currentView,
+        currentTab,
+        move,
+        handleViewChange,
+        handleTabSelect,
+        mainScrollRef,
+        navItems,
+        isViewActive,
+        hasPendingNavigation,
+    } = useAppNavigation(user, session, cancelScreenExport);
     // Cancel work tied to the outgoing screen when a view update commits or
     // record scope changes unmount this component.
     useLayoutEffect(() => cancelScreenExport, [cancelScreenExport, currentView]);
@@ -1453,6 +1462,11 @@ const AppContent = ({ session }: { session: UiSession }) => {
                             <WeightSettings
                                 weight={weight}
                                 onSave={setWeight}
+                                onSaved={() => {
+                                    if (isViewActive('settings-weight') && !hasPendingNavigation()) {
+                                        handleViewChange('settings');
+                                    }
+                                }}
                                 onBack={() => handleViewChange('settings')}
                             />
                         )}

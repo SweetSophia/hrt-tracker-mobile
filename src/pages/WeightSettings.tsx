@@ -9,10 +9,11 @@ import { useTranslation } from '../contexts/LanguageContext';
 interface WeightSettingsProps {
     weight: number;
     onSave: (weight: number) => Promise<boolean>;
+    onSaved: () => void;
     onBack: () => void;
 }
 
-const WeightSettings: React.FC<WeightSettingsProps> = ({ weight, onSave, onBack }) => {
+const WeightSettings: React.FC<WeightSettingsProps> = ({ weight, onSave, onSaved, onBack }) => {
     const isMounted = useMounted();
     const { t } = useTranslation();
     const savedWeight = String(weight);
@@ -73,7 +74,7 @@ const WeightSettings: React.FC<WeightSettingsProps> = ({ weight, onSave, onBack 
             setInvalidSubmission({ keepInputFocus });
             return;
         }
-        if ((await onSave(parseFloat(weightStr))) && isMounted()) onBack();
+        if ((await onSave(parseFloat(weightStr))) && isMounted()) onSaved();
     };
 
     return (

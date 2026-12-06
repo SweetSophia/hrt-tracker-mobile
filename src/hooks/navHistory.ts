@@ -30,6 +30,8 @@ export interface NavEntry {
     overlay?: 'quick-log';
     /** The app's base has a Back entry below it. 'previous' means Back can leave the app from there. */
     rootBackstop?: 'first' | 'previous';
+    /** A root created by this version before it has any app Forward route. */
+    freshRoot?: true;
 }
 
 /** The current entry, or null when it isn't one the app wrote. */
@@ -94,8 +96,10 @@ export const pushNavEntry = (
 };
 
 export const replaceNavEntry = (view: ViewKey, depth: number, cat?: string) => {
-    const rootBackstop = readNavEntry()?.rootBackstop;
-    shownEntry = { hrtNav: 1, view, depth, cat, rootBackstop };
+    const current = readNavEntry();
+    const rootBackstop = current?.rootBackstop;
+    const freshRoot = depth === 0 && (!current || current.freshRoot) ? true : undefined;
+    shownEntry = { hrtNav: 1, view, depth, cat, rootBackstop, freshRoot };
     window.history.replaceState(shownEntry, '');
     shownDepth = depth;
     shownOverlay = undefined;
@@ -113,9 +117,9 @@ type BrowserNavigation = {
     entries(): readonly { sameDocument: boolean; url: string | null }[];
 };
 
-const hasSameDocumentForward = () => {
+const mayHaveLegacyForward = (entry: NavEntry | null) => {
     const navigation = (window as Window & { navigation?: BrowserNavigation }).navigation;
-    if (!navigation?.currentEntry) return observedLegacyForward;
+    if (!navigation?.currentEntry) return observedLegacyForward || (!!entry && !entry.freshRoot);
     const next = navigation.entries()[navigation.currentEntry.index + 1];
     return next?.sameDocument && next.url === window.location.href;
 };
@@ -127,19 +131,32 @@ window.addEventListener('pagehide', () => {
 const setOverlayBase = (entry: NavEntry | null) => {
     overlayBase = entry;
     // Older route stacks can already have an app Forward entry. Preserve it.
-    if ((entry?.depth ?? 0) !== 0 || entry?.rootBackstop || hasSameDocumentForward()) return;
+    if ((entry?.depth ?? 0) !== 0 || entry?.rootBackstop || mayHaveLegacyForward(entry)) return;
     shownRootBackstop = ensureRootBackstop(entry ?? { hrtNav: 1, view: 'home', depth: 0 });
     shownEntry = readNavEntry();
     shownDepth = 0;
     shownOverlay = undefined;
 };
 
+const notifyTraversalStalled = (atDestination: boolean) => {
+    window.dispatchEvent(new CustomEvent(OVERLAY_TRAVERSAL_STALLED, { detail: { atDestination } }));
+};
+
+const matchesDestination = (entry: NavEntry | null, depth: number, expected: NavEntry | null) =>
+    entry?.depth === depth &&
+    (!expected ||
+        (entry.view === expected.view &&
+            entry.cat === expected.cat &&
+            entry.under === expected.under &&
+            entry.overlay === expected.overlay &&
+            entry.rootBackstop === expected.rootBackstop));
+
 const stepOffOverlay = () => {
     pendingOverlayStepBack = true;
     overlayStepTimer = window.setTimeout(() => {
         pendingOverlayStepBack = false;
         queuedStepBack = 0;
-        window.dispatchEvent(new Event(OVERLAY_TRAVERSAL_STALLED));
+        notifyTraversalStalled(matchesDestination(readNavEntry(), 0, null));
     }, 1000);
     window.history.go(-1);
 };
@@ -154,7 +171,7 @@ const traverseToDepth = (destination: number, entry: NavEntry | null = null) => 
         bounceDestination = null;
         bounceEntry = null;
         queuedStepBack = 0;
-        window.dispatchEvent(new Event(OVERLAY_TRAVERSAL_STALLED));
+        notifyTraversalStalled(matchesDestination(readNavEntry(), destination, entry));
     }, 1000);
     window.history.go(delta);
 };
@@ -217,14 +234,7 @@ window.addEventListener('popstate', () => {
     // 1) Return leg of bouncing a user Back/Forward straight back to the active entry.
     if (bounceDestination !== null) {
         overlayHistoryEvent = true;
-        const samePage =
-            !bounceEntry ||
-            (current?.view === bounceEntry.view &&
-                current.cat === bounceEntry.cat &&
-                current.under === bounceEntry.under &&
-                current.overlay === bounceEntry.overlay &&
-                current.rootBackstop === bounceEntry.rootBackstop);
-        if (shownDepth === bounceDestination && samePage) {
+        if (matchesDestination(current, bounceDestination, bounceEntry)) {
             bounceDestination = null;
             bounceEntry = null;
             window.clearTimeout(bounceTimer);
