@@ -9,14 +9,26 @@ import { runViewMove, type ViewMove } from '../motion/viewMove';
 import { useTranslation } from '../contexts/LanguageContext';
 import { getCapabilities } from '../platform/runtime';
 import {
+    claimNavigationIntent,
+    currentTraversalTarget,
     depthLeft,
+    isLatestNavigationIntent,
+    isOverlayActive,
+    isOverlayHistoryEvent,
+    isOverlayTraversing,
     isSteppingBack,
     navDepth,
+    OVERLAY_TRAVERSAL_STALLED,
     pushNavEntry,
     readNavEntry,
     replaceNavEntry,
+    resumeFromRootBackstop,
+    retryOverlayTarget,
     stepBack,
     TAB_RESELECT,
+    type NavEntry,
+    type OverlayTraversalStalledDetail,
+    type TraversalTarget,
 } from './navHistory';
 
 export type ViewKey =
@@ -183,6 +195,27 @@ export interface NavigationSession {
     openedUnder: ViewKey | null;
 }
 
+type NavigationIntent = { kind: 'page' | 'tab'; view: ViewKey };
+type OriginMatch = {
+    view: ViewKey;
+    depth: number;
+    cat?: string;
+    under?: ViewKey;
+};
+type PendingNavigation = (
+    | (NavigationIntent & { origin?: OriginMatch; target?: TraversalTarget | null })
+    | { kind: 'land'; view: ViewKey; direction: Direction; how: ViewMove; target?: TraversalTarget | null }
+) & {
+    seq?: number;
+    retriedRoot?: boolean;
+};
+
+const matchesOrigin = (entry: NavEntry, origin: OriginMatch) =>
+    availableView(entry.view) === origin.view &&
+    entry.depth === origin.depth &&
+    entry.cat === origin.cat &&
+    entry.under === origin.under;
+
 export const useAppNavigation = (user: any, session?: UiSession, onLeaveView?: () => void) => {
     const { t } = useTranslation();
 
@@ -203,18 +236,18 @@ export const useAppNavigation = (user: any, session?: UiSession, onLeaveView?: (
         }, 60_000);
         return () => window.clearInterval(id);
     }, []);
-    const mainScrollRef = useRef<HTMLDivElement>(null);
+    const mainScrollRef = useRef<HTMLElement>(null);
     // The latest accepted view, even while its transition is waiting to render.
     const viewRef = useRef<ViewKey>(currentView);
+    const openedUnderRef = useRef<ViewKey | null>(openedUnder);
     // Back and Forward can both be accepted before either transition applies.
     const pendingViewUpdates = useRef(0);
     // How far down each page was when it was last left, and whether the move
     // under way goes back to one, so Back lands where you were, not at the top.
     const scrollTops = useRef<Partial<Record<ViewKey, number>>>({});
     const restoreScroll = useRef(false);
-    // A move waiting for history.go to step back to the base entry first: a
-    // tab, or a jump to a page under another tab.
-    const pending = useRef<{ view: ViewKey; direction: Direction; how: ViewMove } | null>(null);
+    // A link waiting for the actual entry, or a move waiting for the base.
+    const pending = useRef<PendingNavigation | null>(null);
 
     // --- Actions ---
     const show = useCallback(
@@ -225,6 +258,7 @@ export const useAppNavigation = (user: any, session?: UiSession, onLeaveView?: (
             const el = mainScrollRef.current;
             if (el) scrollTops.current[viewRef.current] = el.scrollTop;
             viewRef.current = view;
+            openedUnderRef.current = under ?? null;
             restoreScroll.current = restore;
             pendingViewUpdates.current += 1;
             runViewMove(
@@ -262,68 +296,92 @@ export const useAppNavigation = (user: any, session?: UiSession, onLeaveView?: (
         [show],
     );
 
-    // While a step back is still on its way, the entry it leaves is still the
-    // current one, so the move waits in `pending` and popstate carries it on.
-    const jump = (view: ViewKey, direction: Direction, how: ViewMove = 'fade') => {
-        const depth = navDepth();
-        if (depth > 0 || isSteppingBack()) {
-            onLeaveView?.();
-            pending.current = { view, direction, how };
-            stepBack(depth);
-        } else {
-            land(view, direction, how);
+    // A jump between stacks waits for browser history to reach the base.
+    const jump = useCallback(
+        (view: ViewKey, direction: Direction, how: ViewMove = 'fade', seq?: number) => {
+            const depth = navDepth();
+            if (depth > 0 || isSteppingBack()) {
+                onLeaveView?.();
+                pending.current = { kind: 'land', view, direction, how, seq };
+                stepBack(depth);
+            } else {
+                land(view, direction, how);
+            }
+        },
+        [land, onLeaveView],
+    );
+
+    const follow = useCallback(
+        ({ kind, view }: NavigationIntent, from: ViewKey, depth: number, seq?: number) => {
+            view = availableView(view);
+            if (kind === 'tab') {
+                const intentSeq = seq ?? claimNavigationIntent();
+                if (view !== from) {
+                    jump(view, directionOf(from, view), 'none', intentSeq);
+                } else {
+                    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+                    mainScrollRef.current?.scrollTo({ top: 0, behavior: reduce ? 'auto' : 'smooth' });
+                    window.dispatchEvent(new CustomEvent(TAB_RESELECT, { detail: { view, seq: intentSeq } }));
+                }
+                return;
+            }
+
+            if (view === from || isSteppingBack()) return;
+            const intentSeq = seq ?? claimNavigationIntent();
+            // A page's Back arrow traverses to its parent, keeping Forward intact.
+            if (depth > 0 && parentOf(from) === view) {
+                onLeaveView?.();
+                stepBack();
+                return;
+            }
+            if (parentOf(view) === from) {
+                pushNavEntry(view, depth + 1);
+                show(view, 'forward', false, undefined, 'push');
+                return;
+            }
+            if (ALSO_UNDER[view] === from) {
+                pushNavEntry(view, depth + 1, undefined, from);
+                show(view, 'forward', false, from, 'push');
+                return;
+            }
+            // A sibling page takes over the entry at the same level.
+            if (depth > 0 && parentOf(view) !== undefined && parentOf(view) === parentOf(from)) {
+                replaceNavEntry(view, depth);
+                show(view, directionOf(from, view), false);
+                return;
+            }
+            jump(view, directionOf(from, view), 'fade', intentSeq);
+        },
+        [jump, onLeaveView, show],
+    );
+
+    const startNavigation = (intent: NavigationIntent) => {
+        const existingTarget = currentTraversalTarget();
+        if (existingTarget || resumeFromRootBackstop()) {
+            const seq = claimNavigationIntent();
+            const target = existingTarget ?? currentTraversalTarget();
+            const origin: OriginMatch | undefined =
+                intent.kind === 'page'
+                    ? target?.entry
+                        ? {
+                              view: availableView(target.entry.view),
+                              depth: target.entry.depth,
+                              cat: target.entry.cat,
+                              under: target.entry.under,
+                          }
+                        : {
+                              view: viewRef.current,
+                              depth: target?.depth ?? 0,
+                          }
+                    : undefined;
+            pending.current = { ...intent, seq, target, origin };
+            return;
         }
+        follow(intent, viewRef.current, navDepth());
     };
 
-    /** Every way to another view from inside a page: a row that opens a page, a page's back arrow, a link across. */
-    const handleViewChange = (view: ViewKey) => {
-        view = availableView(view);
-        const from = viewRef.current;
-        if (view === from || isSteppingBack()) return;
-        const depth = navDepth();
-        // Up to the page this one was opened from: back through history, so
-        // the entry pushed on the way in goes with it, and popstate shows it.
-        if (depth > 0 && parentOf(from) === view) {
-            onLeaveView?.();
-            stepBack();
-            return;
-        }
-        if (parentOf(view) === from) {
-            pushNavEntry(view, depth + 1);
-            show(view, 'forward', false, undefined, 'push');
-            return;
-        }
-        if (ALSO_UNDER[view] === from) {
-            pushNavEntry(view, depth + 1, undefined, from);
-            show(view, 'forward', false, from, 'push');
-            return;
-        }
-        // A sibling page sits at the same level, so it takes over the entry.
-        if (depth > 0 && parentOf(view) !== undefined && parentOf(view) === parentOf(from)) {
-            replaceNavEntry(view, depth);
-            show(view, directionOf(from, view), false);
-            return;
-        }
-        jump(view, directionOf(from, view));
-    };
-
-    /**
-     * The sidebar and the bottom bar. A tab opens on its own page, whatever was
-     * open inside it before, the way a phone's tab bar behaves. Tapping the tab
-     * already showing goes back to its top: the scroller, and through
-     * TAB_RESELECT any level the page keeps of its own.
-     */
-    const handleTabSelect = (tab: ViewKey) => {
-        tab = availableView(tab);
-        // A menu switches at once: no cross-fade, nothing slides.
-        if (tab !== viewRef.current) {
-            jump(tab, directionOf(viewRef.current, tab), 'none');
-            return;
-        }
-        const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-        mainScrollRef.current?.scrollTo({ top: 0, behavior: reduce ? 'auto' : 'smooth' });
-        window.dispatchEvent(new CustomEvent(TAB_RESELECT, { detail: { view: tab } }));
-    };
+    const handleViewChange = (view: ViewKey) => startNavigation({ kind: 'page', view });
+    const handleTabSelect = (view: ViewKey) => startNavigation({ kind: 'tab', view });
 
     const resuming = useRef(!!session?.getNavigation());
     useEffect(() => {
@@ -339,6 +397,13 @@ export const useAppNavigation = (user: any, session?: UiSession, onLeaveView?: (
             appBackOwners,
             () => {
                 if (isSteppingBack()) return true;
+                if (isOverlayTraversing()) {
+                    if (navDepth() > 1) {
+                        onLeaveView?.();
+                        stepBack();
+                    }
+                    return true;
+                }
                 if (navDepth() <= 0) return false;
                 onLeaveView?.();
                 stepBack();
@@ -353,33 +418,110 @@ export const useAppNavigation = (user: any, session?: UiSession, onLeaveView?: (
     // than leave them there for Back to replay. `pending` also keeps this from
     // stepping back twice should it ever run twice (a remount, or Strict Mode).
     useEffect(() => {
+        const returningToBase = resumeFromRootBackstop();
         if (resuming.current || pending.current) return;
         const depth = navDepth();
-        if (depth > 0) {
-            pending.current = { view: 'home', direction: 'forward', how: 'none' };
-            stepBack(depth);
+        if (returningToBase || depth > 0) {
+            pending.current = { kind: 'land', view: 'home', direction: 'forward', how: 'none' };
+            if (!returningToBase) stepBack(depth);
         } else {
             replaceNavEntry('home', 0);
         }
     }, []);
 
     useEffect(() => {
-        const onPop = () => {
-            const entry = readNavEntry();
-            // Not an entry the app wrote: left to the /share route check in App.
-            if (!entry) return;
-            const next = pending.current;
-            if (next) {
-                // A tab tapped while a single step back was landing is still
-                // above the base entry; carry on down before landing it.
-                if (entry.depth > 0) {
-                    stepBack(entry.depth);
-                    return;
+        const isOrphanedForward = (entry: NavEntry) => {
+            const left = depthLeft();
+            return entry.depth > left && parentOf(entry.view) !== viewRef.current && entry.under !== viewRef.current;
+        };
+
+        const reconcileToEntry = (entry: NavEntry | null) => {
+            if (!entry || entry.overlay) return;
+            if (entry.depth < 0) {
+                const rootTab = openedUnderRef.current
+                    ? tabForView(openedUnderRef.current)
+                    : tabForView(viewRef.current);
+                if (rootTab !== viewRef.current) {
+                    show(rootTab, directionOf(viewRef.current, rootTab), true, undefined, 'pop');
                 }
-                pending.current = null;
-                land(next.view, next.direction, next.how);
                 return;
             }
+            const targetView = availableView(entry.view);
+            if (targetView === viewRef.current) return;
+            // Same invariant as onPop: do not render an orphaned Forward entry
+            // left over from a stack this tab replaced.
+            if (isOrphanedForward(entry)) {
+                stepBack(entry.depth - depthLeft());
+                return;
+            }
+            const from = viewRef.current;
+            const how: ViewMove =
+                parentOf(from) === targetView || ALSO_UNDER[from] === targetView
+                    ? 'pop'
+                    : parentOf(targetView) === from || entry.under === from
+                      ? 'push'
+                      : 'fade';
+            show(targetView, directionOf(from, targetView), true, entry.under, how);
+        };
+
+        const resumePending = (entry: NavEntry) => {
+            const next = pending.current;
+            if (!next) return false;
+            if (next.seq !== undefined && !isLatestNavigationIntent(next.seq)) {
+                pending.current = null;
+                return false;
+            }
+            if (next.kind === 'page' && next.origin && !matchesOrigin(entry, next.origin)) {
+                pending.current = null;
+                return false;
+            }
+            if (next.kind === 'land' && entry.depth > 0) {
+                stepBack(entry.depth);
+                return true;
+            }
+            pending.current = null;
+            if (next.kind === 'land') land(next.view, next.direction, next.how);
+            else follow(next, availableView(entry.view), entry.depth, next.seq);
+            return true;
+        };
+
+        const onStalled = (event: Event) => {
+            const entry = readNavEntry();
+            const detail = (event as CustomEvent<OverlayTraversalStalledDetail>).detail;
+            const next = pending.current;
+            if (isOverlayActive()) {
+                // Keep the underlying page (and any unsaved draft) mounted while
+                // Quick Log is still open; only step back off an orphaned Forward.
+                if (entry && entry.depth >= 0 && !entry.overlay && isOrphanedForward(entry)) {
+                    stepBack(entry.depth - depthLeft());
+                }
+                return;
+            }
+            if (!next) {
+                reconcileToEntry(entry);
+                return;
+            }
+            if (next.seq !== undefined && !isLatestNavigationIntent(next.seq)) {
+                pending.current = null;
+                reconcileToEntry(entry);
+                return;
+            }
+            if (entry?.depth === -1 && !next.retriedRoot && retryOverlayTarget(next.target ?? detail?.target ?? null)) {
+                next.retriedRoot = true;
+                return;
+            }
+            if (detail?.atDestination && entry && entry.depth >= 0 && !entry.overlay && resumePending(entry)) {
+                return;
+            }
+            pending.current = null;
+            reconcileToEntry(entry);
+        };
+
+        const onPop = () => {
+            if (isOverlayHistoryEvent() && (!pending.current || isOverlayTraversing() || isSteppingBack())) return;
+            const entry = readNavEntry();
+            if (!entry || entry.depth < 0 || entry.overlay) return;
+            if (resumePending(entry)) return;
             if (entry.view === viewRef.current) return;
             // A Forward lands only on a page opened from the one showing. Any
             // other was left above the base entry before a tab took its place
@@ -402,8 +544,12 @@ export const useAppNavigation = (user: any, session?: UiSession, onLeaveView?: (
             show(entry.view, directionOf(from, entry.view), true, entry.under, how);
         };
         window.addEventListener('popstate', onPop);
-        return () => window.removeEventListener('popstate', onPop);
-    }, [land, show]);
+        window.addEventListener(OVERLAY_TRAVERSAL_STALLED, onStalled);
+        return () => {
+            window.removeEventListener('popstate', onPop);
+            window.removeEventListener(OVERLAY_TRAVERSAL_STALLED, onStalled);
+        };
+    }, [follow, land, show]);
 
     // The scroller is keyed on the view, so every page mounts at the top, which
     // is right for a page opened or a tab switched to. Coming back, the page
@@ -445,6 +591,7 @@ export const useAppNavigation = (user: any, session?: UiSession, onLeaveView?: (
         currentView,
         isViewActive: (view: ViewKey) =>
             currentView === view && viewRef.current === view && pendingViewUpdates.current === 0 && !isSteppingBack(),
+        hasPendingNavigation: () => pending.current !== null,
         /** The tab to light: the view's own, or the one it was opened under. */
         currentTab: openedUnder ? tabForView(openedUnder) : tabForView(currentView),
         transitionDirection,

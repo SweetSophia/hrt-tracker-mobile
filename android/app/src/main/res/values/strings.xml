@@ -1,7 +1,8 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
-    <string name="app_name">HRT Tracker Prototype</string>
-    <string name="title_activity_main">HRT Tracker Prototype</string>
+    <string name="app_name">@string/app_name_miao</string>
+    <string name="title_activity_main">@string/app_name</string>
+    <string name="app_name_miao">MiaoTracker</string>
     <string name="package_name">org.askarys.hrttracker.spike</string>
     <string name="custom_url_scheme">org.askarys.hrttracker.spike</string>
 </resources>

@@ -16,7 +16,9 @@ const ExportSettings: React.FC<ExportSettingsProps> = ({ onBack, ...exportProps 
             <PageHeader onBack={onBack} title={t('export.title')} />
 
             <div className={PAGE_COLUMN}>
-                <ExportSection {...exportProps} />
+                <div className="glass-lens px-4 py-2">
+                    <ExportSection {...exportProps} />
+                </div>
             </div>
         </div>
     );

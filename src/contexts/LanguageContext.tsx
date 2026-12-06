@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect } from 'react';
+import React, { createContext, useContext, useLayoutEffect } from 'react';
 import { TRANSLATIONS, Lang } from '../i18n/translations';
 import { isLangCode } from '../i18n/languages';
 import { usePortablePreference } from './RecordsContext';
@@ -60,8 +60,9 @@ export const LanguageProvider = ({ children }: { children: React.ReactNode }) =>
     });
     setAppLocale(LANG_LOCALE[lang] ?? lang);
 
-    useEffect(() => {
-        document.title = (TRANSLATIONS as Record<string, Record<string, string>>)[lang]?.['app.title'] ?? 'HRT Tracker';
+    // Set the default before a page supplies a more specific accessible title.
+    useLayoutEffect(() => {
+        document.title = (TRANSLATIONS as Record<string, Record<string, string>>)[lang]?.['app.title'] ?? 'MiaoTracker';
         document.documentElement.lang = LANG_LOCALE[lang] ?? lang;
     }, [lang]);
 

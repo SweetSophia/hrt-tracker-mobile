@@ -1,8 +1,9 @@
 # Link preview picture
 
-`og.html` is the source of `public/og.png`, the 1200 by 630 picture shown when
-a link to hrt.mahiro.uk is shared (the `og:image` and `twitter:image` tags in
-`index.html`).
+`og.html` is the source of `public/og.png`, the 1200 by 630 MiaoTracker link preview.
+The `og:image` and `twitter:image` tags in `index.html` point to the public repository's copy
+so preview services can fetch the same image for any deployed origin. Update the image URL
+version in both tags when replacing the artwork.
 
 It follows the app's design system: the white page, the system type stack,
 `text` and `text-muted` for the words, axes and figures, `chart-grid` lines, and

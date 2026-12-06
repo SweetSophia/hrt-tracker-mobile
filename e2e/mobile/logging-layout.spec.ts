@@ -148,6 +148,9 @@ test('the date and model comparison fit inside a lab row at enlarged text size',
     const model = row.getByText(/Исходная модель \d/);
     await expect(model).toBeVisible();
     await expectFullText(row);
+    // Narrow phones must also leave room for the localized analyte name and time.
+    await page.setViewportSize({ width: 320, height: 800 });
+    await expectFullText(row);
     await expect
         .poll(() =>
             model.evaluate(el => {

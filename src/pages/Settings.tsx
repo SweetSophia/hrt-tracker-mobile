@@ -2,7 +2,7 @@ import { HELP_CATEGORIES, visibleHelpCategories } from '../content/help/catalog'
 import { readHelpPlatform } from '../content/help/platform';
 import { getBuildTarget, getCapabilities } from '../platform/runtime';
 import { MOBILE_PROJECT_REPOSITORY, WEB_PROJECT_REPOSITORY } from '../data/projectRepositories';
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Bookmark, ChevronRight, Sliders, Database, Info } from '../components/icons';
 import { Lang } from '../i18n/translations';
 import { AppTheme } from '../constants';
@@ -17,7 +17,23 @@ import { fill } from '../utils/regimenText';
 import { voteStatusAt } from '../../communityVote';
 import type { AndroidUpdates } from '../hooks/useAndroidUpdates';
 import type { AndroidDoseReminders } from '../hooks/useAndroidDoseReminders';
-import { navDepth, pushNavEntry, readNavEntry, replaceNavEntry, stepBack, TAB_RESELECT } from '../hooks/navHistory';
+import {
+    claimNavigationIntent,
+    isLatestNavigationIntent,
+    isOverlayActive,
+    isOverlayHistoryEvent,
+    isOverlayTraversing,
+    isSteppingBack,
+    navDepth,
+    OVERLAY_TRAVERSAL_STALLED,
+    pushNavEntry,
+    readNavEntry,
+    replaceNavEntry,
+    resumeFromRootBackstop,
+    stepBack,
+    TAB_RESELECT,
+    type OverlayTraversalStalledDetail,
+} from '../hooks/navHistory';
 
 interface SettingsProps {
     androidUpdates?: AndroidUpdates;
@@ -78,10 +94,12 @@ const rowValue = 'flex items-center gap-1 text-sm text-[var(--text-muted)]';
 const muted = 'text-[var(--text-muted)]';
 const on = 'text-[var(--text)]';
 
-const section = settingsSection;
+const section = `glass-lens px-4 py-1 ${settingsSection}`;
 
-/** The heading over a section of rows: sentence case, quiet, and close to its rows. Its own margin wins over the stack's gap below it. */
-const SectionHeading: React.FC<{ title: string }> = ({ title }) => <h2 className="group-heading mb-1">{title}</h2>;
+/** The heading over a section of rows: sentence case, quiet, and close to its rows. */
+const SectionHeading: React.FC<{ title: string }> = ({ title }) => (
+    <h2 className="group-heading mb-2! px-1">{title}</h2>
+);
 
 const NavRow: React.FC<{ label: string; value?: React.ReactNode; onClick: () => void; disabled?: boolean }> = ({
     label,
@@ -92,12 +110,12 @@ const NavRow: React.FC<{ label: string; value?: React.ReactNode; onClick: () => 
     <button
         onClick={onClick}
         disabled={disabled}
-        className={`${rowBase} ${rowBleed} disabled:opacity-45 disabled:cursor-not-allowed disabled:hover:bg-transparent`}
+        className={`${rowBase} ${rowBleed} flex-wrap gap-y-1 disabled:opacity-45 disabled:cursor-not-allowed disabled:hover:bg-transparent`}
     >
-        <span className={rowLabel}>{label}</span>
-        <span className={rowValue}>
-            {value}
-            <ChevronRight size={18} className="opacity-70 rtl:-scale-x-100" />
+        <span className={`${rowLabel} min-w-0 [overflow-wrap:break-word]`}>{label}</span>
+        <span className={`${rowValue} ms-auto min-w-0`}>
+            {value != null && <span className="min-w-0 text-end [overflow-wrap:break-word]">{value}</span>}
+            <ChevronRight size={18} className="shrink-0 opacity-70 rtl:-scale-x-100" />
         </span>
     </button>
 );
@@ -114,21 +132,23 @@ const SwitchRow: React.FC<{
 }> = ({ label, desc, checked, onChange, disabled }) => {
     const id = React.useId();
     return (
-        <div className={`${rowBase} cursor-default`}>
-            <label htmlFor={id} className="cursor-pointer">
+        <div className={`${rowBase} flex-wrap gap-y-2 cursor-default`}>
+            <label htmlFor={id} className="min-w-0 grow basis-[8rem] cursor-pointer [overflow-wrap:anywhere]">
                 <span className={`block ${rowLabel}`}>{label}</span>
                 <span id={`${id}-desc`} className={`block text-xs ${muted} mt-0.5`}>
                     {desc}
                 </span>
             </label>
-            <Switch
-                id={id}
-                checked={checked}
-                onChange={onChange}
-                label={label}
-                describedBy={`${id}-desc`}
-                disabled={disabled}
-            />
+            <div className="ms-auto flex shrink-0">
+                <Switch
+                    id={id}
+                    checked={checked}
+                    onChange={onChange}
+                    label={label}
+                    describedBy={`${id}-desc`}
+                    disabled={disabled}
+                />
+            </div>
         </div>
     );
 };
@@ -360,6 +380,7 @@ const Settings: React.FC<SettingsProps> = ({
     const showHelp = helpTopics.length > 0;
     const [cat, setCat] = useState<SettingsCat>(_savedCat === 'help' && !showHelp ? 'general' : _savedCat);
     const [mobileView, setMobileView] = useState<MobileView>(() => mobileViewFromHistory(showHelp));
+    const pendingMobileCat = useRef<{ cat: SettingsCat; seq: number; retriedRoot?: boolean } | null>(null);
     // A hint, not a countdown: the row is read when Settings opens. The page
     // behind it always has the live status.
     const [voteClosed] = useState(() => voteStatusAt(Math.floor(Date.now() / 1000)) === 'closed');
@@ -369,13 +390,23 @@ const Settings: React.FC<SettingsProps> = ({
         setCat(c);
     };
 
-    const enterMobileCat = (c: SettingsCat) => {
+    const openMobileCat = useCallback((c: SettingsCat) => {
         _savedCat = c;
         setCat(c);
         setMobileView(c);
         const entry = readNavEntry();
         if (entry?.cat) replaceNavEntry('settings', entry.depth, c);
         else pushNavEntry('settings', navDepth() + 1, c);
+    }, []);
+
+    const enterMobileCat = (c: SettingsCat) => {
+        if (isSteppingBack()) return;
+        const seq = claimNavigationIntent();
+        if (resumeFromRootBackstop() || isOverlayTraversing()) {
+            pendingMobileCat.current = { cat: c, seq };
+            return;
+        }
+        openMobileCat(c);
     };
 
     const exitMobileCat = () => leaveMobileCat(setMobileView);
@@ -383,19 +414,68 @@ const Settings: React.FC<SettingsProps> = ({
     // The system Back (or Forward) moving between the list and a category,
     // and the Settings tab tapped again while a category is open.
     useEffect(() => {
+        const syncMobileView = (includeBackstop = false) => {
+            const entry = readNavEntry();
+            if (!entry || entry.overlay) return;
+            if (entry.view === 'settings' && (includeBackstop || entry.depth >= 0)) {
+                setMobileView(mobileViewFromHistory(showHelp));
+            } else if (includeBackstop && entry.depth === -1) {
+                setMobileView('list');
+            }
+        };
+        const resumeMobileCat = () => {
+            const next = pendingMobileCat.current;
+            if (!next || isOverlayTraversing() || isSteppingBack()) return false;
+            pendingMobileCat.current = null;
+            if (!isLatestNavigationIntent(next.seq)) return false;
+            const entry = readNavEntry();
+            if (entry?.view !== 'settings' || entry.depth !== 0 || entry.overlay) return false;
+            openMobileCat(next.cat);
+            return true;
+        };
         const onPop = () => {
-            if (readNavEntry()?.view === 'settings') setMobileView(mobileViewFromHistory(showHelp));
+            if (resumeMobileCat()) return;
+            if (isOverlayHistoryEvent()) {
+                if (!isOverlayTraversing() && !isSteppingBack()) syncMobileView(false);
+                return;
+            }
+            syncMobileView(false);
+        };
+        const onStalled = (event: Event) => {
+            if (isOverlayTraversing() || isOverlayActive()) return;
+            const next = pendingMobileCat.current;
+            if (next && !isLatestNavigationIntent(next.seq)) {
+                pendingMobileCat.current = null;
+            } else if (next) {
+                const entry = readNavEntry();
+                if (entry?.depth === -1 && !next.retriedRoot && resumeFromRootBackstop()) {
+                    next.retriedRoot = true;
+                    return;
+                }
+                const atDestination = (event as CustomEvent<OverlayTraversalStalledDetail>).detail?.atDestination;
+                if (atDestination && resumeMobileCat()) return;
+                pendingMobileCat.current = null;
+            }
+            syncMobileView(true);
         };
         const onReselect = (e: Event) => {
-            if ((e as CustomEvent<{ view: string }>).detail?.view === 'settings') leaveMobileCat(setMobileView);
+            const detail = (e as CustomEvent<{ view: string; seq?: number }>).detail;
+            if (detail?.view !== 'settings') return;
+            if (pendingMobileCat.current && detail.seq !== undefined && detail.seq < pendingMobileCat.current.seq) {
+                return;
+            }
+            pendingMobileCat.current = null;
+            leaveMobileCat(setMobileView);
         };
         window.addEventListener('popstate', onPop);
+        window.addEventListener(OVERLAY_TRAVERSAL_STALLED, onStalled);
         window.addEventListener(TAB_RESELECT, onReselect);
         return () => {
             window.removeEventListener('popstate', onPop);
+            window.removeEventListener(OVERLAY_TRAVERSAL_STALLED, onStalled);
             window.removeEventListener(TAB_RESELECT, onReselect);
         };
-    }, [showHelp]);
+    }, [openMobileCat, showHelp]);
 
     const navTo = (fn: () => void, forCat: SettingsCat) => {
         _savedCat = forCat;
@@ -538,7 +618,7 @@ const Settings: React.FC<SettingsProps> = ({
                 />
                 {/* Only worth showing once the cats themselves are on. */}
                 {showCats && (
-                    <div className={`${rowBase} cursor-default`}>
+                    <div className={`${rowBase} flex-wrap gap-y-2 cursor-default`}>
                         <span className={rowLabel}>{t('settings.cat_style')}</span>
                         <div className="flex items-center gap-2.5">
                             {CAT_STYLE_SWATCHES.map(({ id, background }) => (
@@ -710,42 +790,43 @@ const Settings: React.FC<SettingsProps> = ({
         <div className="relative md:pb-32">
             {/* ── Mobile: the category list, then one category ─────────── */}
             <div className="md:hidden">
-                {/* Keyed so drilling in slides forward and backing out slides back. */}
-                <div key={mobileView} className={mobileAnim}>
+                {mobileView === 'list' ? (
+                    <PageHeader title={t('nav.settings')} />
+                ) : (
+                    <PageHeader onBack={exitMobileCat} title={cats.find(c => c.id === mobileView)?.label} reflow />
+                )}
+                {/* Keep the sticky header outside the keyed content wrapper so
+                    the header bar stays flush edge-to-edge while category cards
+                    settle smoothly over the live atmospheric glass canvas. */}
+                <div key={mobileView} className={`${PAGE_COLUMN} mt-3 ${mobileAnim}`}>
                     {mobileView === 'list' ? (
-                        <>
-                            <PageHeader title={t('nav.settings')} />
-                            <div className={`${PAGE_COLUMN} mt-3 ${section}`}>
-                                {cats.map(({ id, label, Icon, hint }) => (
-                                    <button
-                                        key={id}
-                                        onClick={() => enterMobileCat(id)}
-                                        // The rule starts after the 36px tile and its 12px gap.
-                                        style={{ '--divider-inset': '3rem' } as React.CSSProperties}
-                                        className={`${rowBase} ${rowBleed}`}
-                                    >
-                                        <div className="flex items-center gap-3">
-                                            <div className="grid h-9 w-9 shrink-0 place-items-center rounded-[var(--radius-md)] bg-[var(--surface-muted)]">
-                                                <Icon size={20} strokeWidth={1.75} className={muted} />
-                                            </div>
-                                            <div className="text-start">
-                                                <p className={`text-sm font-medium ${on}`}>{label}</p>
-                                                <p className={`text-xs ${muted} mt-0.5`}>{hint}</p>
-                                            </div>
+                        <div className={section}>
+                            {cats.map(({ id, label, Icon, hint }) => (
+                                <button
+                                    key={id}
+                                    onClick={() => enterMobileCat(id)}
+                                    // The rule starts after the 36px tile and its 12px gap.
+                                    style={{ '--divider-inset': '3rem' } as React.CSSProperties}
+                                    className={`${rowBase} ${rowBleed}`}
+                                >
+                                    <div className="flex items-center gap-3">
+                                        <div className="grid h-9 w-9 shrink-0 place-items-center rounded-[var(--radius-md)] bg-[var(--glass-track)] border border-[var(--glass-border)]">
+                                            <Icon size={20} strokeWidth={1.75} className="text-[var(--accent-ink)]" />
                                         </div>
-                                        <ChevronRight
-                                            size={18}
-                                            className={`${muted} shrink-0 opacity-70 rtl:-scale-x-100`}
-                                        />
-                                    </button>
-                                ))}
-                            </div>
-                        </>
+                                        <div className="text-start">
+                                            <p className={`text-sm font-medium ${on}`}>{label}</p>
+                                            <p className={`text-xs ${muted} mt-0.5`}>{hint}</p>
+                                        </div>
+                                    </div>
+                                    <ChevronRight
+                                        size={18}
+                                        className={`${muted} shrink-0 opacity-70 rtl:-scale-x-100`}
+                                    />
+                                </button>
+                            ))}
+                        </div>
                     ) : (
-                        <>
-                            <PageHeader onBack={exitMobileCat} title={cats.find(c => c.id === mobileView)?.label} />
-                            <div className={`${PAGE_COLUMN} mt-3`}>{catContent(mobileView as SettingsCat)}</div>
-                        </>
+                        catContent(mobileView as SettingsCat)
                     )}
                 </div>
             </div>

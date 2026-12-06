@@ -14,6 +14,7 @@ export const DEVICE_KEYS = [
     'app-dev-mode',
     'app-pixel-cats',
     'app-pixel-cat-style',
+    'app-reduced-transparency',
     'app-onboarded',
     'site-notice-dismissed',
     'js-dependency-notice-dismissed',

@@ -354,7 +354,7 @@ const DoseHeatmap = ({ events, className = '' }: { events: DoseEvent[]; classNam
                 {hover && (
                     <div
                         ref={setTipEl}
-                        className="absolute z-20 pointer-events-none px-2.5 py-1.5 rounded-md bg-[var(--surface)] border-(length:--hairline) border-[var(--border)]"
+                        className="glass-elevated absolute z-20 pointer-events-none px-3 py-2 rounded-xl"
                         style={{ left: tipLeft, top: tipTop }}
                     >
                         <div className="text-xs whitespace-nowrap text-[var(--text-muted)]">{dayLabel(hover.date)}</div>

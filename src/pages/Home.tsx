@@ -45,7 +45,7 @@ import {
 } from '../utils/plan';
 import { localPlanDay, planAgenda, planScheduleOn, type PlanOccurrence } from '../utils/planOccurrences';
 import { planItemLabel, supplyLabel, dueLabel, fill, fillNodes } from '../utils/regimenText';
-import { headerAction, headerActionAccent, loggingHeaderAction } from '../components/PageHeader';
+import PageHeader, { headerAction, headerActionAccent, loggingHeaderAction } from '../components/PageHeader';
 
 const EMPTY_MODEL_SNAPSHOT = Object.freeze({});
 
@@ -281,7 +281,7 @@ const Home: React.FC<HomeProps> = ({
     const pairedSize =
         'text-[min(var(--text-reading-sm-size),10cqw)] @min-[32rem]:text-[length:var(--text-reading-sm-size)] @min-[32rem]:sm:text-[length:var(--text-reading-md-size)] @min-[32rem]:md:text-[length:var(--text-reading-size)] @min-[32rem]:short:text-[length:var(--text-reading-md-size)]';
     const slotWidth = (intDigits: number, decimals: number) =>
-        `calc(${intDigits + decimals + (decimals ? 0.35 : 0)}ch + 3.25rem)`;
+        `min(100%, calc(${intDigits + decimals + (decimals ? 0.35 : 0)}ch + 3.25rem))`;
 
     // The reading the page is about, with the band the chart shades for it.
     // Rail ends sit a decade either side of the band, which is where readings
@@ -404,29 +404,28 @@ const Home: React.FC<HomeProps> = ({
     return (
         <div className={chartFirst ? 'touch-short:flex touch-short:flex-col' : undefined}>
             {sideStatus}
-            {/* Header and body share one column, centred in the pane. Pinned
-                to the left, the readings and chart filled a phone's width of a
-                desktop window while the header rule ran the full width under
-                them, and the page leaned left. It keeps the full width when the
-                heatmap moves beside the chart, so the second reading stays at
-                the far edge. */}
+            <PageHeader
+                title={t('nav.home')}
+                className={chartFirst ? 'touch-short:hidden' : undefined}
+                columnClassName={`mx-auto w-full px-6 md:px-8 max-w-2xl ${overviewColumn}`}
+            />
             {showHeader && (
                 <header
-                    className={`pt-6 pb-5 border-b-(length:--hairline) border-[var(--border)] ${chartFirst ? 'touch-short:order-2 touch-short:border-b-0 touch-short:border-t-(length:--hairline) touch-short:pb-10' : ''}`}
+                    className={`pt-4 pb-3 ${chartFirst ? 'touch-short:order-2 touch-short:pt-5 touch-short:pb-10' : ''}`}
                 >
-                    <div className={`mx-auto px-6 md:px-8 max-w-2xl ${overviewColumn}`}>
+                    <div className={`mx-auto px-6 md:px-8 max-w-2xl ${overviewColumn} space-y-4`}>
                         {hasReading && (
                             <ModelBoundary status={modelStatus} snapshot={modelSnapshot}>
-                                <>
+                                <div className="glass-lens glass-lens-hero p-5 sm:p-6">
                                     {/* Title row. The whole title unfolds the explainer under
                     it, not just the 13px icon after it. */}
-                                    <div className="flex items-center justify-between gap-3 mb-4">
+                                    <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 mb-4">
                                         <button
                                             type="button"
                                             onClick={() => setIsEstimateInfoOpen(open => !open)}
                                             aria-expanded={isEstimateInfoOpen}
                                             aria-controls="estimate-explainer"
-                                            className={`tap-target group inline-flex min-w-0 items-center gap-1.5 text-left text-sm ${isEstimateInfoOpen ? 'text-[var(--text)]' : muted} hover:text-[var(--text)]`}
+                                            className={`touch-box group inline-flex min-w-0 items-center gap-1.5 text-left text-sm ${isEstimateInfoOpen ? 'text-[var(--text)]' : muted} hover:text-[var(--text)]`}
                                             title={t('status.read_me')}
                                         >
                                             <span className="truncate">{t('status.estimate')}</span>
@@ -445,7 +444,7 @@ const Home: React.FC<HomeProps> = ({
                                                     }
                                                     onNavigateToShare();
                                                 }}
-                                                className={`${muted} tap-target inline-flex shrink-0 items-center gap-1.5 rounded-md px-2 py-1 -mr-2 text-xs font-medium hover:text-[var(--text)] hover:bg-[var(--surface-hover)]`}
+                                                className={`${muted} touch-box inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1 -mr-2 text-xs font-medium hover:text-[var(--text)] hover:bg-[var(--surface-hover)]`}
                                                 title={shareCopy.modalDescription}
                                             >
                                                 <Share size={14} strokeWidth={1.75} />
@@ -484,24 +483,9 @@ const Home: React.FC<HomeProps> = ({
                                         </div>
                                     </div>
 
-                                    {/* Readings. A grid rather than two flex columns so each row
-                    lines up on its own: the labels share a baseline, and so do
-                    the two numbers. The second reading always sits top right,
-                    beside the first, rather than stacked under its scale, where
-                    it took a whole block of the phone's first screen. At the
-                    reading scale the pair needs about 320px at 40px and 450px
-                    at 64px, so until the column (not the screen: from md the
-                    sidebar takes its share) holds 32rem, which is every phone,
-                    the second number is set smaller, and the first gives up a
-                    little size too where the column is narrower than an
-                    ordinary phone's. */}
                                     <div className={`@container ${sideStatus ? 'touch-short:hidden' : ''}`}>
-                                        <div className="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-4 gap-y-1.5 @min-[32rem]:gap-x-6">
-                                            {/* Until a blood test anchors the estimate, the way to
-                            add one rides beside the label of the reading it would
-                            correct: as a line of its own under the scale it took
-                            a row of the header to say so. */}
-                                            <div className="col-start-1 row-start-1 flex min-w-0 items-baseline gap-3">
+                                        <div className="grid grid-cols-1 items-baseline gap-y-1.5 @min-[14rem]:grid-cols-[minmax(0,1fr)_auto] @min-[14rem]:gap-x-4 @min-[32rem]:gap-x-6">
+                                            <div className="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-0.5 @min-[14rem]:col-start-1 @min-[14rem]:row-start-1">
                                                 <p className={`shrink-0 text-xs font-medium ${muted}`}>
                                                     {primary.label}
                                                 </p>
@@ -509,22 +493,16 @@ const Home: React.FC<HomeProps> = ({
                                                     <button
                                                         type="button"
                                                         onClick={onNavigateToLab}
-                                                        className="tap-target min-w-0 truncate text-xs font-medium text-[var(--accent-ink)] underline decoration-transparent underline-offset-2 transition-colors hover:decoration-current"
+                                                        className="tap-target min-w-0 text-start text-xs font-medium leading-snug text-[var(--accent-ink)] underline decoration-transparent underline-offset-2 transition-colors hover:decoration-current [overflow-wrap:anywhere]"
                                                     >
                                                         {t('advisory.calibrate.cta')}
                                                     </button>
                                                 )}
                                             </div>
 
-                                            {/* Number and unit sit in a slot wide enough for a
-                            four-digit reading (two for the second column), so a
-                            reading gaining a digit, or counting up from zero on
-                            load, doesn't shove the cats or the other column about.
-                            The status rides on the tick scale, which a screen
-                            reader skips, so it is said here, after the unit. */}
-                                            <div className="col-start-1 row-start-2 flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1">
+                                            <div className="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1 @min-[14rem]:col-start-1 @min-[14rem]:row-start-2">
                                                 <span
-                                                    className={`${readingSlot} ${companion ? pairedSize : fullSize}`}
+                                                    className={`${readingSlot} flex-wrap ${companion ? pairedSize : fullSize}`}
                                                     style={{
                                                         minWidth: companion
                                                             ? undefined
@@ -533,7 +511,9 @@ const Home: React.FC<HomeProps> = ({
                                                 >
                                                     {primary.value > 0 ? (
                                                         <>
-                                                            <span className={on}>
+                                                            <span
+                                                                className={`${on} [text-shadow:var(--shadow-text-hero)]`}
+                                                            >
                                                                 <RollingNumber
                                                                     key={primary.unit}
                                                                     value={primary.value}
@@ -558,11 +538,8 @@ const Home: React.FC<HomeProps> = ({
                                                 {!companion && cats}
                                             </div>
 
-                                            {/* The scale belongs to the first reading and runs the
-                            full width under both: kept to the first reading's
-                            column on a phone, its 100 and 200 ran together. */}
                                             {primary.value > 0 && (
-                                                <div className="col-span-2 col-start-1 row-start-3 mt-0.5">
+                                                <div className="mt-1 @min-[14rem]:col-span-2 @min-[14rem]:col-start-1 @min-[14rem]:row-start-3">
                                                     <LevelRail
                                                         value={primary.value}
                                                         band={primary.band}
@@ -577,18 +554,20 @@ const Home: React.FC<HomeProps> = ({
                                                 <>
                                                     {companion.label && (
                                                         <p
-                                                            className={`col-start-2 row-start-1 text-right text-xs font-medium ${muted}`}
+                                                            className={`mt-2 text-xs font-medium ${muted} @min-[14rem]:col-start-2 @min-[14rem]:row-start-1 @min-[14rem]:mt-0 @min-[14rem]:text-right`}
                                                         >
                                                             {companion.label}
                                                         </p>
                                                     )}
                                                     <span
-                                                        className={`${readingSlot} ${pairedSize} col-start-2 row-start-2 justify-end whitespace-nowrap`}
+                                                        className={`${readingSlot} flex-wrap ${pairedSize} @min-[14rem]:col-start-2 @min-[14rem]:row-start-2 @min-[14rem]:flex-nowrap @min-[14rem]:justify-end @min-[14rem]:whitespace-nowrap`}
                                                         style={{ minWidth: slotWidth(2, companion.decimals) }}
                                                     >
                                                         {companion.value > 0 ? (
                                                             <>
-                                                                <span className={on}>
+                                                                <span
+                                                                    className={`${on} [text-shadow:var(--shadow-text-hero)]`}
+                                                                >
                                                                     <RollingNumber
                                                                         key={companion.unit}
                                                                         value={companion.value}
@@ -609,23 +588,18 @@ const Home: React.FC<HomeProps> = ({
                                             )}
                                         </div>
                                     </div>
-                                </>
+                                </div>
                             </ModelBoundary>
                         )}
 
                         {hasAdvisory && (
-                            <div className={hasReading ? 'mt-3' : ''}>
+                            <div className="glass-lens px-4 py-3">
                                 <DoseAdvisoryNotice advisory={doseAdvisory} hormoneAdvisory={hormoneAdvisory} t={t} />
                             </div>
                         )}
 
-                        {/* Where today stands for each item of the plan, and any medicine
-                    about to run out. Untimed plans still count by calendar day.
-                    Each row keeps the status under the drug and the actions beside it.
-                    The action group can wrap when text is enlarged.
-                    The way into the plan closes the list it governs. */}
                         {showPlanBlock && (
-                            <div className={hasReading || hasAdvisory ? 'mt-2' : ''}>
+                            <div className="glass-lens px-4 py-3 sm:px-5 sm:py-4">
                                 {plan.map(item => {
                                     const exactH = exactMs / 3600000;
                                     const label = planItemLabel(item, plan, t);
@@ -884,18 +858,14 @@ const Home: React.FC<HomeProps> = ({
             {/* On a desktop the dose heatmap sits on the chart's right, a third
                 of the row up to its own width, and the chart takes the rest;
                 narrower than that it drops underneath. */}
-            <main
-                className={`w-full mx-auto max-w-2xl px-6 pt-5 md:pb-32 md:px-8 ${overviewColumn} ${chartFirst ? 'touch-short:order-1 touch-short:max-w-none touch-short:pt-4 touch-short:pb-6' : ''}`}
+            <div
+                className={`w-full mx-auto max-w-2xl px-6 pt-3 pb-4 md:pb-32 md:px-8 ${overviewColumn} ${chartFirst ? 'touch-short:order-1 touch-short:max-w-none touch-short:pt-4 touch-short:pb-6' : ''}`}
             >
                 {events.length === 0 ? (
-                    <div className="flex flex-col items-center justify-center text-center py-16 px-6">
+                    <div className="glass-lens glass-lens-hero flex flex-col items-center justify-center text-center py-14 px-6">
                         <DoseDoodle className="w-24 h-auto mb-6" />
-                        <p className={`text-sm font-semibold ${on} mb-1`}>{t('home.empty_title')}</p>
-                        {/* Balanced, so short centred copy breaks evenly rather
-                            than leaving one character alone on a second line. */}
+                        <p className={`text-base font-semibold ${on} mb-1.5`}>{t('home.empty_title')}</p>
                         <p className={`text-sm ${muted} mb-6 max-w-xs text-balance`}>{t('home.empty_subtitle')}</p>
-                        {/* Logging a dose is the one thing this page is waiting
-                            for, so it is the one terracotta button on it. */}
                         <button onClick={onNavigateToHistory} className="btn-primary">
                             {t('home.empty_cta')}
                         </button>
@@ -911,8 +881,8 @@ const Home: React.FC<HomeProps> = ({
                         )}
                     </div>
                 ) : (
-                    <div className="flex flex-col gap-8 xl:flex-row xl:items-start xl:gap-10">
-                        <div className="min-w-0 xl:flex-2">
+                    <div className="flex flex-col gap-5 xl:flex-row xl:items-start xl:gap-6">
+                        <div className="glass-lens min-w-0 p-4 sm:p-5 xl:flex-2">
                             <ModelBoundary status={modelStatus} snapshot={modelSnapshot}>
                                 <ResultChart
                                     sim={simulation}
@@ -929,16 +899,14 @@ const Home: React.FC<HomeProps> = ({
                                 />
                             </ModelBoundary>
                         </div>
-                        <DoseHeatmap events={events} className="min-w-0 xl:flex-1 xl:min-w-[16rem] xl:max-w-[26rem]" />
+                        <div className="glass-lens min-w-0 p-4 sm:p-5 xl:flex-1 xl:min-w-[16rem] xl:max-w-[26rem]">
+                            <DoseHeatmap events={events} className="min-w-0" />
+                        </div>
                     </div>
                 )}
                 {events.length > 0 && (
-                    <div className="mt-6 -mr-2 flex justify-end">
-                        <button
-                            type="button"
-                            onClick={onNavigateToForecast}
-                            className={`${headerActionAccent} tap-target`}
-                        >
+                    <div className="mt-4 flex justify-end">
+                        <button type="button" onClick={onNavigateToForecast} className="btn-tonal btn-sm tap-target">
                             {t('forecast.entry')}
                             <ChevronRight size={15} />
                         </button>
@@ -947,7 +915,7 @@ const Home: React.FC<HomeProps> = ({
                 {getCapabilities().remoteBackend && (
                     <CommunityVotePrompt onVote={onNavigateToCommunityVote} onSignIn={onCommunityVoteSignIn} />
                 )}
-            </main>
+            </div>
         </div>
     );
 };

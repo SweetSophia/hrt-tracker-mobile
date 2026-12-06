@@ -36,7 +36,15 @@ import Tabs, { useSwitchAnimation } from '../components/Tabs';
 import Segmented from '../components/Segmented';
 import CustomSelect, { SelectChevron } from '../components/CustomSelect';
 import DateTimePicker from '../components/DateTimePicker';
-import { navDepth, pushNavEntry, readNavEntry, replaceNavEntry, stepBack, TAB_RESELECT } from '../hooks/navHistory';
+import {
+    isOverlayHistoryEvent,
+    navDepth,
+    pushNavEntry,
+    readNavEntry,
+    replaceNavEntry,
+    stepBack,
+    TAB_RESELECT,
+} from '../hooks/navHistory';
 
 /*
  * The admin area, laid out like Settings: on a phone a list of four rows,
@@ -248,6 +256,7 @@ const Admin: React.FC<{ onBack?: () => void }> = ({ onBack }) => {
 
     useEffect(() => {
         const onPop = () => {
+            if (isOverlayHistoryEvent()) return;
             if (readNavEntry()?.view === 'admin') setMobileView(mobileViewFromHistory());
         };
         const onReselect = (e: Event) => {

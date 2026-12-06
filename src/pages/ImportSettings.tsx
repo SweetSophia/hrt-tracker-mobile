@@ -121,10 +121,12 @@ const ImportSettings: React.FC<ImportSettingsProps> = ({
                         </>
                     )}
                 </div>
-                <ImportSection
-                    onImportJson={text => importDocument(text, 'merge')}
-                    onReplaceJson={text => importDocument(text, 'replace')}
-                />
+                <div className="glass-lens px-4 py-2 mt-3">
+                    <ImportSection
+                        onImportJson={text => importDocument(text, 'merge')}
+                        onReplaceJson={text => importDocument(text, 'replace')}
+                    />
+                </div>
                 {prompt !== 'closed' && (
                     <PasswordPrompt
                         isOpen

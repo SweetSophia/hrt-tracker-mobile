@@ -30,7 +30,7 @@ const Switch: React.FC<{
         aria-describedby={describedBy}
         disabled={disabled}
         onClick={() => onChange(!checked)}
-        className={`relative inline-flex switch-track h-[1.625rem] w-11 shrink-0 items-center rounded-full disabled:opacity-60 ${checked ? 'bg-[var(--accent)]' : 'bg-[var(--border-strong)]'}`}
+        className={`relative inline-flex switch-track h-[1.625rem] w-11 shrink-0 items-center rounded-full border disabled:opacity-60 ${checked ? 'bg-[var(--accent)] border-transparent' : 'bg-[var(--glass-track)] border-[var(--border-strong)]'}`}
     >
         <span
             className={`inline-block switch-knob size-[1.375rem] rounded-full bg-white shadow-[var(--shadow-xs)] ${checked ? 'translate-x-5' : 'translate-x-0.5'}`}

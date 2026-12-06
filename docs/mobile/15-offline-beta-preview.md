@@ -2,7 +2,7 @@
 
 The preview runs the shared tracker screens from assets bundled in the Android app. Dose and lab records use the SQLCipher store through the native record bridge. Backup export and import use Android's system document picker.
 
-The debug-signed preview installs as **HRT Tracker Offline Beta** (`org.askarys.hrttracker.spike.offlinebeta`). Its separate app data starts empty. Use synthetic records for this preview.
+The debug-signed preview installs as **MiaoTracker Beta** (**喵值 Beta** in Chinese, `org.askarys.hrttracker.spike.offlinebeta`). Its separate app data starts empty. Use synthetic records for this preview.
 
 ## Build
 
@@ -34,7 +34,7 @@ Gradle writes the connected test report under `android/app/build/reports/android
 
 ## Build and sign the release APK
 
-**HRT Tracker** installs as `org.askarys.hrttracker`. Keep this ID and the same Android signing key for future updates; APKs signed with the same certificate as the earlier private beta builds install in place. Use `mobile/version.json` to set the version name and increase the version code, and name the signed file `hrt-tracker-<version>.apk`. To move records from the debug preview, export a complete backup there and import it from Settings in HRT Tracker.
+**MiaoTracker** (**喵值** in Chinese) installs as `org.askarys.hrttracker`. Keep this ID and the same Android signing key for future updates. APKs signed with the same certificate as the earlier private beta builds install in place. Use `mobile/version.json` to set the version name and increase the version code, and name the signed file `hrt-tracker-<version>.apk`. To move records from the debug preview, export a complete backup there and import it from Settings in MiaoTracker.
 
 After the same npm setup above, assemble the unsigned release variant and align it before signing. Set `HRT_ANDROID_RELEASE_KEYSTORE` to the project keystore outside the checkout. Android's signing tool prompts for its password.
 

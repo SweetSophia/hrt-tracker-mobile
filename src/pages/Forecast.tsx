@@ -394,12 +394,12 @@ const Forecast: React.FC<ForecastProps> = ({
     return (
         <div className="relative md:pb-32">
             <PageHeader onBack={onBack} title={t('forecast.title')} />
-            <div className={`${PAGE_COLUMN} mt-3 space-y-8`}>
-                <section>
-                    <p className={`text-xs font-semibold mb-2 ${muted}`}>{t('forecast.current')}</p>
+            <div className={`${PAGE_COLUMN} mt-3 space-y-5`}>
+                <section className="glass-lens px-4 py-3.5">
+                    <p className={`text-xs font-semibold mb-1.5 ${muted}`}>{t('forecast.current')}</p>
                     {main ? (
                         <p className={`text-sm ${on}`}>
-                            <span className="block">{regimenLabel(main, t)}</span>
+                            <span className="block font-medium">{regimenLabel(main, t)}</span>
                             <span className={`block text-xs ${muted}`}>{intervalLabel(main.intervalH, t)}</span>
                         </p>
                     ) : (
@@ -407,7 +407,7 @@ const Forecast: React.FC<ForecastProps> = ({
                     )}
                 </section>
 
-                <section className="space-y-4">
+                <section className="glass-lens p-4 sm:p-5 space-y-4">
                     <div className="flex items-end justify-between gap-4">
                         <Tabs tabs={planTabs} value={active.id} onChange={setActiveId} className="flex-1 min-w-0" />
                         {plans.length < MAX_PLANS && (
@@ -527,7 +527,7 @@ const Forecast: React.FC<ForecastProps> = ({
                     </div>
                 </section>
 
-                <section aria-busy={busy}>
+                <section aria-busy={busy} className="glass-lens p-4 sm:p-5">
                     <div className="mb-3 flex items-center justify-end">
                         <Segmented
                             options={HORIZONS.map(w => ({ id: String(w), label: fill(t('forecast.weeks'), { n: w }) }))}
@@ -556,7 +556,7 @@ const Forecast: React.FC<ForecastProps> = ({
                     </p>
                 </section>
 
-                <section>
+                <section className="glass-lens p-4 sm:p-5">
                     <p className={`text-xs font-semibold ${muted}`}>
                         <span className="block">{fill(t('forecast.steady_header'), { n: horizonWeeks })}</span>
                         <span className="block font-normal">{unit}</span>

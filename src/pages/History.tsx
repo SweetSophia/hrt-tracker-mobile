@@ -1,6 +1,6 @@
 import { NativeBackScope, useNativeBackOwner } from '../hooks/useNativeBackOwner';
 import { useMounted } from '../hooks/useMounted';
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { AddCancelLabel } from '../components/StableLabel';
 import PageHeader, { PAGE_COLUMN, loggingHeaderAction, loggingHeaderActionAccent } from '../components/PageHeader';
 import { Trash, Select, Repeat, ChevronDown } from '../components/icons';
@@ -67,6 +67,13 @@ const revealRow = (row: HTMLElement) => {
     row.scrollIntoView({ block, behavior: still ? 'auto' : 'smooth' });
 };
 
+const focusAndReveal = (button: HTMLElement) => {
+    button.focus({ preventScroll: true });
+    const { top, bottom } = button.getBoundingClientRect();
+    const visible = scrollBounds(button);
+    if (top < visible.top || bottom > visible.bottom) revealRow(button);
+};
+
 // A day's label, held under the page header while its rows scroll by. It
 // runs the column's full width: as wide as the rows' text only, it sat as a
 // white box on an open row's wash, which showed past its ends. Once held, a
@@ -92,7 +99,7 @@ const PinnedDayLabel: React.FC<{ children: React.ReactNode; headerHeight?: numbe
             <div ref={setMarker} aria-hidden="true" className="h-0" />
             <div
                 data-held={held}
-                className="sticky z-10 -mx-6 px-6 md:-mx-8 md:px-8 bg-[var(--bg)] pt-2 pb-1 after:pointer-events-none after:absolute after:inset-x-0 after:top-full after:h-3 after:bg-[linear-gradient(var(--bg),transparent)] after:opacity-0 after:content-[''] data-[held=true]:after:opacity-100"
+                className="sticky z-10 -mx-6 px-6 md:-mx-8 md:px-8 pt-2 pb-1.5 bg-[var(--glass-header)] data-[held=true]:bg-[var(--surface-solid)] after:pointer-events-none after:absolute after:inset-x-0 after:top-full after:h-3 after:bg-[linear-gradient(var(--glass-header),transparent)] after:opacity-0 after:content-[''] data-[held=true]:after:opacity-100"
                 style={{ top: 'var(--page-header-h, 5rem)' }}
             >
                 {children}
@@ -164,6 +171,7 @@ const History: React.FC<HistoryProps> = ({
     // Batch delete: selection mode over the list.
     const [selectMode, setSelectMode] = useState(false);
     const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+    const [routeFilter, setRouteFilter] = useState<Route | 'all'>('all');
     useNativeBackOwner(() => {
         setSelectMode(false);
         setSelectedIds(new Set());
@@ -186,6 +194,21 @@ const History: React.FC<HistoryProps> = ({
     // focus on the page itself, and a keyboard or screen reader that does
     // not keep its place started again from the top.
     const editingRowRef = useRef<HTMLButtonElement | null>(null);
+    const filterBarRef = useRef<HTMLDivElement | null>(null);
+    const pastRowsRef = useRef<HTMLDivElement | null>(null);
+    const restoreFilteredFocusRef = useRef(false);
+
+    useLayoutEffect(() => {
+        if (!restoreFilteredFocusRef.current) return;
+        restoreFilteredFocusRef.current = false;
+        const survivingRow = Array.from(
+            pastRowsRef.current?.querySelectorAll<HTMLButtonElement>('[data-event-id] > button') ?? [],
+        ).find(row => !row.closest('[inert], [hidden]'));
+        const activePill = filterBarRef.current?.querySelector<HTMLButtonElement>('button[aria-pressed="true"]');
+        const fallback = survivingRow ?? activePill;
+        if (fallback) focusAndReveal(fallback);
+        else document.getElementById('main-content')?.focus({ preventScroll: true });
+    }, [editingId]);
 
     useEffect(() => {
         if (!saved) return;
@@ -208,6 +231,11 @@ const History: React.FC<HistoryProps> = ({
 
     const allEvents = useMemo(() => groupedEvents.flatMap(g => g.events), [groupedEvents]);
 
+    const revealEvent = (event: DoseEvent) => {
+        if (event.timeH > hoursNow()) setPlannedOpen(true);
+        else setRouteFilter(filter => (filter === event.route ? filter : 'all'));
+    };
+
     // Sent here to edit one dose: its form is already open (editingId starts
     // on it), and its row is brought into view, with the
     // planned section unfolded first if that's where it sits. The request is
@@ -223,7 +251,7 @@ const History: React.FC<HistoryProps> = ({
         if (!openEditId) return;
         setEditingId(openEditId);
         const ev = allEvents.find(e => e.id === openEditId);
-        if (ev && ev.timeH > Date.now() / 3600000) setPlannedOpen(true);
+        if (ev) revealEvent(ev);
         onOpenEditHandled?.();
         window.clearTimeout(centerTimer.current);
         centerTimer.current = window.setTimeout(() => {
@@ -234,6 +262,15 @@ const History: React.FC<HistoryProps> = ({
     }, [openEditId]);
     const totalRecords = allEvents.length;
     const nowH = Date.now() / 3600000;
+    const availableRoutes = useMemo(() => {
+        const seen = new Set<Route>();
+        for (const ev of allEvents) {
+            if (ev.timeH <= nowH) seen.add(ev.route);
+        }
+        return Array.from(seen);
+    }, [allEvents, nowH]);
+    const activeRouteFilter =
+        routeFilter !== 'all' && availableRoutes.includes(routeFilter) && !selectMode ? routeFilter : 'all';
 
     // Each day split at now, so the planned part of today goes with the rest
     // of the planned doses and the part already taken stays in the list.
@@ -243,7 +280,13 @@ const History: React.FC<HistoryProps> = ({
         const ahead = day.events.filter(e => e.timeH > nowH);
         if (ahead.length) plannedDays.push({ ...day, events: ahead });
         if (ahead.length < day.events.length) {
-            pastDays.push(ahead.length ? { ...day, events: day.events.filter(e => e.timeH <= nowH) } : day);
+            const past = ahead.length ? day.events.filter(e => e.timeH <= nowH) : day.events;
+            // Keep an actively edited row mounted across route filter changes so unsaved edits are never discarded.
+            const filtered =
+                activeRouteFilter === 'all'
+                    ? past
+                    : past.filter(e => e.route === activeRouteFilter || (!selectMode && e.id === editingId));
+            if (filtered.length) pastDays.push({ ...day, events: filtered });
         }
     }
     const plannedCount = plannedDays.reduce((n, day) => n + day.events.length, 0);
@@ -255,22 +298,32 @@ const History: React.FC<HistoryProps> = ({
         // there would be no row to show. Measured against now, not the last
         // render's nowH: typing in the form does not re-render this page, so
         // that could be minutes old.
-        if (e.timeH > hoursNow()) setPlannedOpen(true);
+        revealEvent(e);
         setSavedMarkOn(false);
         setSaved({ id: e.id });
     };
 
     // Cancel hands focus back to the row. Cancel sits at the foot of a form
     // that can run past the screen. Bring the row into view if it sits
-    // beneath the sticky headings or the bottom navigation.
-    const closeEdit = () => {
+    // beneath the sticky headings or the bottom navigation. When the row was
+    // kept mounted only because it was being edited under a different route
+    // filter, hand focus to a surviving row or the active filter pill instead
+    // of letting unmount drop focus to document.body.
+    const closeEdit = (closingEvent?: DoseEvent) => {
+        const willFilterOut =
+            activeRouteFilter !== 'all' &&
+            !!closingEvent &&
+            closingEvent.timeH <= nowH &&
+            closingEvent.route !== activeRouteFilter;
         const row = editingRowRef.current;
+        if (willFilterOut) {
+            restoreFilteredFocusRef.current = true;
+            editingRowRef.current = null;
+            setEditingId(null);
+            return;
+        }
         setEditingId(null);
-        if (!row) return;
-        row.focus({ preventScroll: true });
-        const { top, bottom } = row.getBoundingClientRect();
-        const visible = scrollBounds(row);
-        if (top < visible.top || bottom > visible.bottom) revealRow(row);
+        if (row) focusAndReveal(row);
     };
 
     // Batch add is a choice for one save, not a mode the form stays in: left
@@ -401,7 +454,9 @@ const History: React.FC<HistoryProps> = ({
                         if (isSaved) savedRowRef.current = el;
                         if (isEditing) editingRowRef.current = el;
                     }}
-                    onClick={() => (selectMode ? toggleSelected(ev.id) : setEditingId(isEditing ? null : ev.id))}
+                    onClick={() =>
+                        selectMode ? toggleSelected(ev.id) : isEditing ? closeEdit(ev) : setEditingId(ev.id)
+                    }
                     {...(selectMode
                         ? { role: 'checkbox', 'aria-checked': isSelected }
                         : { 'aria-expanded': isEditing })}
@@ -409,7 +464,8 @@ const History: React.FC<HistoryProps> = ({
                 >
                     {selectMode ? (
                         <span
-                            className={`check-dot inline-flex shrink-0 items-center justify-center w-4 h-4 rounded-full border ${isSelected ? 'bg-[var(--accent)] border-[var(--accent-ink)]' : 'border-[var(--border-strong)]'}`}
+                            data-checked={isSelected ? 'true' : undefined}
+                            className={`check-dot inline-flex shrink-0 items-center justify-center w-4 h-4 rounded-full border ${isSelected ? 'bg-[var(--accent)] border-[var(--accent-ink)]' : 'border-[var(--ink-rule-color)]'}`}
                         >
                             <Tick
                                 on={isSelected}
@@ -497,7 +553,7 @@ const History: React.FC<HistoryProps> = ({
                                         markSaved(e);
                                         return true;
                                     }}
-                                    onCancel={closeEdit}
+                                    onCancel={() => closeEdit(ev)}
                                     onDelete={async id => {
                                         // The form calls onCancel after this, and the
                                         // row is going: nothing to hand focus back to.
@@ -529,13 +585,13 @@ const History: React.FC<HistoryProps> = ({
     const renderDay = ({ key, label, events: dayEvents }: DoseDayGroup, pinned: boolean) => {
         const text = <span className="text-xs font-semibold text-[var(--text-muted)]">{label}</span>;
         return (
-            <div key={key} className="mb-4 last:mb-0">
+            <div key={key} className="history-day mb-4 last:mb-0">
                 {pinned ? (
                     <PinnedDayLabel headerHeight={headerHeight}>{text}</PinnedDayLabel>
                 ) : (
-                    <div className="bg-[var(--bg)] pt-2 pb-1">{text}</div>
+                    <div className="pt-2 pb-1">{text}</div>
                 )}
-                <div className="pt-1">{dayEvents.map(renderRow)}</div>
+                <div className="glass-lens -mx-3 mt-1 px-3 sm:mx-0 sm:px-4">{dayEvents.map(renderRow)}</div>
             </div>
         );
     };
@@ -622,67 +678,69 @@ const History: React.FC<HistoryProps> = ({
             <div id={quickAddId} className="disclosure mt-4" data-open={isQuickAddOpen} {...inertWhen(!isQuickAddOpen)}>
                 <div className="disclosure-inner">
                     <div className={`${PAGE_COLUMN} mb-6`}>
-                        <div className="flex items-center justify-between py-3">
-                            <div>
-                                <p className={`text-sm font-medium ${on}`}>{t('timeline.batch')}</p>
-                                <p className={`text-xs ${muted} mt-0.5`}>{t('timeline.batch_desc')}</p>
-                            </div>
-                            <Switch checked={batchOn} onChange={setBatchOn} label={t('timeline.batch')} />
-                        </div>
-                        {batchOn && (
-                            <div className="pb-4 pt-1 animate-[fade-in_var(--duration-base)_var(--ease-standard)] motion-reduce:animate-none">
-                                <div className="grid grid-cols-2 gap-3">
-                                    <Stepper
-                                        label={t('timeline.batch_interval')}
-                                        value={batchIntervalDays}
-                                        onChange={setBatchIntervalDays}
-                                        min={0.25}
-                                        step={intervalStep}
-                                        inputStep="0.25"
-                                        decimalLocale={locale}
-                                        error={intervalError}
-                                    />
-                                    <Stepper
-                                        label={t('timeline.batch_count')}
-                                        value={batchCount}
-                                        onChange={setBatchCount}
-                                        min={2}
-                                        max={MAX_BATCH_COUNT}
-                                        step={() => 1}
-                                        inputStep="1"
-                                        decimalLocale={locale}
-                                        error={countError}
-                                    />
+                        <div className="glass-lens p-4 sm:p-5">
+                            <div className="flex items-center justify-between py-2">
+                                <div>
+                                    <p className={`text-sm font-medium ${on}`}>{t('timeline.batch')}</p>
+                                    <p className={`text-xs ${muted} mt-0.5`}>{t('timeline.batch_desc')}</p>
                                 </div>
-                                <p className={`mt-3 flex items-start gap-2 text-xs ${muted}`}>
-                                    <span className="icon-line">
-                                        <Repeat size={14} />
-                                    </span>
-                                    <span>{batchHint}</span>
-                                </p>
+                                <Switch checked={batchOn} onChange={setBatchOn} label={t('timeline.batch')} />
                             </div>
-                        )}
-                        <NativeBackScope active={isQuickAddOpen}>
-                            <DoseForm
-                                // Force remount on open so the default date resets to "now" (this row never unmounts, only collapses via CSS).
-                                key={isQuickAddOpen ? 'open' : 'closed'}
-                                eventToEdit={null}
-                                onSave={handleQuickSave}
-                                onCancel={closeQuickAdd}
-                                onDelete={async () => false}
-                                templates={doseTemplates}
-                                onSaveTemplate={onSaveTemplate}
-                                onDeleteTemplate={onDeleteTemplate}
-                                saveBlockedReason={
-                                    batchOn && !batchIsValid ? t('timeline.batch_check_fields') : undefined
-                                }
-                                isInline={true}
-                                events={events ?? allEvents}
-                                quickDoses={quickDoses}
-                                onAddQuickDose={onAddQuickDose}
-                                onDeleteQuickDose={onDeleteQuickDose}
-                            />
-                        </NativeBackScope>
+                            {batchOn && (
+                                <div className="pb-4 pt-1 animate-[fade-in_var(--duration-base)_var(--ease-standard)] motion-reduce:animate-none">
+                                    <div className="grid grid-cols-2 gap-3">
+                                        <Stepper
+                                            label={t('timeline.batch_interval')}
+                                            value={batchIntervalDays}
+                                            onChange={setBatchIntervalDays}
+                                            min={0.25}
+                                            step={intervalStep}
+                                            inputStep="0.25"
+                                            decimalLocale={locale}
+                                            error={intervalError}
+                                        />
+                                        <Stepper
+                                            label={t('timeline.batch_count')}
+                                            value={batchCount}
+                                            onChange={setBatchCount}
+                                            min={2}
+                                            max={MAX_BATCH_COUNT}
+                                            step={() => 1}
+                                            inputStep="1"
+                                            decimalLocale={locale}
+                                            error={countError}
+                                        />
+                                    </div>
+                                    <p className={`mt-3 flex items-start gap-2 text-xs ${muted}`}>
+                                        <span className="icon-line">
+                                            <Repeat size={14} />
+                                        </span>
+                                        <span>{batchHint}</span>
+                                    </p>
+                                </div>
+                            )}
+                            <NativeBackScope active={isQuickAddOpen}>
+                                <DoseForm
+                                    // Force remount on open so the default date resets to "now" (this row never unmounts, only collapses via CSS).
+                                    key={isQuickAddOpen ? 'open' : 'closed'}
+                                    eventToEdit={null}
+                                    onSave={handleQuickSave}
+                                    onCancel={closeQuickAdd}
+                                    onDelete={async () => false}
+                                    templates={doseTemplates}
+                                    onSaveTemplate={onSaveTemplate}
+                                    onDeleteTemplate={onDeleteTemplate}
+                                    saveBlockedReason={
+                                        batchOn && !batchIsValid ? t('timeline.batch_check_fields') : undefined
+                                    }
+                                    isInline={true}
+                                    events={events ?? allEvents}
+                                    quickDoses={quickDoses}
+                                    onAddQuickDose={onAddQuickDose}
+                                    onDeleteQuickDose={onDeleteQuickDose}
+                                />
+                            </NativeBackScope>
+                        </div>
                     </div>
                 </div>
             </div>
@@ -690,25 +748,25 @@ const History: React.FC<HistoryProps> = ({
             {/* The same empty state the Overview has, ending in the one thing
                 to do here. Not while the form is open: it is already doing it. */}
             {groupedEvents.length === 0 && !isQuickAddOpen && (
-                <div className={`${PAGE_COLUMN} flex flex-col items-center text-center py-16`}>
-                    <LogDoodle className="w-24 h-auto mb-6" />
-                    <p className={`text-sm font-semibold ${on} mb-1`}>{t('home.empty_title')}</p>
-                    <p className={`text-sm ${muted} mb-6 max-w-xs text-balance`}>{t('home.empty_subtitle')}</p>
-                    <button
-                        type="button"
-                        onClick={() => setIsQuickAddOpen(true)}
-                        className="btn-primary h-auto min-h-9 max-w-full py-2 [overflow-wrap:anywhere] logging-touch-target"
-                    >
-                        {t('home.empty_cta')}
-                    </button>
+                <div className={`${PAGE_COLUMN} py-6`}>
+                    <div className="glass-lens glass-lens-hero flex flex-col items-center text-center py-14 px-6">
+                        <LogDoodle className="w-24 h-auto mb-6" />
+                        <p className={`text-base font-semibold ${on} mb-1.5`}>{t('home.empty_title')}</p>
+                        <p className={`text-sm ${muted} mb-6 max-w-xs text-balance`}>{t('home.empty_subtitle')}</p>
+                        <button
+                            type="button"
+                            onClick={() => setIsQuickAddOpen(true)}
+                            className="btn-primary h-auto min-h-9 max-w-full py-2 [overflow-wrap:anywhere] logging-touch-target"
+                        >
+                            {t('home.empty_cta')}
+                        </button>
+                    </div>
                 </div>
             )}
 
             {plannedCount > 0 && (
-                <div className={`${PAGE_COLUMN} mb-2`}>
-                    {/* Ruled off from the list below, so open it still reads as
-                        apart from the doses already taken. */}
-                    <div className="border-b-(length:--hairline) border-[var(--border)]">
+                <div className={`${PAGE_COLUMN} mb-4`}>
+                    <div className="glass-lens px-4 py-1">
                         <button
                             type="button"
                             onClick={() => setPlannedOpen(o => !o)}
@@ -722,9 +780,6 @@ const History: React.FC<HistoryProps> = ({
                                 className={`chev ${muted} shrink-0 ms-auto ${plannedOpen ? 'rotate-180' : ''}`}
                             />
                         </button>
-                        {/* Widened by the rows' own bleed (8px) and the 4px their
-                            focus ring stands off them, so the fold's clip neither
-                            squares off their highlight nor cuts the ring's sides. */}
                         <div className="disclosure -mx-3" data-open={plannedOpen} {...inertWhen(!plannedOpen)}>
                             <div className="disclosure-inner">
                                 <NativeBackScope active={plannedOpen}>
@@ -736,7 +791,38 @@ const History: React.FC<HistoryProps> = ({
                 </div>
             )}
 
-            {pastDays.length > 0 && <div className={PAGE_COLUMN}>{pastDays.map(day => renderDay(day, true))}</div>}
+            {availableRoutes.length > 1 && !selectMode && (
+                <div
+                    ref={filterBarRef}
+                    className={`${PAGE_COLUMN} mb-3 flex items-center gap-2 overflow-x-auto scrollbar-hide py-1`}
+                >
+                    <button
+                        type="button"
+                        aria-pressed={activeRouteFilter === 'all'}
+                        onClick={() => setRouteFilter('all')}
+                        className="filter-pill"
+                    >
+                        {t('history.filter_all')}
+                    </button>
+                    {availableRoutes.map(route => (
+                        <button
+                            key={route}
+                            type="button"
+                            aria-pressed={activeRouteFilter === route}
+                            onClick={() => setRouteFilter(route)}
+                            className="filter-pill"
+                        >
+                            {t(`route.${route}`)}
+                        </button>
+                    ))}
+                </div>
+            )}
+
+            {pastDays.length > 0 && (
+                <div ref={pastRowsRef} className={PAGE_COLUMN}>
+                    {pastDays.map(day => renderDay(day, true))}
+                </div>
+            )}
         </div>
     );
 };

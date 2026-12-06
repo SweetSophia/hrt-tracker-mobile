@@ -55,33 +55,31 @@ const LevelRail: React.FC<LevelRailProps> = ({ value, band, domain, label, tone 
 
     return (
         // A scale reads left to right whatever the page direction.
-        <div
-            dir="ltr"
-            className={`relative select-none pt-5 pb-[18px] ${still ? 'rail-still' : ''}`}
-            aria-hidden="true"
-        >
+        <div dir="ltr" className={`relative select-none pb-[18px] ${still ? 'rail-still' : ''}`} aria-hidden="true">
             {/* The label's own anchor slides from its left edge to its right edge
                 along the scale, so it always sits over the current tick and never
                 runs off either end. Lands once the wave has reached its tick. */}
-            {label && (
-                <span
-                    className={`rail-label absolute top-0 whitespace-nowrap text-xs font-semibold leading-none ${tone}`}
-                    style={{
-                        left: x(cur),
-                        transform: `translateX(-${((cur / last) * 100).toFixed(2)}%)`,
-                        animationDelay: `${cur * WAVE_MS + 180}ms`,
-                    }}
-                >
-                    {label}
-                </span>
-            )}
+            <div className="min-h-5">
+                {label && (
+                    <span
+                        className={`rail-label relative block w-max max-w-full text-xs font-semibold leading-tight [overflow-wrap:anywhere] ${tone}`}
+                        style={{
+                            left: x(cur),
+                            transform: `translateX(-${((cur / last) * 100).toFixed(2)}%)`,
+                            animationDelay: `${cur * WAVE_MS + 180}ms`,
+                        }}
+                    >
+                        {label}
+                    </span>
+                )}
+            </div>
 
             <div ref={setRow} className="flex h-[18px] items-end justify-between">
                 {Array.from({ length: count }, (_, i) => {
                     const reached = i <= cur;
                     const look =
                         i === cur
-                            ? `h-[18px] w-[3px] bg-current ${tone}`
+                            ? `h-[18px] w-[3px] bg-current shadow-[0_0_8px_currentColor] ${tone}`
                             : i >= bandL && i <= bandR
                               ? `h-[11px] w-[1.5px] ${reached ? 'bg-[var(--accent-ink)]' : 'bg-[var(--accent-ink)]/40'}`
                               : `h-2 w-[1.5px] ${reached ? 'bg-[var(--text-muted)]' : 'bg-[var(--border)]'}`;

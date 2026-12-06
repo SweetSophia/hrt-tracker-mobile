@@ -178,31 +178,33 @@ const Lab: React.FC<LabProps> = ({
                 {...inertWhen(!isQuickAddLabOpen)}
             >
                 <div className="disclosure-inner">
-                    <div className={`${PAGE_COLUMN} mb-6`}>
-                        <NativeBackScope active={isQuickAddLabOpen}>
-                            <LabResultForm
-                                // Force remount on open so the values clear and the date resets to "now" (this row never unmounts, only collapses via CSS).
-                                key={isQuickAddLabOpen ? 'open' : 'closed'}
-                                resultToEdit={null}
-                                defaultE2Unit={lastE2Unit}
-                                defaultTUnit={lastTUnit}
-                                defaultAssay={lastAssay}
-                                onSave={async res => {
-                                    if (!(await onSaveLabResult(res)) || !isMounted()) return false;
-                                    setIsQuickAddLabOpen(false);
-                                    return true;
-                                }}
-                                onCancel={() => setIsQuickAddLabOpen(false)}
-                                onDelete={async () => false}
-                            />
-                        </NativeBackScope>
+                    <div className={`${PAGE_COLUMN} mt-3 mb-5`}>
+                        <div className="glass-lens p-4 sm:p-5">
+                            <NativeBackScope active={isQuickAddLabOpen}>
+                                <LabResultForm
+                                    // Force remount on open so the values clear and the date resets to "now" (this row never unmounts, only collapses via CSS).
+                                    key={isQuickAddLabOpen ? 'open' : 'closed'}
+                                    resultToEdit={null}
+                                    defaultE2Unit={lastE2Unit}
+                                    defaultTUnit={lastTUnit}
+                                    defaultAssay={lastAssay}
+                                    onSave={async res => {
+                                        if (!(await onSaveLabResult(res)) || !isMounted()) return false;
+                                        setIsQuickAddLabOpen(false);
+                                        return true;
+                                    }}
+                                    onCancel={() => setIsQuickAddLabOpen(false)}
+                                    onDelete={async () => false}
+                                />
+                            </NativeBackScope>
+                        </div>
                     </div>
                 </div>
             </div>
 
-            <div className={PAGE_COLUMN}>
+            <div className={`${PAGE_COLUMN} mt-3 space-y-4`}>
                 {hormoneAdvisory && (
-                    <div className="pb-4">
+                    <div className="glass-lens px-4 py-3">
                         <HormoneLevelAdvisoryLine advisory={hormoneAdvisory} t={t} />
                     </div>
                 )}
@@ -210,31 +212,25 @@ const Lab: React.FC<LabProps> = ({
                 {/* Calibration settings entry — always available; how labs feed the estimate */}
                 <button
                     onClick={onOpenCalibrationSettings}
-                    className="w-full flex items-center justify-between gap-3 py-4 text-start outline-none focus:outline-none focus-visible:outline-none hover:bg-[var(--surface-hover)] border-b-(length:--hairline) border-[var(--border)]"
+                    className="glass-lens -mx-3 flex w-[calc(100%+1.5rem)] items-center justify-between gap-3 px-3 py-4 text-start hover:bg-[var(--glass-lens-hover)] sm:mx-0 sm:w-full sm:px-4"
                 >
                     <div className="min-w-0">
-                        <p className={`text-sm ${on}`}>{t('cal.settings')}</p>
+                        <p className={`text-sm font-medium ${on}`}>{t('cal.settings')}</p>
                         {modelReady && <p className={`text-xs ${muted} mt-0.5 tabular-nums`}>{calSummary}</p>}
                     </div>
                     <ChevronRight size={16} className={`${muted} shrink-0`} />
                 </button>
 
-                {/* Lab results list. It comes before the plot: it is what the page
-                    is named for, and a result just saved lands where it can be seen. */}
+                {/* Lab results list. */}
                 {labResults.length === 0 ? (
-                    <div className="flex flex-col items-center py-16 text-center">
+                    <div className="glass-lens glass-lens-hero flex flex-col items-center py-14 px-6 text-center">
                         <VialDoodle className="w-24 h-auto mb-6" />
-                        <p className={`text-sm font-semibold ${on} mb-1`}>{t('lab.empty')}</p>
-                        {/* What a lab is for, in the words the intro uses. Only
-                            estradiol labs calibrate the curve, so in transmasc
-                            mode, where labs are testosterone, it isn't said. */}
+                        <p className={`text-base font-semibold ${on} mb-1.5`}>{t('lab.empty')}</p>
                         {!isTransmasc && (
                             <p className={`text-sm ${muted} max-w-xs text-balance`}>
                                 {t('onboarding.how_calibrate_desc')}
                             </p>
                         )}
-                        {/* Adding a result is the one thing this page is waiting
-                            for. Gone while the form is open above. */}
                         {!isQuickAddLabOpen && (
                             <button
                                 onClick={() => setIsQuickAddLabOpen(true)}
@@ -245,7 +241,7 @@ const Lab: React.FC<LabProps> = ({
                         )}
                     </div>
                 ) : (
-                    <div>
+                    <div className="glass-lens -mx-3 px-3 py-1 sm:mx-0 sm:px-4">
                         {labResults
                             .slice()
                             .sort((a, b) => b.timeH - a.timeH)
@@ -291,8 +287,8 @@ const Lab: React.FC<LabProps> = ({
                                                 className={`mt-[7px] w-1.5 h-1.5 rounded-full shrink-0 ${unused ? 'bg-[var(--border-strong)]' : 'bg-[var(--accent)]'}`}
                                             />
                                             <span className="flex-1 min-w-0">
-                                                <span className="flex items-center justify-between mb-1">
-                                                    <span className="text-sm">
+                                                <span className="mb-1 flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1">
+                                                    <span className="max-w-full text-sm [overflow-wrap:anywhere]">
                                                         <span className={`font-medium tabular-nums ${on}`}>
                                                             {formatRecordSummary(res.concValue, locale)}{' '}
                                                             {clinicalUnit(res.unit)}
@@ -302,7 +298,7 @@ const Lab: React.FC<LabProps> = ({
                                                             {t(isT ? 'label.t' : 'label.e2')}
                                                         </span>
                                                     </span>
-                                                    <span className={`text-xs tabular-nums ${muted} shrink-0`}>
+                                                    <span className={`ms-auto shrink-0 text-xs tabular-nums ${muted}`}>
                                                         {formatTime(d)}
                                                     </span>
                                                 </span>
@@ -324,9 +320,9 @@ const Lab: React.FC<LabProps> = ({
                                                                 {t('cal.plot.before')} {Math.round(cmp.pred)}
                                                             </span>
                                                             <span
-                                                                className="px-1.5 py-0.5 rounded font-medium"
+                                                                className="rounded-full px-1.5 py-0.5 font-medium"
                                                                 style={{
-                                                                    color: 'var(--accent-ink)',
+                                                                    color: 'var(--on-accent-subtle)',
                                                                     background: 'var(--accent-subtle)',
                                                                 }}
                                                             >
@@ -402,7 +398,11 @@ const Lab: React.FC<LabProps> = ({
                 )}
 
                 {/* How the labs sit against the model, before and after calibration */}
-                {hasCal && <CalibrationPlot calibration={calibration} t={t} lang={lang} />}
+                {hasCal && (
+                    <div className="glass-lens -mx-3 p-4 sm:mx-0 sm:p-5">
+                        <CalibrationPlot calibration={calibration} t={t} lang={lang} />
+                    </div>
+                )}
             </div>
         </div>
     );

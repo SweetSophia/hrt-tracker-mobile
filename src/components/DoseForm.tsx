@@ -1,5 +1,5 @@
 import { useNativeBackOwner } from '../hooks/useNativeBackOwner';
-import React, { useState, useEffect, useRef, useMemo } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useRef, useMemo } from 'react';
 import { v4 as uuidv4 } from 'uuid';
 import { useTranslation } from '../contexts/LanguageContext';
 import { useDialog } from '../contexts/DialogContext';
@@ -97,6 +97,7 @@ interface DoseFormProps {
     onDeleteTemplate: (id: string) => Promise<boolean>;
     isInline?: boolean;
     hideHeader?: boolean;
+    onDraftPresenceChange?: (hasDraft: boolean) => void;
     saveBlockedReason?: string;
     quickDoses?: QuickDose[];
     onAddQuickDose?: (dose: QuickDose) => Promise<boolean>;
@@ -140,6 +141,7 @@ const DoseForm: React.FC<DoseFormProps> = ({
     onDeleteTemplate,
     isInline = false,
     hideHeader = false,
+    onDraftPresenceChange,
     saveBlockedReason,
     quickDoses,
     onAddQuickDose,
@@ -214,6 +216,9 @@ const DoseForm: React.FC<DoseFormProps> = ({
     const [customHoldInput, setCustomHoldInput] = useState<string>('10');
     const [customHoldValue, setCustomHoldValue] = useState<number>(10);
     const [lastEditedField, setLastEditedField] = useState<'raw' | 'bio'>('bio');
+    const [draftInitialization, setDraftInitialization] = useState(0);
+    const [hasPendingTimeDraft, setHasPendingTimeDraft] = useState(false);
+    const initialDraft = useRef<{ initialization: number; values: string } | null>(null);
 
     const slExtras = useMemo(() => {
         if (route !== Route.sublingual) return null;
@@ -284,6 +289,20 @@ const DoseForm: React.FC<DoseFormProps> = ({
             setGelSite(preset.extras[ExtraKey.gelSite]);
         }
     };
+
+    // Key on the edited record's values rather than object identity so unrelated
+    // snapshot refreshes (e.g. saving a separate Quick Log dose) do not reset
+    // an open draft, while real changes to this record still reinitialize it.
+    const eventEditKey = eventToEdit
+        ? JSON.stringify([
+              eventToEdit.id,
+              eventToEdit.timeH,
+              eventToEdit.route,
+              eventToEdit.ester,
+              eventToEdit.doseMG,
+              Object.entries(eventToEdit.extras).sort(([a], [b]) => a.localeCompare(b)),
+          ])
+        : null;
 
     // Prefill when the edited record changes and keep an open draft through language changes.
     useEffect(() => {
@@ -396,12 +415,14 @@ const DoseForm: React.FC<DoseFormProps> = ({
             if (last) fillFrom(last, false);
         }
 
+        if (onDraftPresenceChange) setDraftInitialization(value => value + 1);
         // Use timeout to allow state to settle
         const timer = setTimeout(() => {
             isInitializingRef.current = false;
         }, 0);
         return () => clearTimeout(timer);
-    }, [eventToEdit]); // Removed isOpen dependency as component mounts only when needed
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [eventEditKey]); // Removed isOpen dependency as component mounts only when needed
 
     const handleRawChange = (val: string) => {
         setRawDose(val);
@@ -471,6 +492,33 @@ const DoseForm: React.FC<DoseFormProps> = ({
     const patchWearH = patchWear.kind === 'number' && patchWear.value > 0 ? patchWear.value * 24 : 0;
     const customHold = parseRecordDecimal(customHoldInput, locale);
     const hasCustomHold = route === Route.sublingual && useCustomTheta;
+    // Include the other amount field, retained patch values, and edits made
+    // before entering any amount. Prefilled values are the baseline.
+    const draftValues = onDraftPresenceChange
+        ? JSON.stringify([
+              dateStr,
+              route,
+              ester,
+              rawDose,
+              e2Dose,
+              patchMode,
+              patchRate,
+              patchWearDays,
+              replacePreviousPatch,
+              gelSite,
+              slTier,
+              useCustomTheta,
+              customHoldInput,
+              templateName,
+          ])
+        : null;
+    useLayoutEffect(() => {
+        if (draftValues === null) return;
+        if (initialDraft.current?.initialization !== draftInitialization) {
+            initialDraft.current = { initialization: draftInitialization, values: draftValues };
+        }
+        onDraftPresenceChange?.(hasPendingTimeDraft || draftValues !== initialDraft.current.values);
+    }, [draftInitialization, draftValues, hasPendingTimeDraft, onDraftPresenceChange]);
     const malformedField: DoseErrorField | null =
         (route !== Route.patchRemove && amount.kind === 'invalid') || !Number.isFinite(savedDoseMG)
             ? amountField
@@ -592,8 +640,7 @@ const DoseForm: React.FC<DoseFormProps> = ({
         if (isSavingRef.current || saveBlockedReason) return;
         isSavingRef.current = true;
         setIsSaving(true);
-        const failSave = (issue: DoseIssue) => {
-            setDoseError({ ...issue, key: valuesKey });
+        const rearm = () => {
             isSavingRef.current = false;
             setIsSaving(false);
         };
@@ -604,7 +651,8 @@ const DoseForm: React.FC<DoseFormProps> = ({
 
         const error = validateDose(false);
         if (error) {
-            failSave(error);
+            setDoseError({ ...error, key: valuesKey });
+            rearm();
             return;
         }
 
@@ -628,14 +676,15 @@ const DoseForm: React.FC<DoseFormProps> = ({
             if (eventToEdit.patchApplicationId !== undefined)
                 newEvent.patchApplicationId = eventToEdit.patchApplicationId;
         }
-        await onSave(newEvent, !eventToEdit && route === Route.patchApply && replacePreviousPatch);
-        // Every current mount point unmounts this form after a successful save;
-        // the delayed re-arm is a safety net for any future persistent mount,
-        // while still swallowing the double-click window.
-        window.setTimeout(() => {
-            isSavingRef.current = false;
-            setIsSaving(false);
-        }, 800);
+        let saved = false;
+        try {
+            saved = await onSave(newEvent, !eventToEdit && route === Route.patchApply && replacePreviousPatch);
+        } finally {
+            // A failed write leaves a draft ready to retry. Swallow double taps
+            // after success if the caller keeps the form mounted.
+            if (saved) window.setTimeout(rearm, 800);
+            else rearm();
+        }
     };
 
     const knownEsters = useMemo(() => {
@@ -774,11 +823,12 @@ const DoseForm: React.FC<DoseFormProps> = ({
             window.open(url, '_blank', 'noopener,noreferrer');
         });
     };
+    const canLoadTemplate = !eventToEdit && templates.length > 0;
     const renderLoadTemplateControl = () => {
         // Hidden rather than greyed out while there is nothing to load: a dead
         // button gave no hint why. It appears once the bookmark button in the
         // footer has saved a first template.
-        if (eventToEdit || templates.length === 0) return null;
+        if (!canLoadTemplate) return null;
 
         return (
             <div className="relative">
@@ -812,7 +862,7 @@ const DoseForm: React.FC<DoseFormProps> = ({
                         ref={templateMenuRef}
                         className="absolute right-0 top-full mt-1 bg-[var(--field)] rounded-xl border-(length:--hairline) border-[var(--border)] w-64 max-h-64 overflow-y-auto z-50"
                     >
-                        <div className="py-1">
+                        <div className="py-1" data-prompt-area>
                             {templates.map((template: DoseTemplate) => (
                                 <div
                                     key={template.id}
@@ -909,9 +959,15 @@ const DoseForm: React.FC<DoseFormProps> = ({
             )}
 
             {/* Inline Header (Simpler) */}
-            {isInline && !hideHeader && (
-                <div className="pb-4 border-b-(length:--hairline) border-[var(--border)] flex justify-between items-center">
-                    <span className="text-xs font-semibold text-[var(--text-muted)]">{t('timeline.add_title')}</span>
+            {isInline && (!hideHeader || canLoadTemplate) && (
+                <div
+                    className={`pb-4 border-b-(length:--hairline) border-[var(--border)] flex items-center ${hideHeader ? 'justify-end' : 'justify-between'}`}
+                >
+                    {!hideHeader && (
+                        <span className="text-xs font-semibold text-[var(--text-muted)]">
+                            {t('timeline.add_title')}
+                        </span>
+                    )}
                     {renderLoadTemplateControl()}
                 </div>
             )}
@@ -954,6 +1010,7 @@ const DoseForm: React.FC<DoseFormProps> = ({
                                 .slice(0, 16);
                             setDateStr(iso);
                         }}
+                        onPendingDraftChange={setHasPendingTimeDraft}
                         initialDate={dateStr ? new Date(dateStr) : new Date()}
                         mode="datetime"
                         title={t('field.time')}
@@ -1365,7 +1422,7 @@ const DoseForm: React.FC<DoseFormProps> = ({
 
                         <div
                             className={`overflow-hidden ${
-                                showSaveTemplateInput ? 'w-0 opacity-0' : 'w-[2.35rem] opacity-100'
+                                showSaveTemplateInput ? 'w-0 opacity-0' : 'w-11 opacity-100'
                             }`}
                             {...inertWhen(showSaveTemplateInput)}
                         >
@@ -1376,7 +1433,7 @@ const DoseForm: React.FC<DoseFormProps> = ({
                                     setShowSaveTemplateInput(true);
                                     setShowTemplateMenu(false);
                                 }}
-                                className="p-2 text-[var(--text-muted)] hover:text-[var(--accent-ink)] rounded flex items-center justify-center focus-inset"
+                                className="min-h-11 min-w-11 p-2.5 text-[var(--text-muted)] hover:text-[var(--accent-ink)] hover:bg-[var(--surface-hover)] rounded-full flex items-center justify-center focus-inset"
                                 title={t('template.save_title')}
                                 aria-label={t('template.save_title')}
                             >
@@ -1429,6 +1486,7 @@ const DoseForm: React.FC<DoseFormProps> = ({
                         <button
                             type="button"
                             onClick={onCancel}
+                            disabled={isSaving}
                             className="logging-touch-target flex-1 sm:flex-none sm:min-w-[88px] flex items-center justify-center px-4 py-2 text-[var(--text-muted)] hover:bg-[var(--surface-hover)] rounded-md text-sm"
                         >
                             {t('btn.cancel')}

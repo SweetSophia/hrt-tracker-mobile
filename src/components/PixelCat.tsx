@@ -813,7 +813,6 @@ const PixelCat: React.FC<PixelCatProps> = ({ pose = 'donut', size = 150, classNa
             width={size}
             height={Math.round((size * GRID_H) / GRID_W)}
             shapeRendering="crispEdges"
-            role="img"
             aria-hidden="true"
             className={className}
         >

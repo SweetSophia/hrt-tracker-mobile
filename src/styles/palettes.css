@@ -1,59 +1,87 @@
-/* Swatches stay tied to their own palette when another palette is active. */
+/* Atmospheric Glass color palettes: terracotta (default), plum, and teal.
+   Swatches stay tied to their own palette when another palette is active.
+   Each palette shifts the accent, chart trend, and ambient aurora atmosphere
+   while preserving WCAG AA contrast on both Daylight Mist and Twilight Aurora
+   glass surfaces, and keeping the comparison series (--chart-second) steady. */
+
 :root {
-    --palette-swatch-terracotta: oklch(55.5% 0.118 38);
-    --palette-swatch-plum: oklch(51% 0.148 307);
-    --palette-swatch-teal: oklch(49% 0.082 199);
+    --palette-swatch-terracotta: #a64630;
+    --palette-swatch-plum: #7e3af2;
+    --palette-swatch-teal: #0f766e;
 }
 
 :root.dark {
-    --palette-swatch-terracotta: oklch(72.5% 0.105 39);
-    --palette-swatch-plum: oklch(76% 0.128 307);
-    --palette-swatch-teal: oklch(76% 0.1 199);
+    --palette-swatch-terracotta: #f0a188;
+    --palette-swatch-plum: #d8b4fe;
+    --palette-swatch-teal: #5eead4;
 }
 
-/* Terracotta inherits the defaults from oyama-tokens.css. The light blocks
-   carry :not(.dark) so a light value cannot beat the base .dark block on
-   specificity, and --accent is stated in all four blocks. */
+/* Terracotta inherits the defaults from oyama-tokens.css. Light blocks carry
+   :not(.dark) so a light value cannot beat the base .dark block on specificity.
+   Light mode keeps --chart-line subtly brighter than --accent; dark mode matches
+   --chart-line to --accent. */
 :root:not(.dark)[data-palette="plum"] {
     --accent: var(--palette-swatch-plum);
-    --accent-hover: oklch(44% 0.135 307);
-    --accent-ink: var(--accent);
-    --accent-subtle: oklch(97% 0.017 307);
-    --accent-subtle-hover: oklch(93.5% 0.033 307);
-    --on-accent-subtle: var(--accent-hover);
-    --chart-line: oklch(57.5% 0.153 307);
-    --chart-band: color-mix(in srgb, var(--chart-line) 10%, transparent);
+    --accent-hover: #6d28d9;
+    --accent-ink: #6d28d9;
+    --accent-subtle: rgba(126, 58, 242, 0.12);
+    --accent-subtle-hover: rgba(126, 58, 242, 0.2);
+    --on-accent-subtle: #5b21b6;
+    --chart-line: #8046de;
+    --chart-band: rgba(128, 70, 222, 0.13);
+    --chart-band-edge: rgba(128, 70, 222, 0.34);
+    --orb-1: rgba(196, 181, 253, 0.62);
+    --orb-2: rgba(244, 184, 224, 0.56);
+    --orb-3: rgba(199, 210, 254, 0.54);
+    --orb-4: rgba(233, 213, 255, 0.48);
 }
 
 :root.dark[data-palette="plum"] {
     --accent: var(--palette-swatch-plum);
-    --accent-hover: oklch(82% 0.09 307);
-    --accent-ink: var(--accent-hover);
-    --accent-subtle: oklch(26% 0.05 307);
-    --accent-subtle-hover: oklch(33% 0.065 307);
-    --on-accent-subtle: oklch(87% 0.064 307);
+    --accent-hover: #e9d5ff;
+    --on-accent: #1d0c30;
+    --accent-ink: #e9d5ff;
+    --accent-subtle: rgba(216, 180, 254, 0.18);
+    --accent-subtle-hover: rgba(216, 180, 254, 0.28);
+    --on-accent-subtle: #f3e8ff;
     --chart-line: var(--accent);
-    --chart-band: color-mix(in srgb, var(--chart-line) 12%, transparent);
+    --chart-band: rgba(216, 180, 254, 0.16);
+    --chart-band-edge: rgba(216, 180, 254, 0.4);
+    --orb-1: rgba(126, 34, 206, 0.46);
+    --orb-2: rgba(192, 38, 211, 0.32);
+    --orb-3: rgba(79, 70, 229, 0.36);
+    --orb-4: rgba(219, 39, 119, 0.24);
 }
 
 :root:not(.dark)[data-palette="teal"] {
     --accent: var(--palette-swatch-teal);
-    --accent-hover: oklch(42% 0.071 199);
-    --accent-ink: var(--accent);
-    --accent-subtle: oklch(97% 0.018 199);
-    --accent-subtle-hover: oklch(93.5% 0.032 199);
-    --on-accent-subtle: var(--accent-hover);
-    --chart-line: oklch(55% 0.092 199);
-    --chart-band: color-mix(in srgb, var(--chart-line) 10%, transparent);
+    --accent-hover: #115e59;
+    --accent-ink: #0f766e;
+    --accent-subtle: rgba(15, 118, 110, 0.12);
+    --accent-subtle-hover: rgba(15, 118, 110, 0.2);
+    --on-accent-subtle: #115e59;
+    --chart-line: #0e7b72;
+    --chart-band: rgba(14, 123, 114, 0.13);
+    --chart-band-edge: rgba(14, 123, 114, 0.34);
+    --orb-1: rgba(153, 246, 228, 0.58);
+    --orb-2: rgba(147, 197, 253, 0.56);
+    --orb-3: rgba(199, 210, 254, 0.46);
+    --orb-4: rgba(204, 251, 241, 0.56);
 }
 
 :root.dark[data-palette="teal"] {
     --accent: var(--palette-swatch-teal);
-    --accent-hover: oklch(82% 0.092 199);
-    --accent-ink: var(--accent-hover);
-    --accent-subtle: oklch(26% 0.04 199);
-    --accent-subtle-hover: oklch(33% 0.051 199);
-    --on-accent-subtle: oklch(87% 0.065 199);
+    --accent-hover: #99f6e4;
+    --on-accent: #042422;
+    --accent-ink: #99f6e4;
+    --accent-subtle: rgba(94, 234, 212, 0.18);
+    --accent-subtle-hover: rgba(94, 234, 212, 0.28);
+    --on-accent-subtle: #ccfbf1;
     --chart-line: var(--accent);
-    --chart-band: color-mix(in srgb, var(--chart-line) 12%, transparent);
+    --chart-band: rgba(94, 234, 212, 0.16);
+    --chart-band-edge: rgba(94, 234, 212, 0.4);
+    --orb-1: rgba(15, 118, 110, 0.46);
+    --orb-2: rgba(29, 78, 216, 0.4);
+    --orb-3: rgba(56, 189, 248, 0.26);
+    --orb-4: rgba(67, 56, 202, 0.26);
 }
