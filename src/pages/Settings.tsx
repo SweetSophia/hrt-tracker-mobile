@@ -102,12 +102,12 @@ const NavRow: React.FC<{ label: string; value?: React.ReactNode; onClick: () => 
     <button
         onClick={onClick}
         disabled={disabled}
-        className={`${rowBase} ${rowBleed} disabled:opacity-45 disabled:cursor-not-allowed disabled:hover:bg-transparent`}
+        className={`${rowBase} ${rowBleed} flex-wrap gap-y-1 disabled:opacity-45 disabled:cursor-not-allowed disabled:hover:bg-transparent`}
     >
-        <span className={rowLabel}>{label}</span>
-        <span className={rowValue}>
-            {value}
-            <ChevronRight size={18} className="opacity-70 rtl:-scale-x-100" />
+        <span className={`${rowLabel} min-w-0 [overflow-wrap:break-word]`}>{label}</span>
+        <span className={`${rowValue} ms-auto min-w-0`}>
+            {value != null && <span className="min-w-0 text-end [overflow-wrap:break-word]">{value}</span>}
+            <ChevronRight size={18} className="shrink-0 opacity-70 rtl:-scale-x-100" />
         </span>
     </button>
 );

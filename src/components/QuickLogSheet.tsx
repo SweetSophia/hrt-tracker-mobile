@@ -90,12 +90,12 @@ const QuickLogSheet: React.FC<QuickLogSheetProps> = ({
         titleRef.current?.focus({ preventScroll: true });
 
         const releaseHistory = acquireOverlayHistory(() => {
-            if (savingRef.current) return false;
             // Honor nested modal owners (confirmation prompt, open selector) before closing the sheet.
             if (appBackOwners.hasActiveOwner(BACK_PRIORITY.modal + BACK_PRIORITY.input)) {
                 appBackOwners.handle();
                 return false;
             }
+            if (savingRef.current) return false;
             flushSync(() => onCloseRef.current());
             return true;
         });

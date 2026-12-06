@@ -14,6 +14,7 @@ import { createPortal } from 'react-dom';
 import { useTranslation } from './LanguageContext';
 import { isOverlayHistoryEvent, isSteppingBack } from '../hooks/navHistory';
 import { PAGE_COLUMN } from '../components/PageHeader';
+import { scrollParent } from '../utils/scrollParent';
 
 type DialogType = 'alert' | 'confirm';
 
@@ -241,6 +242,15 @@ export const PromptPlace: React.FC<{
     );
 };
 
+function exceedsScrollPane(host: HTMLElement | null): boolean {
+    if (!host) return false;
+    const height = host.getBoundingClientRect().height;
+    for (let pane = scrollParent(host); pane; pane = scrollParent(pane)) {
+        if (height > pane.clientHeight) return true;
+    }
+    return false;
+}
+
 /**
  * Every alert and confirm in the app goes through here, and none of them is a
  * pop-up. The question is put into the page as a line right under the row
@@ -296,9 +306,13 @@ export const DialogProvider = ({ children }: { children: React.ReactNode }) => {
     const close = useCallback((refocus = true) => {
         const current = promptRef.current;
         promptRef.current = null;
+        // An oversized prompt can scroll its trigger out of view.
+        const revealTrigger = refocus && exceedsScrollPane(current?.host ?? null);
         current?.host?.remove();
         setPrompt(null);
-        if (refocus && returnFocusRef.current?.isConnected) returnFocusRef.current.focus({ preventScroll: true });
+        if (refocus && returnFocusRef.current?.isConnected) {
+            returnFocusRef.current.focus({ preventScroll: !revealTrigger });
+        }
         returnFocusRef.current = null;
     }, []);
 
@@ -375,22 +389,18 @@ export const DialogProvider = ({ children }: { children: React.ReactNode }) => {
     // consumer of useDialog() across the app (showDialog itself never changes).
     const contextValue = useMemo(() => ({ showDialog }), [showDialog]);
 
-    // Into the line as it opens: the way out for something that can't be
-    // undone, the way on for the rest. Then the line is scrolled into view, in
-    // case what was pressed sat at the bottom edge.
     useEffect(() => {
         if (!prompt) return;
-        const target = prompt.type === 'confirm' && prompt.options.danger ? cancelRef : okRef;
-        target.current?.focus({ preventScroll: true });
+        const action = (prompt.type === 'confirm' && prompt.options.danger ? cancelRef : okRef).current;
+        action?.focus({ preventScroll: true });
         const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-        // When an enlarged prompt is taller than its scroll pane, center the focused
-        // action directly so keyboard focus never lands below the visible clip edge.
-        const scroller = prompt.host?.closest<HTMLElement>('[data-prompt-area], .main-view');
-        const tallerThanPane =
-            !!prompt.host && !!scroller && prompt.host.getBoundingClientRect().height > scroller.clientHeight;
-        const scrollTarget = tallerThanPane ? (target.current ?? prompt.host) : (prompt.host ?? target.current);
+        const host = prompt.host;
+        // Reveal the whole prompt when it fits. A nested menu or its outer scroll
+        // pane can be too short, in which case reveal the focused action itself.
+        const oversized = exceedsScrollPane(host);
+        const scrollTarget = oversized ? (action ?? host) : (host ?? action);
         scrollTarget?.scrollIntoView({
-            block: tallerThanPane ? 'center' : 'nearest',
+            block: oversized ? 'center' : 'nearest',
             behavior: reduce ? 'auto' : 'smooth',
         });
     }, [prompt]);

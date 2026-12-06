@@ -67,6 +67,13 @@ const revealRow = (row: HTMLElement) => {
     row.scrollIntoView({ block, behavior: still ? 'auto' : 'smooth' });
 };
 
+const focusAndReveal = (button: HTMLElement) => {
+    button.focus({ preventScroll: true });
+    const { top, bottom } = button.getBoundingClientRect();
+    const visible = scrollBounds(button);
+    if (top < visible.top || bottom > visible.bottom) revealRow(button);
+};
+
 // A day's label, held under the page header while its rows scroll by. It
 // runs the column's full width: as wide as the rows' text only, it sat as a
 // white box on an open row's wash, which showed past its ends. Once held, a
@@ -188,14 +195,19 @@ const History: React.FC<HistoryProps> = ({
     // not keep its place started again from the top.
     const editingRowRef = useRef<HTMLButtonElement | null>(null);
     const filterBarRef = useRef<HTMLDivElement | null>(null);
+    const pastRowsRef = useRef<HTMLDivElement | null>(null);
     const restoreFilteredFocusRef = useRef(false);
 
     useLayoutEffect(() => {
         if (!restoreFilteredFocusRef.current) return;
         restoreFilteredFocusRef.current = false;
-        const survivingRow = document.querySelector<HTMLElement>('.history-day [data-event-id] > button');
-        const activePill = filterBarRef.current?.querySelector<HTMLElement>('button[aria-pressed="true"]');
-        (survivingRow ?? activePill ?? document.getElementById('main-content'))?.focus({ preventScroll: true });
+        const survivingRow = Array.from(
+            pastRowsRef.current?.querySelectorAll<HTMLButtonElement>('[data-event-id] > button') ?? [],
+        ).find(row => !row.closest('[inert], [hidden]'));
+        const activePill = filterBarRef.current?.querySelector<HTMLButtonElement>('button[aria-pressed="true"]');
+        const fallback = survivingRow ?? activePill;
+        if (fallback) focusAndReveal(fallback);
+        else document.getElementById('main-content')?.focus({ preventScroll: true });
     }, [editingId]);
 
     useEffect(() => {
@@ -311,11 +323,7 @@ const History: React.FC<HistoryProps> = ({
             return;
         }
         setEditingId(null);
-        if (!row) return;
-        row.focus({ preventScroll: true });
-        const { top, bottom } = row.getBoundingClientRect();
-        const visible = scrollBounds(row);
-        if (top < visible.top || bottom > visible.bottom) revealRow(row);
+        if (row) focusAndReveal(row);
     };
 
     // Batch add is a choice for one save, not a mode the form stays in: left
@@ -810,7 +818,11 @@ const History: React.FC<HistoryProps> = ({
                 </div>
             )}
 
-            {pastDays.length > 0 && <div className={PAGE_COLUMN}>{pastDays.map(day => renderDay(day, true))}</div>}
+            {pastDays.length > 0 && (
+                <div ref={pastRowsRef} className={PAGE_COLUMN}>
+                    {pastDays.map(day => renderDay(day, true))}
+                </div>
+            )}
         </div>
     );
 };

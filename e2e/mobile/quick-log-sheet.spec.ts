@@ -449,7 +449,7 @@ test('Escape returns focus to the FAB even when pointer activation did not move 
     await expect(fab).toBeFocused();
 });
 
-test('a completed Weight save navigates underneath Quick Log without discarding its dose draft', async ({ page }) => {
+test('a completed mobile Weight save returns to General before Quick Log closes', async ({ page }) => {
     await page.goto('/');
     await page.getByRole('button', { name: 'Settings', exact: true }).click();
     await page.getByRole('button', { name: /^General/ }).click();
@@ -457,19 +457,7 @@ test('a completed Weight save navigates underneath Quick Log without discarding 
     const weightInput = page.getByRole('spinbutton', { name: 'Weight', exact: true });
     await weightInput.fill('73.5');
 
-    const release = await page.evaluateHandle(async lock => {
-        let finish!: () => void;
-        const held = new Promise<void>(resolve => {
-            finish = resolve;
-        });
-        await new Promise<void>(ready => {
-            void navigator.locks.request(lock, async () => {
-                ready();
-                await held;
-            });
-        });
-        return finish;
-    }, WEB_STORE_LOCK);
+    const release = await holdRecordStore(page);
     const dialog = sheet(page);
     try {
         await page.getByRole('button', { name: 'Save', exact: true }).click();
@@ -483,12 +471,67 @@ test('a completed Weight save navigates underneath Quick Log without discarding 
     // Weight saved and navigated back to General while Quick Log kept its draft intact.
     await expect.poll(() => page.evaluate(() => localStorage.getItem('hrt-weight'))).toBe('73.5');
     await expect(dialog).toBeVisible();
+    await expect(page.locator('main h1').filter({ hasText: /^General\b/ })).toBeVisible();
     await expect(dialog.getByRole('textbox', { name: 'Dose (mg)', exact: true })).toHaveValue('8');
     await dialog.locator('button[type="submit"]').click();
     await expect(dialog).toHaveCount(0);
     await expect(page.getByRole('heading', { name: /^General\b/ })).toBeVisible();
     expect(await events(page)).toMatchObject([{ doseMG: 8 }]);
 });
+
+test('a completed desktop Weight save returns to the Settings root while Quick Log stays open', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Settings', exact: true }).click();
+    await page.getByRole('tab', { name: 'General', exact: true }).click();
+    await page.getByRole('button', { name: /^Weight/ }).click();
+    await page.getByRole('spinbutton', { name: 'Weight', exact: true }).fill('73.5');
+    expect(await page.evaluate(() => history.state)).toMatchObject({ view: 'settings-weight', depth: 1 });
+
+    const release = await holdRecordStore(page);
+    const dialog = sheet(page);
+    const amount = dialog.getByRole('textbox', { name: 'Dose (mg)', exact: true });
+    try {
+        await page.getByRole('button', { name: 'Save', exact: true }).click();
+        await launcher(page).click();
+        await amount.fill('8');
+    } finally {
+        await release.evaluate(unlock => unlock());
+    }
+
+    await expect.poll(() => page.evaluate(() => localStorage.getItem('hrt-weight'))).toBe('73.5');
+    await expect(page.locator('main h1:visible').filter({ hasText: /^Settings$/ })).toBeVisible();
+    await expect(dialog).toBeVisible();
+    await expect(amount).toHaveValue('8');
+    await page.keyboard.press('Escape');
+    await expect(dialog).toHaveCount(0);
+    await expect(page.getByRole('heading', { name: 'Settings', exact: true })).toBeVisible();
+    expect(await page.evaluate(() => history.state)).toMatchObject({ view: 'settings', depth: 0 });
+});
+
+function holdRecordStore(page: Page) {
+    return page.evaluateHandle(async lock => {
+        let finish!: () => void;
+        const held = new Promise<void>(resolve => {
+            finish = resolve;
+        });
+        await new Promise<void>(ready => {
+            void navigator.locks.request(lock, async () => {
+                ready();
+                await held;
+            });
+        });
+        return finish;
+    }, WEB_STORE_LOCK);
+}
+
+function trackHistory(page: Page) {
+    return page.evaluateHandle(() => {
+        const entries: unknown[] = [];
+        window.addEventListener('popstate', event => entries.push(event.state));
+        return entries;
+    });
+}
 
 test('a rejected two-entry Back during a Quick Log save keeps Weight and its draft intact', async ({ page }) => {
     await page.goto('/');
@@ -502,23 +545,18 @@ test('a rejected two-entry Back during a Quick Log save keeps Weight and its dra
     const dialog = sheet(page);
     const amount = dialog.getByRole('textbox', { name: 'Dose (mg)', exact: true });
     await amount.fill('3');
-    const release = await page.evaluateHandle(async lock => {
-        let finish!: () => void;
-        const held = new Promise<void>(resolve => {
-            finish = resolve;
-        });
-        await new Promise<void>(ready => {
-            void navigator.locks.request(lock, async () => {
-                ready();
-                await held;
-            });
-        });
-        return finish;
-    }, WEB_STORE_LOCK);
+    const release = await holdRecordStore(page);
+    const historyEntries = await trackHistory(page);
     try {
         await dialog.locator('button[type="submit"]').click();
         await expect(dialog.locator('button[type="submit"]')).toBeDisabled();
         await page.evaluate(() => window.history.go(-2));
+        await expect
+            .poll(() => historyEntries.jsonValue())
+            .toMatchObject([
+                { view: 'settings', depth: 0 },
+                { view: 'settings-weight', depth: 2 },
+            ]);
         await expect(dialog).toBeVisible();
         await expect(amount).toHaveValue('3');
     } finally {
@@ -527,6 +565,63 @@ test('a rejected two-entry Back during a Quick Log save keeps Weight and its dra
     await expect(dialog).toHaveCount(0);
     await expect(weightInput).toBeVisible();
     await expect(weightInput).toHaveValue('73.5');
+    expect(await events(page)).toMatchObject([{ doseMG: 3 }]);
+});
+
+test('a tab selected during Quick Log Back opens when the history bounce finishes', async ({ page }) => {
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Settings', exact: true }).click();
+    await page.getByRole('button', { name: /^General/ }).click();
+    await launcher(page).click();
+    await expect(sheet(page)).toBeVisible();
+
+    // Hold the corrective Forward until the tab click has reached the router.
+    const releaseBounce = await page.evaluateHandle(() => {
+        const go = history.go;
+        let deferred: number | undefined;
+        history.go = delta => {
+            if (delta === 1) deferred = delta;
+            else go.call(history, delta);
+        };
+        return () => {
+            history.go = go;
+            if (deferred !== undefined) go.call(history, deferred);
+            return deferred;
+        };
+    });
+    await page.goBack();
+    await expect(sheet(page)).toHaveCount(0);
+    expect(await page.evaluate(() => history.state)).toMatchObject({ view: 'settings', depth: 0 });
+    await page.getByRole('button', { name: 'History', exact: true }).click();
+    expect(await releaseBounce.evaluate(release => release())).toBe(1);
+
+    await expect(page.getByRole('heading', { name: 'Dose history', exact: true })).toBeVisible();
+    expect(await page.evaluate(() => history.state)).toMatchObject({ view: 'history', depth: 0 });
+    await page.getByRole('button', { name: 'Settings', exact: true }).click();
+    await page.getByRole('button', { name: /^General/ }).click();
+    await page.goBack();
+    await expect(page.getByRole('heading', { name: 'Settings', exact: true })).toBeVisible();
+});
+
+test('browser Back closes an open Quick Log selector during a pending save', async ({ page }) => {
+    const dialog = await openSheet(page);
+    await dialog.getByRole('textbox', { name: 'Dose (mg)', exact: true }).fill('3');
+    const submit = dialog.locator('button[type="submit"]');
+    const route = dialog.getByRole('button', { name: /^Route / });
+    const release = await holdRecordStore(page);
+    try {
+        await submit.click();
+        await expect(submit).toBeDisabled();
+        await route.click();
+        await expect(route).toHaveAttribute('aria-expanded', 'true');
+        await page.goBack();
+        await expect(route).toHaveAttribute('aria-expanded', 'false');
+        await expect(dialog).toBeVisible();
+        await expect(submit).toBeDisabled();
+    } finally {
+        await release.evaluate(unlock => unlock());
+    }
+    await expect(dialog).toHaveCount(0);
     expect(await events(page)).toMatchObject([{ doseMG: 3 }]);
 });
 
@@ -554,10 +649,7 @@ test('browser Back dismisses a Quick Log nested confirmation and menu before clo
     await expect(dialog).toHaveCount(0);
 });
 
-test('opening and canceling Quick Log preserves an existing Forward route and stale Forward keeps page prompts intact', async ({
-    page,
-}) => {
-    // 1) Forward route preservation on depth > 0 (General -> Weight -> Back -> Quick Log -> Cancel -> Forward)
+test('opening and canceling Quick Log preserves Forward from a nested page', async ({ page }) => {
     await page.goto('/');
     await page.getByRole('button', { name: 'Settings', exact: true }).click();
     await page.getByRole('button', { name: /^General/ }).click();
@@ -572,8 +664,33 @@ test('opening and canceling Quick Log preserves an existing Forward route and st
     await expect(sheet(page)).toHaveCount(0);
     await page.goForward();
     await expect(page.getByRole('spinbutton', { name: 'Weight', exact: true })).toBeVisible();
+});
 
-    // 2) Stale Forward at root depth keeps an active History confirmation prompt intact
+test('opening and canceling Quick Log preserves Forward from a tab root, including after reload', async ({ page }) => {
+    await page.goto('/');
+    const plan = page.getByRole('button', { name: 'Medication plan', exact: true });
+    const planWizard = page.getByRole('region', { name: 'Add a drug', exact: true });
+    await plan.click();
+    await expect(planWizard).toBeVisible();
+    expect(await page.evaluate(() => history.state)).toMatchObject({ view: 'plan', depth: 1 });
+    await page.goBack();
+    await expect(plan).toBeVisible();
+
+    for (const reload of [false, true]) {
+        if (reload) await page.reload();
+        await launcher(page).click();
+        await expect(sheet(page)).toBeVisible();
+        await page.keyboard.press('Escape');
+        await expect(sheet(page)).toHaveCount(0);
+        await page.evaluate(() => history.forward());
+        await expect(planWizard).toBeVisible();
+        await page.goBack();
+        await expect(plan).toBeVisible();
+    }
+});
+
+test('a stale Quick Log Forward entry leaves an active page confirmation intact', async ({ page }) => {
+    await page.goto('/');
     await page.getByRole('button', { name: 'History', exact: true }).click();
     const main = page.getByRole('main');
     await main.getByRole('button', { name: 'Add dose', exact: true }).first().click();
@@ -589,7 +706,14 @@ test('opening and canceling Quick Log preserves an existing Forward route and st
     await expect(sheet(page)).toHaveCount(0);
     await expect(pagePrompt).toBeVisible();
 
+    const historyEntries = await trackHistory(page);
     await page.goForward();
+    await expect
+        .poll(() => historyEntries.jsonValue())
+        .toMatchObject([
+            { view: 'history', depth: 1, overlay: 'quick-log' },
+            { view: 'history', depth: 0 },
+        ]);
     await expect(sheet(page)).toHaveCount(0);
     await expect(pagePrompt).toBeVisible();
 });

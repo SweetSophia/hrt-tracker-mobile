@@ -94,7 +94,8 @@ test('saving a separate dose via Quick Log preserves an open History draft and c
 }) => {
     const oral = { id: 'existing-oral', route: 'oral', ester: 'EV', timeH: nowHours() - 1, doseMG: 1, extras: {} };
     const sublingual = { ...oral, id: 'existing-sublingual', route: 'sublingual', timeH: nowHours() - 2 };
-    await seedStorage(context, baseStorage({ 'hrt-events': JSON.stringify([oral, sublingual]) }));
+    const planned = { ...oral, id: 'planned-oral', timeH: nowHours() + 24 };
+    await seedStorage(context, baseStorage({ 'hrt-events': JSON.stringify([oral, sublingual, planned]) }));
     await page.goto('/');
     await page.getByRole('button', { name: 'History', exact: true }).click();
 
@@ -120,13 +121,16 @@ test('saving a separate dose via Quick Log preserves an open History draft and c
     expect(stored.find(e => e.id === 'existing-oral')?.doseMG).toBe(1);
     expect(stored.filter(e => e.doseMG === 3)).toHaveLength(1);
 
-    // Closing the out-of-filter row by keyboard focuses a surviving mounted control rather than BODY.
+    // The collapsed Planned section still has a row in the DOM.
+    await expect(page.getByRole('button', { name: /^Planned/ })).toHaveAttribute('aria-expanded', 'false');
+    await expect(page.locator('[inert] [data-event-id="planned-oral"]')).toHaveCount(1);
     const cancelFooter = oralRow.getByRole('button', { name: 'Cancel', exact: true }).last();
     await cancelFooter.focus();
     await page.keyboard.press('Enter');
     await expect(oralRow).toHaveCount(0);
-    const activeTag = await page.evaluate(() => document.activeElement?.tagName);
-    expect(activeTag).not.toBe('BODY');
+    const survivingRow = page.locator('[data-event-id="existing-sublingual"] > button');
+    await expect(survivingRow).toBeFocused();
+    await expect(survivingRow).toBeInViewport();
 });
 
 test('History selected checkbox paints distinct forced-colors fill and checkmark', async ({ page, context }) => {

@@ -1,6 +1,6 @@
 import { useMounted } from '../hooks/useMounted';
 import { useLauncherShortcutBlocker } from '../hooks/useLauncherShortcut';
-import React, { useState, useEffect } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import PageHeader, { PAGE_COLUMN } from '../components/PageHeader';
 import { isPlausibleBodyWeightKG, BODY_WEIGHT_KG_MIN, BODY_WEIGHT_KG_MAX } from '../../logic';
 
@@ -18,22 +18,43 @@ const WeightSettings: React.FC<WeightSettingsProps> = ({ weight, onSave, onBack 
     const savedWeight = String(weight);
     const [weightStr, setWeightStr] = useState(savedWeight);
     useLauncherShortcutBlocker(weightStr !== savedWeight);
-    // Set by a Save that was turned down; the message then stays only for as
-    // long as the value is still out of range.
-    const [tried, setTried] = useState(false);
+    const [invalidSubmissions, setInvalidSubmissions] = useState(0);
+    const helpRef = useRef<HTMLParagraphElement>(null);
+    const headerHeight = useRef(0);
 
     useEffect(() => {
         setWeightStr(savedWeight);
     }, [savedWeight]);
 
     const valid = isPlausibleBodyWeightKG(parseFloat(weightStr));
-    const showError = tried && !valid;
+    const showError = invalidSubmissions > 0 && !valid;
+
+    useLayoutEffect(() => {
+        const help = helpRef.current;
+        if (!invalidSubmissions || !help) return;
+
+        help.focus({ preventScroll: true });
+        const scroller = help.closest('main');
+        if (!scroller) {
+            help.scrollIntoView({ block: 'start' });
+            return;
+        }
+
+        // Bring the start of the error below the sticky header when the form is scrolled.
+        const pane = scroller.getBoundingClientRect();
+        const error = help.getBoundingClientRect();
+        const clearTop = pane.top + headerHeight.current;
+        const clearance = parseFloat(getComputedStyle(scroller).scrollPaddingBottom) || 0;
+        if (error.top < clearTop || error.bottom > pane.bottom - clearance) {
+            scroller.scrollBy({ top: error.top - clearTop });
+        }
+    }, [invalidSubmissions]);
 
     // A form, so the keyboard's Done / Go key saves as well as the button.
     const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
         if (!valid) {
-            setTried(true);
+            setInvalidSubmissions(count => count + 1);
             return;
         }
         if ((await onSave(parseFloat(weightStr))) && isMounted()) onBack();
@@ -41,7 +62,14 @@ const WeightSettings: React.FC<WeightSettingsProps> = ({ weight, onSave, onBack 
 
     return (
         <div className="relative md:pb-32">
-            <PageHeader onBack={onBack} title={t('status.weight')} />
+            <PageHeader
+                onBack={onBack}
+                title={t('status.weight')}
+                reflow
+                onHeightChange={height => {
+                    headerHeight.current = height;
+                }}
+            />
 
             <form onSubmit={handleSubmit} noValidate className={`${PAGE_COLUMN} mt-4`}>
                 <div className="glass-lens p-5">
@@ -66,6 +94,8 @@ const WeightSettings: React.FC<WeightSettingsProps> = ({ weight, onSave, onBack 
                             </div>
                             <p
                                 id="weight-help"
+                                ref={helpRef}
+                                tabIndex={-1}
                                 aria-live="polite"
                                 className={`mt-2 text-xs leading-snug [overflow-wrap:anywhere] ${showError ? 'text-[var(--danger)]' : 'text-[var(--text-muted)]'}`}
                             >

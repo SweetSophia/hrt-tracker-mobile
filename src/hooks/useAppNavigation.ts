@@ -374,11 +374,13 @@ export const useAppNavigation = (user: any, session?: UiSession, onLeaveView?: (
 
     useEffect(() => {
         const onPop = () => {
-            if (isOverlayHistoryEvent()) return;
+            const next = pending.current;
+            // A tab can be tapped just after the sheet closes. Resume that move
+            // once the overlay's corrective traversal has restored the page.
+            if (isOverlayHistoryEvent() && (!next || isOverlaySteppingBack() || isSteppingBack())) return;
             const entry = readNavEntry();
             // Not an entry the app wrote (left to /share) or an overlay entry.
             if (!entry || entry.overlay === 'quick-log') return;
-            const next = pending.current;
             if (next) {
                 // A tab tapped while a single step back was landing is still
                 // above the base entry; carry on down before landing it.

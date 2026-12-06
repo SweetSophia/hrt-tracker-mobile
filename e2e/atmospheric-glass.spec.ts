@@ -165,16 +165,95 @@ test('German Weight help copy and invalid validation message stay inside the vie
     const descBox = (await main.getByText(/Spitzenkonzentration/).boundingBox())!;
     expect(descBox.x + descBox.width).toBeLessThanOrEqual(320);
 
-    await main.getByRole('spinbutton', { name: 'Gewicht', exact: true }).fill('1');
+    const weightInput = main.getByRole('spinbutton', { name: 'Gewicht', exact: true });
+    await weightInput.fill('1');
     await main.getByRole('button', { name: 'Speichern', exact: true }).click();
+    await expect(weightInput).toHaveAttribute('aria-invalid', 'true');
     const errorHelp = main.locator('#weight-help');
-    await expect(errorHelp).toContainText('20');
+    await expect(errorHelp).toBeVisible();
+    await expect(errorHelp).toHaveText('Das Gewicht muss zwischen 20 und 400 kg liegen.', { useInnerText: true });
     const errorBox = (await errorHelp.boundingBox())!;
     expect(errorBox.x + errorBox.width).toBeLessThanOrEqual(320);
     await expect.poll(() => main.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
 });
 
-test('Quick Log modal honors Mono grayscale with a neutral scrim and clears filter in forced colors', async ({
+test.describe('enlarged text in Settings on a touch screen', () => {
+    test.use({ hasTouch: true, isMobile: true });
+
+    test('General keeps navigation labels and values inside their rows at 360px', async ({ context, page }) => {
+        await page.setViewportSize({ width: 360, height: 640 });
+        await seedStorage(context, baseStorage({ 'app-theme': 'system' }));
+        await gotoApp(page);
+        await page.getByRole('button', { name: 'Settings', exact: true }).tap();
+        await page.getByRole('button', { name: /^General/ }).tap();
+        await page.evaluate(() => (document.documentElement.style.fontSize = '32px'));
+
+        const main = page.getByRole('main');
+        const rows = main.getByRole('button', {
+            name: /^(Support this project|HRT mode Feminizing HRT|Language English|Appearance System)/,
+        });
+        await expect(rows).toHaveCount(4);
+        await expect
+            .poll(() =>
+                rows.evaluateAll(elements =>
+                    elements.flatMap(row => {
+                        const box = row.getBoundingClientRect();
+                        const range = document.createRange();
+                        range.selectNodeContents(row);
+                        const contents = range.getBoundingClientRect();
+                        return contents.left < box.left - 1 || contents.right > box.right + 1 ? [row.textContent] : [];
+                    }),
+                ),
+            )
+            .toEqual([]);
+        await expect.poll(() => main.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+        await main.getByRole('button', { name: 'Appearance System', exact: true }).tap();
+        await expect(page.getByRole('switch', { name: /Reduce transparency/ })).toBeVisible();
+    });
+
+    test('German Weight brings validation into view after each invalid Save at 320px', async ({ context, page }) => {
+        await page.setViewportSize({ width: 320, height: 640 });
+        await seedStorage(context, baseStorage({ 'hrt-lang': 'de', 'hrt-weight': '70' }));
+        await page.goto('/');
+        await page.getByRole('button', { name: 'Einstellungen', exact: true }).tap();
+        await page.getByRole('button', { name: /^Allgemein/ }).tap();
+        await page.getByRole('button', { name: /^Gewicht/ }).tap();
+        await page.evaluate(() => (document.documentElement.style.fontSize = '32px'));
+
+        const main = page.getByRole('main');
+        const input = main.getByRole('spinbutton', { name: 'Gewicht', exact: true });
+        const save = main.getByRole('button', { name: 'Speichern', exact: true });
+        const help = main.locator('#weight-help');
+        await input.fill('1');
+        for (let attempt = 0; attempt < 2; attempt++) {
+            await save.scrollIntoViewIfNeeded();
+            await save.tap();
+            await expect(input).toHaveAttribute('aria-invalid', 'true');
+            await expect(help).toHaveText('Das Gewicht muss zwischen 20 und 400 kg liegen.');
+            await expect(help).toBeInViewport({ ratio: 0.99 });
+            await expect
+                .poll(() =>
+                    help.evaluate(el => {
+                        const range = document.createRange();
+                        range.selectNodeContents(el);
+                        const firstLine = range.getClientRects()[0];
+                        if (!firstLine) return false;
+                        const hit = document.elementFromPoint(
+                            firstLine.left + firstLine.width / 2,
+                            firstLine.top + firstLine.height / 2,
+                        );
+                        return el.contains(hit);
+                    }),
+                )
+                .toBe(true);
+            await expect(help).toBeFocused();
+        }
+        await expect(input).toHaveValue('1');
+        expect(await page.evaluate(() => localStorage.getItem('hrt-weight'))).toBe('70');
+    });
+});
+
+test('Quick Log modal honors Mono grayscale with a visible neutral scrim and clears filter in forced colors', async ({
     context,
     page,
 }) => {
@@ -183,13 +262,25 @@ test('Quick Log modal honors Mono grayscale with a neutral scrim and clears filt
     await page.getByRole('button', { name: /Quick log dose/i }).click();
     const dialog = page.getByRole('dialog');
     await expect(dialog).toHaveCSS('filter', 'grayscale(1)');
-    const scrimRgb = await dialog.evaluate(el => {
-        const bg = getComputedStyle(el, '::backdrop').backgroundColor;
-        const m = bg.match(/\d+/g)?.map(Number) ?? [];
-        return m.slice(0, 3);
+    await expect
+        .poll(() =>
+            dialog.evaluate(el => {
+                const { display, opacity, visibility } = getComputedStyle(el, '::backdrop');
+                return {
+                    visible: el.matches(':modal') && display !== 'none' && visibility === 'visible',
+                    opacity,
+                };
+            }),
+        )
+        .toEqual({ visible: true, opacity: '1' });
+    const [red, green, blue, alpha] = await dialog.evaluate(el => {
+        const ctx = document.createElement('canvas').getContext('2d')!;
+        ctx.fillStyle = getComputedStyle(el, '::backdrop').backgroundColor;
+        ctx.fillRect(0, 0, 1, 1);
+        return Array.from(ctx.getImageData(0, 0, 1, 1).data);
     });
-    expect(scrimRgb[0]).toBe(scrimRgb[1]);
-    expect(scrimRgb[1]).toBe(scrimRgb[2]);
+    expect(alpha, 'Mono backdrop color alpha').toBeGreaterThan(0);
+    expect([green, blue], 'Mono backdrop color channels').toEqual([red, red]);
     await page.emulateMedia({ forcedColors: 'active' });
     await expect(dialog).toHaveCSS('filter', 'none');
 });
@@ -319,13 +410,39 @@ test('Ukrainian Plan confirmation action labels stay unclipped inside the row at
     await firstRow.getByRole('button', { name: 'Видалити', exact: true }).click();
     const prompt = firstRow.locator('.inline-prompt');
     await expect(prompt).toBeVisible();
-    const pBox = (await prompt.boundingBox())!;
     for (const label of ['Залишити', 'Видалити']) {
-        const btn = prompt.getByRole('button', { name: label, exact: true });
-        await btn.scrollIntoViewIfNeeded();
-        const bBox = (await btn.boundingBox())!;
-        expect(bBox.x).toBeGreaterThanOrEqual(pBox.x - 1);
-        expect(bBox.x + bBox.width).toBeLessThanOrEqual(pBox.x + pBox.width + 1);
-        await btn.click({ trial: true });
+        const button = prompt.getByRole('button', { name: label, exact: true });
+        await button.scrollIntoViewIfNeeded();
+        await expect
+            .poll(
+                () =>
+                    button.evaluate(el => {
+                        const range = document.createRange();
+                        range.selectNodeContents(el);
+                        const text = range.getBoundingClientRect();
+                        const containers = [
+                            el,
+                            el.closest('.inline-prompt')!,
+                            el.closest('.disclosure-inner')!,
+                            el.closest('main')!,
+                        ];
+                        return (
+                            text.width > 0 &&
+                            text.height > 0 &&
+                            containers.every(container => {
+                                const box = container.getBoundingClientRect();
+                                return (
+                                    text.left >= box.left - 1 &&
+                                    text.right <= box.right + 1 &&
+                                    text.top >= box.top - 1 &&
+                                    text.bottom <= box.bottom + 1
+                                );
+                            })
+                        );
+                    }),
+                { message: `"${label}" label fits inside the button and row after scrolling` },
+            )
+            .toBe(true);
+        await button.click({ trial: true });
     }
 });
