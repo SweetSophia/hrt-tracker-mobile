@@ -11,7 +11,7 @@ import { getCapabilities } from '../platform/runtime';
 import {
     depthLeft,
     isOverlayHistoryEvent,
-    isOverlaySteppingBack,
+    isOverlayTraversing,
     isSteppingBack,
     navDepth,
     pushNavEntry,
@@ -268,10 +268,10 @@ export const useAppNavigation = (user: any, session?: UiSession, onLeaveView?: (
     // current one, so the move waits in `pending` and popstate carries it on.
     const jump = (view: ViewKey, direction: Direction, how: ViewMove = 'fade') => {
         const depth = navDepth();
-        if (depth > 0 || isSteppingBack() || isOverlaySteppingBack()) {
+        if (depth > 0 || isSteppingBack() || isOverlayTraversing()) {
             onLeaveView?.();
             pending.current = { view, direction, how };
-            if (!isOverlaySteppingBack()) stepBack(depth);
+            if (!isOverlayTraversing()) stepBack(depth);
         } else {
             land(view, direction, how);
         }
@@ -341,7 +341,7 @@ export const useAppNavigation = (user: any, session?: UiSession, onLeaveView?: (
             appBackOwners,
             () => {
                 if (isSteppingBack()) return true;
-                if (isOverlaySteppingBack()) {
+                if (isOverlayTraversing()) {
                     if (navDepth() > 1) {
                         onLeaveView?.();
                         stepBack();
@@ -377,7 +377,7 @@ export const useAppNavigation = (user: any, session?: UiSession, onLeaveView?: (
             const next = pending.current;
             // A tab can be tapped just after the sheet closes. Resume that move
             // once the overlay's corrective traversal has restored the page.
-            if (isOverlayHistoryEvent() && (!next || isOverlaySteppingBack() || isSteppingBack())) return;
+            if (isOverlayHistoryEvent() && (!next || isOverlayTraversing() || isSteppingBack())) return;
             const entry = readNavEntry();
             // Not an entry the app wrote (left to /share) or an overlay entry.
             if (!entry || entry.overlay === 'quick-log') return;

@@ -18,7 +18,9 @@ const WeightSettings: React.FC<WeightSettingsProps> = ({ weight, onSave, onBack 
     const savedWeight = String(weight);
     const [weightStr, setWeightStr] = useState(savedWeight);
     useLauncherShortcutBlocker(weightStr !== savedWeight);
-    const [invalidSubmissions, setInvalidSubmissions] = useState(0);
+    const [invalidSubmission, setInvalidSubmission] = useState<{ keepInputFocus: boolean } | null>(null);
+    const pointerSave = useRef(false);
+    const inputRef = useRef<HTMLInputElement>(null);
     const helpRef = useRef<HTMLParagraphElement>(null);
     const headerHeight = useRef(0);
 
@@ -27,34 +29,39 @@ const WeightSettings: React.FC<WeightSettingsProps> = ({ weight, onSave, onBack 
     }, [savedWeight]);
 
     const valid = isPlausibleBodyWeightKG(parseFloat(weightStr));
-    const showError = invalidSubmissions > 0 && !valid;
+    const showError = invalidSubmission !== null && !valid;
 
     useLayoutEffect(() => {
         const help = helpRef.current;
-        if (!invalidSubmissions || !help) return;
+        if (!invalidSubmission || !help) return;
 
-        help.focus({ preventScroll: true });
-        const scroller = help.closest('main');
+        const input = invalidSubmission.keepInputFocus ? inputRef.current : null;
+        const target = input ?? help;
+        if (!input) help.focus({ preventScroll: true });
+        const scroller = target.closest('main');
         if (!scroller) {
-            help.scrollIntoView({ block: 'start' });
+            target.scrollIntoView({ block: 'start' });
             return;
         }
 
-        // Bring the start of the error below the sticky header when the form is scrolled.
+        // When the field keeps focus, reveal the group starting at the field.
         const pane = scroller.getBoundingClientRect();
-        const error = help.getBoundingClientRect();
+        const top = target.getBoundingClientRect().top;
+        const errorBottom = help.getBoundingClientRect().bottom;
         const clearTop = pane.top + headerHeight.current;
         const clearance = parseFloat(getComputedStyle(scroller).scrollPaddingBottom) || 0;
-        if (error.top < clearTop || error.bottom > pane.bottom - clearance) {
-            scroller.scrollBy({ top: error.top - clearTop });
+        if (top < clearTop || errorBottom > pane.bottom - clearance) {
+            scroller.scrollBy({ top: top - clearTop });
         }
-    }, [invalidSubmissions]);
+    }, [invalidSubmission]);
 
     // A form, so the keyboard's Done / Go key saves as well as the button.
     const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
+        const keepInputFocus = !pointerSave.current && document.activeElement === inputRef.current;
+        pointerSave.current = false;
         if (!valid) {
-            setInvalidSubmissions(count => count + 1);
+            setInvalidSubmission({ keepInputFocus });
             return;
         }
         if ((await onSave(parseFloat(weightStr))) && isMounted()) onBack();
@@ -77,6 +84,7 @@ const WeightSettings: React.FC<WeightSettingsProps> = ({ weight, onSave, onBack 
                         <div className="min-w-0 max-w-full">
                             <div className="flex items-end gap-2">
                                 <input
+                                    ref={inputRef}
                                     type="number"
                                     inputMode="decimal"
                                     enterKeyHint="done"
@@ -108,7 +116,14 @@ const WeightSettings: React.FC<WeightSettingsProps> = ({ weight, onSave, onBack 
                     </div>
                 </div>
 
-                <button type="submit" className="btn-primary w-full mt-5">
+                <button
+                    type="submit"
+                    className="btn-primary w-full mt-5"
+                    onClick={event => {
+                        // Enter can also activate Save, with a click count of zero.
+                        pointerSave.current = event.detail > 0;
+                    }}
+                >
                     {t('btn.save')}
                 </button>
             </form>

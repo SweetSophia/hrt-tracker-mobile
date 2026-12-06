@@ -1,19 +1,21 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type BrowserContext, type Page } from '@playwright/test';
 import { baseStorage, readStorage, seedStorage, type TemplateFixture } from '../helpers';
 
 test.use({ viewport: { width: 390, height: 640 }, reducedMotion: 'reduce' });
 
-test('a long template confirmation reveals the focused action within Quick Log', async ({ page, context }) => {
-    const template: TemplateFixture = {
-        id: 'long-template',
-        name: 'Synthetic template with a long descriptive name '.repeat(28).trim(),
-        route: 'oral',
-        ester: 'EV',
-        doseMG: 2,
-        extras: {},
-        createdAt: 1700000000000,
-    };
-    await seedStorage(context, baseStorage({ 'hrt-dose-templates': JSON.stringify([template]) }));
+const templateName = 'Synthetic template with a long descriptive name ';
+const baseTemplate: TemplateFixture = {
+    id: 'template-to-delete',
+    name: templateName.trim(),
+    route: 'oral',
+    ester: 'EV',
+    doseMG: 2,
+    extras: {},
+    createdAt: 1700000000000,
+};
+
+async function openTemplateConfirmation(page: Page, context: BrowserContext, templates: TemplateFixture[]) {
+    await seedStorage(context, baseStorage({ 'hrt-dose-templates': JSON.stringify(templates) }));
     await page.goto('/');
     await page.evaluate(() => (document.documentElement.style.fontSize = '24px'));
     await page.getByRole('button', { name: 'Quick log dose', exact: true }).click();
@@ -24,13 +26,20 @@ test('a long template confirmation reveals the focused action within Quick Log',
     await page.keyboard.press('Enter');
     await page.keyboard.press('Tab');
     await page.keyboard.press('Tab');
-    const remove = dialog.getByRole('button', { name: `Delete ${template.name}`, exact: true });
+    const remove = dialog.getByRole('button', { name: `Delete ${templates[0].name}`, exact: true });
     await expect(remove).toBeFocused();
     await page.keyboard.press('Enter');
 
     const prompt = dialog.getByRole('group', { name: 'Delete this template?' });
     const keep = prompt.getByRole('button', { name: 'Keep it', exact: true });
     await expect(keep).toBeFocused();
+    return { dialog, remove, prompt, keep };
+}
+
+test('a long template confirmation reveals the focused action within Quick Log', async ({ page, context }) => {
+    const template = { ...baseTemplate, name: templateName.repeat(28).trim() };
+    const { dialog, remove, prompt, keep } = await openTemplateConfirmation(page, context, [template]);
+
     await expect(keep).toBeInViewport({ ratio: 1 });
     // Click at the button's position so the test cannot scroll it into view itself.
     const box = (await keep.boundingBox())!;
@@ -50,4 +59,26 @@ test('a long template confirmation reveals the focused action within Quick Log',
     await expect(prompt).toHaveCount(0);
     await expect.poll(() => readStorage(page, 'hrt-dose-templates')).toEqual([]);
     await expect(dialog).toBeVisible();
+});
+
+test('cancelling a fitting template confirmation reveals the trigger in a long menu', async ({ page, context }) => {
+    await page.setViewportSize({ width: 440, height: 900 });
+    const template = { ...baseTemplate, name: templateName.repeat(3).trim() };
+    // These rows keep the menu scrollable below the trigger after dismissal.
+    const templates = [
+        template,
+        ...Array.from({ length: 12 }, (_, index) => ({
+            ...baseTemplate,
+            id: `another-template-${index}`,
+            name: `Another template ${index + 1}`,
+        })),
+    ];
+    const { remove, prompt } = await openTemplateConfirmation(page, context, templates);
+
+    await expect(prompt).toBeInViewport({ ratio: 1 });
+    await page.keyboard.press('Enter');
+    await expect(prompt).toHaveCount(0);
+    await expect(remove).toBeFocused();
+    await expect(remove).toBeInViewport({ ratio: 1 });
+    expect(await readStorage(page, 'hrt-dose-templates')).toEqual(templates);
 });

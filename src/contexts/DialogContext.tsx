@@ -306,12 +306,13 @@ export const DialogProvider = ({ children }: { children: React.ReactNode }) => {
     const close = useCallback((refocus = true) => {
         const current = promptRef.current;
         promptRef.current = null;
-        // An oversized prompt can scroll its trigger out of view.
-        const revealTrigger = refocus && exceedsScrollPane(current?.host ?? null);
         current?.host?.remove();
         setPrompt(null);
-        if (refocus && returnFocusRef.current?.isConnected) {
-            returnFocusRef.current.focus({ preventScroll: !revealTrigger });
+        const trigger = returnFocusRef.current;
+        if (refocus && trigger?.isConnected) {
+            trigger.focus({ preventScroll: true });
+            // Use the layout after removal to reveal an inline prompt's trigger.
+            if (current?.host && document.activeElement === trigger) trigger.scrollIntoView({ block: 'nearest' });
         }
         returnFocusRef.current = null;
     }, []);

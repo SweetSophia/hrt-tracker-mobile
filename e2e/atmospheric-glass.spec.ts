@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type BrowserContext, type Locator, type Page } from '@playwright/test';
 import { baseStorage, gotoApp, seedStorage } from './helpers';
 
 async function openAppearance(page: Page) {
@@ -177,6 +177,31 @@ test('German Weight help copy and invalid validation message stay inside the vie
     await expect.poll(() => main.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
 });
 
+async function openEnlargedGermanWeight(page: Page, context: BrowserContext) {
+    await page.setViewportSize({ width: 320, height: 640 });
+    await seedStorage(context, baseStorage({ 'hrt-lang': 'de', 'hrt-weight': '70' }));
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Einstellungen', exact: true }).tap();
+    await page.getByRole('button', { name: /^Allgemein/ }).tap();
+    await page.getByRole('button', { name: /^Gewicht/ }).tap();
+    await page.evaluate(() => (document.documentElement.style.fontSize = '32px'));
+    return page.getByRole('main');
+}
+
+function firstTextLineIsVisible(locator: Locator) {
+    return locator.evaluate(el => {
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        const firstLine = range.getClientRects()[0];
+        if (!firstLine) return false;
+        const hit = document.elementFromPoint(
+            firstLine.left + firstLine.width / 2,
+            firstLine.top + firstLine.height / 2,
+        );
+        return el.contains(hit);
+    });
+}
+
 test.describe('enlarged text in Settings on a touch screen', () => {
     test.use({ hasTouch: true, isMobile: true });
 
@@ -212,15 +237,7 @@ test.describe('enlarged text in Settings on a touch screen', () => {
     });
 
     test('German Weight brings validation into view after each invalid Save at 320px', async ({ context, page }) => {
-        await page.setViewportSize({ width: 320, height: 640 });
-        await seedStorage(context, baseStorage({ 'hrt-lang': 'de', 'hrt-weight': '70' }));
-        await page.goto('/');
-        await page.getByRole('button', { name: 'Einstellungen', exact: true }).tap();
-        await page.getByRole('button', { name: /^Allgemein/ }).tap();
-        await page.getByRole('button', { name: /^Gewicht/ }).tap();
-        await page.evaluate(() => (document.documentElement.style.fontSize = '32px'));
-
-        const main = page.getByRole('main');
+        const main = await openEnlargedGermanWeight(page, context);
         const input = main.getByRole('spinbutton', { name: 'Gewicht', exact: true });
         const save = main.getByRole('button', { name: 'Speichern', exact: true });
         const help = main.locator('#weight-help');
@@ -231,25 +248,38 @@ test.describe('enlarged text in Settings on a touch screen', () => {
             await expect(input).toHaveAttribute('aria-invalid', 'true');
             await expect(help).toHaveText('Das Gewicht muss zwischen 20 und 400 kg liegen.');
             await expect(help).toBeInViewport({ ratio: 0.99 });
-            await expect
-                .poll(() =>
-                    help.evaluate(el => {
-                        const range = document.createRange();
-                        range.selectNodeContents(el);
-                        const firstLine = range.getClientRects()[0];
-                        if (!firstLine) return false;
-                        const hit = document.elementFromPoint(
-                            firstLine.left + firstLine.width / 2,
-                            firstLine.top + firstLine.height / 2,
-                        );
-                        return el.contains(hit);
-                    }),
-                )
-                .toBe(true);
+            await expect.poll(() => firstTextLineIsVisible(help)).toBe(true);
             await expect(help).toBeFocused();
         }
         await expect(input).toHaveValue('1');
         expect(await page.evaluate(() => localStorage.getItem('hrt-weight'))).toBe('70');
+    });
+
+    test('German Weight keeps the field editable after invalid Enter at 320px', async ({ context, page }) => {
+        const main = await openEnlargedGermanWeight(page, context);
+        const input = main.getByRole('spinbutton', { name: 'Gewicht', exact: true });
+        const help = main.locator('#weight-help');
+
+        await input.fill('1');
+        await page.keyboard.press('Enter');
+        await expect(input).toHaveAttribute('aria-invalid', 'true');
+        await expect(help).toHaveText('Das Gewicht muss zwischen 20 und 400 kg liegen.');
+        await expect(input).toBeFocused();
+        await expect
+            .poll(() =>
+                input.evaluate(el => {
+                    const { x, y, width, height } = el.getBoundingClientRect();
+                    return document.elementFromPoint(x + width / 2, y + height / 2) === el;
+                }),
+            )
+            .toBe(true);
+        await expect.poll(() => firstTextLineIsVisible(help)).toBe(true);
+
+        await page.keyboard.type('20');
+        await expect(input).toHaveValue('120');
+        await expect(input).toHaveAttribute('aria-invalid', 'false');
+        await page.keyboard.press('Enter');
+        await expect.poll(() => page.evaluate(() => localStorage.getItem('hrt-weight'))).toBe('120');
     });
 });
 
