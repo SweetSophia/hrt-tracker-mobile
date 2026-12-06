@@ -30,7 +30,7 @@ const BottomNav: React.FC<{
     activeTab: string;
     onSelect: (id: string) => void;
     pageKey?: string;
-    onQuickLog?: () => void;
+    onQuickLog?: (trigger?: HTMLElement | null) => void;
     quickLogLabel?: string;
 }> = ({ tabs, activeTab, onSelect, pageKey, onQuickLog, quickLogLabel }) => {
     const navRef = useRef<HTMLElement>(null);
@@ -99,11 +99,11 @@ const BottomNav: React.FC<{
             {onQuickLog && (
                 <div
                     data-hidden={hidden ? '' : undefined}
-                    className="bottom-fab fixed end-4 bottom-[calc(var(--nav-h,72px)+1.5rem+env(safe-area-inset-bottom,0px))] z-40 md:hidden"
+                    className="bottom-fab fixed end-[calc(1rem+var(--safe-inline-end))] bottom-[calc(var(--nav-h,72px)+1.5rem+env(safe-area-inset-bottom,0px))] z-40 md:hidden"
                 >
                     <button
                         type="button"
-                        onClick={onQuickLog}
+                        onClick={e => onQuickLog(e.currentTarget)}
                         aria-label={quickLogLabel ?? 'Quick log'}
                         title={quickLogLabel}
                         className="grid size-13 place-items-center rounded-full bg-[var(--primary)] text-[var(--on-primary)] shadow-[var(--shadow-elevated)] ring-1 ring-[var(--glass-border-strong)] active:scale-95 transition-transform"
@@ -115,7 +115,7 @@ const BottomNav: React.FC<{
             <nav
                 ref={navRef}
                 data-hidden={hidden ? '' : undefined}
-                className="bottom-nav glass-elevated fixed left-4 right-4 bottom-[calc(0.75rem+env(safe-area-inset-bottom,0px))] z-40 md:hidden rounded-[var(--radius-xl)]"
+                className="bottom-nav glass-elevated fixed left-[calc(1rem+env(safe-area-inset-left,0px))] right-[calc(1rem+env(safe-area-inset-right,0px))] bottom-[calc(0.75rem+env(safe-area-inset-bottom,0px))] z-40 md:hidden rounded-[var(--radius-xl)]"
             >
                 <div ref={rowRef} className="relative flex items-stretch p-1.5 gap-0.5">
                     {pill && (
@@ -178,6 +178,10 @@ function useScrollAway(pageKey?: string): boolean {
         let travel = 0;
         const onScroll = (e: Event) => {
             const el = e.target instanceof Element ? e.target : (document.scrollingElement ?? document.documentElement);
+            // Only react to scrolling in the active page; ignore modal sheets and nav chrome.
+            if (el.closest('dialog, [role="dialog"], nav') || document.querySelector('dialog[open]')) return;
+            const main = document.getElementById('main-content');
+            if (main && el !== main && !main.contains(el)) return;
             const top = el.scrollTop;
             const prev = last.get(el);
             last.set(el, top);

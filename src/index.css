@@ -60,6 +60,23 @@
 /* Sticky header bar uses the mode-calibrated glass header token directly. */
 :root {
     --surface-glass-bar: var(--glass-header);
+    --safe-inline-start: env(safe-area-inset-left, 0px);
+    --safe-inline-end: env(safe-area-inset-right, 0px);
+}
+
+:root[dir="rtl"] {
+    --safe-inline-start: env(safe-area-inset-right, 0px);
+    --safe-inline-end: env(safe-area-inset-left, 0px);
+}
+
+.app-main-col {
+    padding-inline-start: var(--safe-inline-start);
+    padding-inline-end: var(--safe-inline-end);
+}
+@media (min-width: 768px) {
+    .app-main-col {
+        padding-inline-start: 0;
+    }
 }
 
 .dark {
@@ -209,8 +226,10 @@ html {
     white-space: nowrap;
 }
 
-/* Black & white theme — light palette rendered fully grayscale */
-html.mono {
+/* Black & white theme — light palette rendered fully grayscale, including
+   top-layer modal dialogs which escape html's root filter in Chromium. */
+html.mono,
+html.mono dialog.crystal-sheet {
     filter: grayscale(1);
 }
 
@@ -383,44 +402,57 @@ select:focus-visible {
     box-shadow: 0 0 0 4px var(--focus-ring-halo);
 }
 
-/* Chrome & Atmospheric Glass Lenses (Levels 1, 2, 3) */
-.glass {
-    background-color: var(--surface-glass);
-    -webkit-backdrop-filter: var(--glass-filter);
-    backdrop-filter: var(--glass-filter);
-}
+/* Chrome & Atmospheric Glass Lenses (Levels 1, 2, 3) — placed in @layer components
+   so Tailwind utility overrides like hover:bg-[var(--glass-lens-hover)] win cleanly. */
+@layer components {
+    .glass {
+        background-color: var(--surface-glass);
+        -webkit-backdrop-filter: var(--glass-filter);
+        backdrop-filter: var(--glass-filter);
+    }
 
-.glass-bar {
-    background-color: var(--surface-glass-bar);
-}
-.glass-track {
-    background-color: var(--glass-track);
-    -webkit-backdrop-filter: var(--track-filter);
-    backdrop-filter: var(--track-filter);
-    border: var(--hairline) solid var(--glass-border);
-}
+    .glass-bar {
+        background-color: var(--surface-glass-bar);
+    }
+    .glass-track {
+        background-color: var(--glass-track);
+        -webkit-backdrop-filter: var(--track-filter);
+        backdrop-filter: var(--track-filter);
+        border: var(--hairline) solid var(--glass-border);
+    }
 
-.glass-lens {
-    position: relative;
-    background-color: var(--glass-lens);
-    -webkit-backdrop-filter: var(--lens-filter);
-    backdrop-filter: var(--lens-filter);
-    border: 1px solid var(--glass-border);
-    border-radius: var(--radius-lg);
-    box-shadow:
-        inset 0 1px 0 var(--glass-edge-shine),
-        var(--shadow-lens);
-}
+    .glass-lens {
+        position: relative;
+        background-color: var(--glass-lens);
+        -webkit-backdrop-filter: var(--lens-filter);
+        backdrop-filter: var(--lens-filter);
+        border: 1px solid var(--glass-border);
+        border-radius: var(--radius-lg);
+        box-shadow:
+            inset 0 1px 0 var(--glass-edge-shine),
+            var(--shadow-lens);
+    }
 
-.glass-lens-hero {
-    border-radius: var(--radius-xl);
-}
+    .glass-lens-hero {
+        border-radius: var(--radius-xl);
+    }
 
-/* A year of dose history can mount hundreds of day cards at once. Keep their
-   tint and border while reserving backdrop filtering for the page header. */
-.history-day > .glass-lens {
-    -webkit-backdrop-filter: none;
-    backdrop-filter: none;
+    /* A year of dose history can mount hundreds of day cards at once. Keep their
+       tint and border while reserving backdrop filtering for the page header. */
+    .history-day > .glass-lens {
+        -webkit-backdrop-filter: none;
+        backdrop-filter: none;
+    }
+
+    .glass-elevated {
+        background-color: var(--glass-elevated);
+        -webkit-backdrop-filter: var(--elevated-filter);
+        backdrop-filter: var(--elevated-filter);
+        border: 1px solid var(--glass-border-strong);
+        box-shadow:
+            inset 0 1px 0 var(--glass-edge-shine),
+            var(--shadow-elevated);
+    }
 }
 
 .chart-range > [role="tab"] {
@@ -430,16 +462,6 @@ select:focus-visible {
     padding-inline: min(0.75rem, 3vw);
     white-space: normal;
     overflow-wrap: anywhere;
-}
-
-.glass-elevated {
-    background-color: var(--glass-elevated);
-    -webkit-backdrop-filter: var(--elevated-filter);
-    backdrop-filter: var(--elevated-filter);
-    border: 1px solid var(--glass-border-strong);
-    box-shadow:
-        inset 0 1px 0 var(--glass-edge-shine),
-        var(--shadow-elevated);
 }
 
 .supply-bar-track {
@@ -504,9 +526,9 @@ select:focus-visible {
 
 /* Native <dialog> Elevated Crystal Sheet for 1-Tap Quick-Log */
 dialog.crystal-sheet {
-    width: min(34rem, calc(100vw - 1.5rem));
-    max-height: calc(100vh - 2rem);
-    max-height: calc(100dvh - 2rem);
+    width: min(34rem, calc(100vw - min(1.5rem, 6vw)));
+    max-height: calc(100vh - min(2rem, 6vh));
+    max-height: calc(100dvh - min(2rem, 6dvh));
     margin: auto;
     padding: 0;
     border: 1px solid var(--glass-border-strong);
@@ -519,6 +541,7 @@ dialog.crystal-sheet {
         inset 0 1px 0 var(--glass-edge-shine),
         var(--shadow-elevated);
     overflow: hidden;
+    overscroll-behavior: contain;
     opacity: 0;
     transform: translateY(16px) scale(0.98);
     transition:
@@ -544,6 +567,8 @@ dialog.crystal-sheet::backdrop {
     background-color: var(--scrim, rgba(0, 0, 0, 0.4));
     -webkit-backdrop-filter: var(--scrim-filter, none);
     backdrop-filter: var(--scrim-filter, none);
+    overflow: hidden;
+    overscroll-behavior: contain;
     opacity: 0;
     transition:
         opacity var(--duration-slow) var(--ease-out),
@@ -570,7 +595,8 @@ dialog.crystal-sheet[open]::backdrop {
 }
 
 @media (forced-colors: active) {
-    html.mono {
+    html.mono,
+    html.mono dialog.crystal-sheet {
         filter: none;
     }
     .glass,
@@ -790,7 +816,7 @@ dialog.crystal-sheet[open]::backdrop {
 
 @layer components {
     .callout {
-        padding: 0.875rem 1rem;
+        padding: 0.875rem min(1rem, 4vw);
         font-size: 0.875rem;
         line-height: 1.45;
         color: var(--text-secondary);
@@ -957,7 +983,7 @@ dialog.crystal-sheet[open]::backdrop {
         justify-content: space-between;
         gap: 0.625rem 1rem;
         margin: 0.5rem 0;
-        padding: 0.875rem 1rem;
+        padding: 0.875rem min(1rem, 4vw);
         border-radius: var(--radius-md);
         background-color: var(--accent-subtle);
         border: 1px solid var(--glass-border);
@@ -969,12 +995,8 @@ dialog.crystal-sheet[open]::backdrop {
     .settings-section > .inline-prompt {
         margin-inline: 0;
     }
-    dialog.crystal-sheet > .inline-prompt-host {
-        padding-inline: 1.25rem;
-        flex-shrink: 0;
-    }
     .inline-prompt-text {
-        flex: 1 1 15rem;
+        flex: 1 1 min(15rem, 100%);
         min-width: 0;
     }
     .inline-prompt-title {
@@ -982,6 +1004,7 @@ dialog.crystal-sheet[open]::backdrop {
         line-height: 1.375rem;
         font-weight: 500;
         color: var(--text);
+        overflow-wrap: anywhere;
     }
     .inline-prompt-message {
         font-size: 0.8125rem;
@@ -995,6 +1018,9 @@ dialog.crystal-sheet[open]::backdrop {
     }
     .inline-prompt-actions {
         display: flex;
+        flex-wrap: wrap;
+        justify-content: flex-end;
+        max-width: 100%;
         gap: 0.5rem;
         flex-shrink: 0;
         margin-inline-start: auto;

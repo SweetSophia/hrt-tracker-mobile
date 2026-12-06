@@ -12,7 +12,7 @@ import React, {
 } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from './LanguageContext';
-import { isSteppingBack } from '../hooks/navHistory';
+import { isSteppingBack, wasOverlayPop, wasOverlayPopBlocked } from '../hooks/navHistory';
 import { PAGE_COLUMN } from '../components/PageHeader';
 
 type DialogType = 'alert' | 'confirm';
@@ -65,13 +65,15 @@ interface Prompt {
     /** The page the host was put into, to tell a row that went away from a
      *  page that did. */
     view: Element | null;
+    /** Whether the prompt belongs to an open modal dialog rather than the page beneath. */
+    inModal: boolean;
 }
 
 /** Where a prompt can be put under a row: the app's page area, and the intro,
  *  which takes the whole screen instead. A press anywhere else (the bars
  *  around the page, the banner) has no row of its own to go under. */
 const PAGE_AREA = '.main-view, [data-prompt-area]';
-const MODAL_AREA = 'dialog[open][data-prompt-area]';
+const MODAL_AREA = 'dialog[open][data-prompt-modal]';
 
 /** What was last pressed, with a pointer or a key, so the prompt it causes can
  *  be put under it. Safari doesn't focus a button that's clicked, so focus
@@ -105,12 +107,22 @@ function stacks(el: HTMLElement): boolean {
     return false;
 }
 
+function contentWidth(el: Element): number {
+    const cs = getComputedStyle(el);
+    return el.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+}
+
 /** The row a pressed control sits in: the nearest box, from the control up,
  *  whose parent stacks its children and that is wide enough to hold a line
  *  (its words and its two buttons). A button alone in a grid cell or a tight
  *  span isn't a row; the run of fields or the list item around it is. */
 function rowFor(el: HTMLElement, area: Element): HTMLElement | null {
-    const need = Math.min(320, area.clientWidth - 48);
+    const card = el.closest('.glass-lens');
+    const scope = card && area.contains(card) ? card : area;
+    // Measure against the enclosing card or prompt area's inner width so padded
+    // cards on narrow phones and enlarged modals still anchor directly to their row.
+    const scopeInner = contentWidth(scope);
+    const need = Math.min(320, Math.max(120, scopeInner - 24));
     for (let node = el; node !== area && node.parentElement; node = node.parentElement) {
         const parent = node.parentElement;
         if (stacks(parent) && !parent.closest(NOT_INSIDE) && node.getBoundingClientRect().width >= need) return node;
@@ -131,8 +143,14 @@ function hostAfter(row: HTMLElement): HTMLElement {
     const start =
         r.left + parseFloat(rs.paddingLeft) - (p.left + parseFloat(ps.paddingLeft) + parseFloat(ps.borderLeftWidth));
     const width = r.width - parseFloat(rs.paddingLeft) - parseFloat(rs.paddingRight);
+    const parentInner =
+        p.width -
+        parseFloat(ps.paddingLeft) -
+        parseFloat(ps.paddingRight) -
+        parseFloat(ps.borderLeftWidth) -
+        parseFloat(ps.borderRightWidth);
     if (Math.abs(start) > 0.5) host.style.marginInlineStart = `${start}px`;
-    host.style.maxWidth = `${width}px`;
+    if (width < parentInner - 1) host.style.maxWidth = `${width}px`;
     // insertBefore, not after(): the worker types' Element shadows the DOM one.
     parent.insertBefore(host, row.nextSibling);
     return host;
@@ -156,11 +174,13 @@ function findHost(underRow = true): HTMLElement | null {
         const row = rowFor(pressed, area);
         if (row) return hostAfter(row);
     }
-    // Even a prompt with no surviving row needs a reachable place in a native modal.
+    // Even a prompt with no surviving row needs a reachable, scrollable place in a native modal.
     if (!modal) return null;
+    const target = modal.querySelector<HTMLElement>('[data-prompt-area]') ?? modal;
     const host = document.createElement('div');
     host.className = 'inline-prompt-host';
-    modal.insertBefore(host, modal.firstChild);
+    host.dataset.promptFallback = 'true';
+    target.insertBefore(host, target.firstChild);
     return host;
 }
 
@@ -310,7 +330,7 @@ export const DialogProvider = ({ children }: { children: React.ReactNode }) => {
         [cancel, handleConfirm],
     );
 
-    const modalOffset = prompt?.view?.closest(MODAL_AREA) ? BACK_PRIORITY.modal : 0;
+    const modalOffset = prompt?.inModal ? BACK_PRIORITY.modal : 0;
     useNativeBackOwner(() => dismiss(), !!prompt, modalOffset + BACK_PRIORITY.prompt);
 
     const showDialog = useCallback<ShowDialog>(
@@ -325,6 +345,7 @@ export const DialogProvider = ({ children }: { children: React.ReactNode }) => {
             // in the banner over the page it closes to, not in the one leaving.
             const host = findHost(!ownStepPendingRef.current);
             const id = ++lastId.current;
+            const view = host?.closest(PAGE_AREA) ?? null;
             const next: Prompt = {
                 id,
                 type,
@@ -332,7 +353,8 @@ export const DialogProvider = ({ children }: { children: React.ReactNode }) => {
                 onConfirm: onConfirm ?? null,
                 options: options ?? {},
                 host,
-                view: host?.closest(PAGE_AREA) ?? null,
+                view,
+                inModal: !!host?.closest(MODAL_AREA),
             };
             // Replacing a confirmation cancels it; otherwise a caller waiting
             // for its answer can stay pending forever. Install the new prompt
@@ -383,6 +405,8 @@ export const DialogProvider = ({ children }: { children: React.ReactNode }) => {
     useEffect(() => {
         if (!prompt) return;
         const onPop = () => {
+            if (wasOverlayPopBlocked()) return;
+            if (wasOverlayPop() && !promptRef.current?.inModal) return;
             if (ownStepPendingRef.current) {
                 ownStepPendingRef.current = false;
                 return;
@@ -411,7 +435,7 @@ export const DialogProvider = ({ children }: { children: React.ReactNode }) => {
                 return;
             }
             if (current.view?.isConnected) {
-                const moved = { ...current, host: current.view.closest(MODAL_AREA) ? findHost(false) : null };
+                const moved = { ...current, host: current.inModal ? findHost(false) : null };
                 promptRef.current = moved;
                 setPrompt(moved);
             } else dismiss(false);

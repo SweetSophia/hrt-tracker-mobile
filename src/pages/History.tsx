@@ -259,7 +259,11 @@ const History: React.FC<HistoryProps> = ({
         if (ahead.length) plannedDays.push({ ...day, events: ahead });
         if (ahead.length < day.events.length) {
             const past = ahead.length ? day.events.filter(e => e.timeH <= nowH) : day.events;
-            const filtered = activeRouteFilter === 'all' ? past : past.filter(e => e.route === activeRouteFilter);
+            // Keep an actively edited row mounted across route filter changes so unsaved edits are never discarded.
+            const filtered =
+                activeRouteFilter === 'all'
+                    ? past
+                    : past.filter(e => e.route === activeRouteFilter || (!selectMode && e.id === editingId));
             if (filtered.length) pastDays.push({ ...day, events: filtered });
         }
     }
@@ -426,7 +430,7 @@ const History: React.FC<HistoryProps> = ({
                 >
                     {selectMode ? (
                         <span
-                            className={`check-dot inline-flex shrink-0 items-center justify-center w-4 h-4 rounded-full border ${isSelected ? 'bg-[var(--accent)] border-[var(--accent-ink)]' : 'border-[var(--border-strong)]'}`}
+                            className={`check-dot inline-flex shrink-0 items-center justify-center w-4 h-4 rounded-full border ${isSelected ? 'bg-[var(--accent)] border-[var(--accent-ink)]' : 'border-[var(--ink-rule-color)]'}`}
                         >
                             <Tick
                                 on={isSelected}

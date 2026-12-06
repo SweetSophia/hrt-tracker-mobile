@@ -295,3 +295,151 @@ test('without showModal the launcher opens the existing dose form', async ({ pag
     await form.getByRole('button', { name: 'Save', exact: true }).click();
     await expect.poll(() => events(page)).toMatchObject([{ doseMG: 3 }]);
 });
+
+test('browser Back dismisses Quick Log while preserving an underlying Weight draft, blocks during pending save, and still navigates back afterward', async ({
+    page,
+}) => {
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Settings', exact: true }).click();
+    await page.getByRole('button', { name: /^General/ }).click();
+    await page.getByRole('button', { name: /^Weight/ }).click();
+    const weightInput = page.getByRole('spinbutton', { name: 'Weight', exact: true });
+    await expect(weightInput).toHaveValue('70');
+    await weightInput.fill('73.5');
+
+    // Open Quick Log over Weight and press browser Back once.
+    await launcher(page).click();
+    const dialog = sheet(page);
+    await expect(dialog).toBeVisible();
+    await page.goBack();
+    await expect(dialog).toHaveCount(0);
+    await expect(weightInput).toBeVisible();
+    await expect(weightInput).toHaveValue('73.5');
+
+    // Reopen Quick Log, pause a Save, and confirm browser Back does not dismiss or drop the underlying draft.
+    await launcher(page).click();
+    await expect(dialog).toBeVisible();
+    const amount = dialog.getByRole('textbox', { name: 'Dose (mg)', exact: true });
+    await amount.fill('3');
+    const release = await page.evaluateHandle(async lock => {
+        let finish!: () => void;
+        const held = new Promise<void>(resolve => {
+            finish = resolve;
+        });
+        await new Promise<void>(ready => {
+            void navigator.locks.request(lock, async () => {
+                ready();
+                await held;
+            });
+        });
+        return finish;
+    }, WEB_STORE_LOCK);
+    try {
+        await dialog.locator('button[type="submit"]').click();
+        await expect(dialog.locator('button[type="submit"]')).toBeDisabled();
+        await page.goBack();
+        await expect(dialog).toBeVisible();
+        await expect(amount).toHaveValue('3');
+    } finally {
+        await release.evaluate(unlock => unlock());
+    }
+    await expect(dialog).toHaveCount(0);
+    await expect(weightInput).toBeVisible();
+    await expect(weightInput).toHaveValue('73.5');
+    expect(await events(page)).toMatchObject([{ doseMG: 3 }]);
+
+    // Ordinary browser Back after Quick Log closes navigates Weight -> General Settings.
+    await page.goBack();
+    await expect(page.getByRole('heading', { name: /^General\b/ })).toBeVisible();
+});
+
+test('scrolling Quick Log leaves the underlying mobile dock visible and tappable', async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 555 });
+    const dialog = await openSheet(page);
+    const route = dialog.getByRole('button', { name: /^Route / });
+    await route.click();
+    await dialog.getByRole('option', { name: 'Injection', exact: true }).click();
+    await route.click();
+    await dialog.getByRole('button', { name: /^Usage & dosage/ }).click();
+    const scroller = dialog.locator('[data-prompt-area]');
+    await scroller.evaluate(el => {
+        el.scrollTop = 220;
+        el.dispatchEvent(new Event('scroll'));
+    });
+    await dialog.getByRole('button', { name: 'Cancel', exact: true }).first().click();
+    await expect(dialog).toHaveCount(0);
+
+    const dock = page.locator('nav.bottom-nav');
+    await expect(dock).not.toHaveAttribute('data-hidden', '');
+    await expect(dock).not.toHaveCSS('pointer-events', 'none');
+    const historyTab = dock.getByRole('button', { name: 'History', exact: true });
+    await historyTab.click({ trial: true });
+    const hitInsideDock = await historyTab.evaluate(el => {
+        const rect = el.getBoundingClientRect();
+        const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+        return !!hit && el.contains(hit);
+    });
+    expect(hitInsideDock).toBe(true);
+});
+
+test('dragging from inside Quick Log to the backdrop does not close it or discard the draft', async ({ page }) => {
+    const dialog = await openSheet(page);
+    const amount = dialog.getByRole('textbox', { name: 'Dose (mg)', exact: true });
+    await amount.fill('8');
+    const cancelBtn = dialog.getByRole('button', { name: 'Cancel', exact: true }).first();
+    const box = (await cancelBtn.boundingBox())!;
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(2, 2);
+    await page.mouse.up();
+    await expect(dialog).toBeVisible();
+    await expect(amount).toHaveValue('8');
+
+    // A genuine backdrop click starting and ending outside still dismisses.
+    await page.mouse.click(2, 2);
+    await expect(dialog).toHaveCount(0);
+});
+
+test('enlarged text in a short viewport keeps the Quick Log external-reference prompt scrollable and both buttons clickable', async ({
+    page,
+}) => {
+    await page.setViewportSize({ width: 360, height: 640 });
+    const dialog = await openSheet(page);
+    await page.evaluate(() => (document.documentElement.style.fontSize = '32px'));
+    const route = dialog.getByRole('button', { name: /^Route / });
+    await route.click();
+    await dialog.getByRole('option', { name: 'Injection', exact: true }).click();
+    await route.click();
+    await dialog.getByRole('button', { name: /^Usage & dosage/ }).click();
+    const reference = dialog.getByRole('link', { name: 'Injectable E2 simulator (English)' });
+    await reference.scrollIntoViewIfNeeded();
+    await reference.click();
+
+    const question = dialog.locator('[data-prompt-area]').getByRole('group', { name: /transfemscience\.org/ });
+    await expect(question).toBeVisible();
+    const okBtn = question.getByRole('button', { name: 'OK', exact: true });
+    const cancelBtn = question.getByRole('button', { name: 'Cancel', exact: true });
+    await okBtn.scrollIntoViewIfNeeded();
+    await okBtn.click({ trial: true });
+    await cancelBtn.scrollIntoViewIfNeeded();
+    await cancelBtn.click({ trial: true });
+    await cancelBtn.click();
+    await expect(question).toHaveCount(0);
+    await expect(dialog).toBeVisible();
+});
+
+test('Escape returns focus to the FAB even when pointer activation did not move focus onto it', async ({ page }) => {
+    await page.goto('/');
+    const fab = launcher(page);
+    const otherButton = page.getByRole('button', { name: 'History', exact: true });
+    await otherButton.focus();
+    await expect(otherButton).toBeFocused();
+    await fab.evaluate(el => {
+        el.addEventListener('mousedown', e => e.preventDefault(), { once: true });
+    });
+    await fab.click();
+    await expect(sheet(page)).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(sheet(page)).toHaveCount(0);
+    await expect(fab).toBeFocused();
+});

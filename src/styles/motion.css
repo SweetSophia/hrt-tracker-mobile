@@ -409,7 +409,7 @@ path.ink-draw {
         --sidebar-width: 5rem;
     }
     :root:not([data-sim-touch]) .side-panel {
-        width: var(--sidebar-width);
+        width: calc(var(--sidebar-width) + var(--safe-inline-start));
         transition: width var(--duration-slow) var(--ease-out);
     }
     :root:not([data-sim-touch]) .side-label {
@@ -426,7 +426,7 @@ path.ink-draw {
     :root:not([data-sim-touch]):not([data-input="touch"]) .side-nav:hover .side-panel,
     :root:not([data-sim-touch]) .side-nav:has(:focus-visible) .side-panel,
     :root:not([data-sim-touch]) .side-nav[data-open] .side-panel {
-        width: 16.25rem;
+        width: calc(16.25rem + var(--safe-inline-start));
     }
     :root:not([data-sim-touch]):not([data-input="touch"]) .side-nav:hover .side-label,
     :root:not([data-sim-touch]) .side-nav:has(:focus-visible) .side-label,

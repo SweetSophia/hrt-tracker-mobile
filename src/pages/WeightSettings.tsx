@@ -45,8 +45,8 @@ const WeightSettings: React.FC<WeightSettingsProps> = ({ weight, onSave, onBack 
 
             <form onSubmit={handleSubmit} noValidate className={`${PAGE_COLUMN} mt-4`}>
                 <div className="glass-lens p-5">
-                    <div className="flex items-center justify-between gap-4">
-                        <div>
+                    <div className="flex flex-wrap items-center justify-between gap-4">
+                        <div className="shrink-0">
                             <div className="flex items-end gap-2">
                                 <input
                                     type="number"
@@ -72,7 +72,7 @@ const WeightSettings: React.FC<WeightSettingsProps> = ({ weight, onSave, onBack 
                                 {showError ? t('error.weightRange') : `${BODY_WEIGHT_KG_MIN}–${BODY_WEIGHT_KG_MAX} kg`}
                             </p>
                         </div>
-                        <p className="text-xs text-[var(--text-muted)] max-w-[140px] text-right">
+                        <p className="min-w-0 flex-1 basis-[10rem] text-xs leading-relaxed text-[var(--text-muted)] [overflow-wrap:anywhere] sm:max-w-[14rem] sm:text-right">
                             {t('modal.weight.desc')}
                         </p>
                     </div>

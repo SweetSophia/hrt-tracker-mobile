@@ -274,6 +274,7 @@ const AppContent = ({ session }: { session: UiSession }) => {
     const [isQuickAddOpen, setIsQuickAddOpen] = useState(false);
     const [isQuickAddLabOpen, setIsQuickAddLabOpen] = useState(false);
     const [isQuickLogSheetOpen, setIsQuickLogSheetOpen] = useState(false);
+    const quickLogTriggerRef = useRef<HTMLElement | null>(null);
     // Signing in happens on Account, the one place its form lives. A feature
     // that needs an account (Share) sends people there and says why, and once
     // they're in, carries on to where they were going instead of leaving them
@@ -353,7 +354,7 @@ const AppContent = ({ session }: { session: UiSession }) => {
         setIsQuickAddOpen(true);
         handleViewChange('history');
     };
-    const openQuickLog = () => {
+    const openQuickLog = (trigger?: HTMLElement | null) => {
         if (typeof HTMLDialogElement === 'undefined' || typeof HTMLDialogElement.prototype.showModal !== 'function') {
             // Reuse History's inline editor on older engines. Navigating away from
             // another active editor here would discard its draft.
@@ -364,6 +365,8 @@ const AppContent = ({ session }: { session: UiSession }) => {
             openDoseEntry();
             return;
         }
+        quickLogTriggerRef.current =
+            trigger ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null);
         setIsQuickLogSheetOpen(true);
     };
     useLauncherShortcut(showOnboarding ? null : t('btn.add'), action => {
@@ -1152,7 +1155,7 @@ const AppContent = ({ session }: { session: UiSession }) => {
                 onQuickLog={openQuickLog}
                 quickLogLabel={t('quick_log.aria')}
             />
-            <div className="flex-1 flex flex-col overflow-hidden w-full bg-transparent relative z-10">
+            <div className="app-main-col flex-1 flex flex-col overflow-hidden w-full bg-transparent relative z-10">
                 {getBuildTarget() === 'mobile' ? (
                     <div aria-hidden="true" className="shrink-0 pt-[env(safe-area-inset-top,0px)]" />
                 ) : (
@@ -1642,6 +1645,7 @@ const AppContent = ({ session }: { session: UiSession }) => {
                 {isQuickLogSheetOpen && (
                     <QuickLogSheet
                         onClose={() => setIsQuickLogSheetOpen(false)}
+                        returnFocusTo={quickLogTriggerRef.current}
                         onSave={async (ev, replacePreviousPatch) => {
                             if (!hasCurrentRecords()) return false;
                             return (await addEvents([ev], replacePreviousPatch)) !== null;

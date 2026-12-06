@@ -48,11 +48,21 @@ const PageHeader: React.FC<{
     subtitle?: React.ReactNode;
     onBack?: () => void;
     actions?: React.ReactNode;
+    className?: string;
     columnClassName?: string;
     reflow?: boolean;
     /** Called for the initial measurement and when the rendered height changes. */
     onHeightChange?: (height: number) => void;
-}> = ({ title, subtitle, onBack, actions, columnClassName = PAGE_COLUMN, reflow = false, onHeightChange }) => {
+}> = ({
+    title,
+    subtitle,
+    onBack,
+    actions,
+    className = '',
+    columnClassName = PAGE_COLUMN,
+    reflow = false,
+    onHeightChange,
+}) => {
     const { t } = useTranslation();
     const barRef = React.useRef<HTMLDivElement>(null);
     const onHeightChangeRef = React.useRef(onHeightChange);
@@ -95,10 +105,10 @@ const PageHeader: React.FC<{
     const titleLayout = reflow ? 'leading-tight [overflow-wrap:anywhere]' : 'leading-8 truncate';
     return (
         <>
-            <div ref={setMarker} aria-hidden="true" className="h-0" />
+            <div ref={setMarker} aria-hidden="true" className={`h-0 ${className}`} />
             <div
                 ref={barRef}
-                className={`glass glass-bar sticky top-0 z-20 transition-shadow ${scrolled ? 'shadow-[inset_0_calc(-1*var(--hairline))_0_var(--border)]' : ''}`}
+                className={`glass glass-bar sticky top-0 z-20 transition-shadow ${scrolled ? 'shadow-[inset_0_calc(-1*var(--hairline))_0_var(--border)]' : ''} ${className}`}
             >
                 <div
                     className={`${columnClassName} pt-4 pb-3 flex items-end justify-between gap-x-4 ${reflow ? 'flex-wrap gap-y-2' : ''}`}

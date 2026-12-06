@@ -96,3 +96,138 @@ test('chart readings keep text contrast on the elevated surface in all six palet
         }
     }
 });
+
+test('floating Quick Log button clears the Pink cat swatch at max scroll on mobile', async ({ context, page }) => {
+    await page.setViewportSize({ width: 360, height: 640 });
+    await seedStorage(context, baseStorage());
+    await gotoApp(page);
+    await page.getByRole('button', { name: 'Settings', exact: true }).click();
+    await page.getByRole('button', { name: /^General/ }).click();
+    const main = page.getByRole('main');
+    await main.evaluate(el => {
+        el.scrollTop = el.scrollHeight;
+    });
+    const pink = main.getByRole('button', { name: 'Pink', exact: true });
+    await expect(pink).toBeVisible();
+    const hitSelf = await pink.evaluate(el => {
+        const rect = el.getBoundingClientRect();
+        const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+        return !!hit && el.contains(hit);
+    });
+    expect(hitSelf).toBe(true);
+    await pink.click();
+    await expect(pink).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+});
+
+test('narrow Plan delete confirmation anchors directly under the first medication row', async ({ context, page }) => {
+    await page.setViewportSize({ width: 375, height: 812 });
+    const plan = [1, 2, 3].map(mg => ({
+        id: `plan-${mg}`,
+        route: 'oral',
+        ester: 'EV',
+        doseMG: mg,
+        everyDays: 1,
+        timesPerDay: 1,
+        extras: {},
+    }));
+    await seedStorage(context, baseStorage({ 'hrt-plan': JSON.stringify(plan) }));
+    await gotoApp(page);
+    await page.getByRole('button', { name: /Medication plan/i }).click();
+    await page.getByRole('button', { name: /Oral estradiol valerate 1 mg/i }).click();
+    await page.getByRole('button', { name: 'Delete', exact: true }).first().click();
+
+    const prompt = page.getByRole('group', { name: /Oral estradiol valerate 1 mg/i });
+    const secondRow = page.getByRole('button', { name: /Oral estradiol valerate 2 mg/i });
+    await expect(prompt).toBeVisible();
+    const [promptBox, secondBox] = await Promise.all([prompt.boundingBox(), secondRow.boundingBox()]);
+    expect(promptBox!.y + promptBox!.height).toBeLessThanOrEqual(secondBox!.y + 4);
+    await prompt.getByRole('button', { name: 'Keep it', exact: true }).click();
+    await expect(prompt).toHaveCount(0);
+});
+
+test('German Weight help copy stays inside the viewport at 320px', async ({ context, page }) => {
+    await page.setViewportSize({ width: 320, height: 640 });
+    await seedStorage(context, baseStorage({ 'hrt-lang': 'de' }));
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Einstellungen', exact: true }).click();
+    await page.getByRole('button', { name: /^Allgemein/ }).click();
+    await page.getByRole('button', { name: /^Gewicht/ }).click();
+    const main = page.getByRole('main');
+    await expect(main.getByText(/Spitzenkonzentration/)).toBeVisible();
+    const descBox = (await main.getByText(/Spitzenkonzentration/).boundingBox())!;
+    expect(descBox.x + descBox.width).toBeLessThanOrEqual(320);
+    await expect.poll(() => main.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+});
+
+test('Quick Log modal honors Mono grayscale and clears filter in forced colors', async ({ context, page }) => {
+    await seedStorage(context, baseStorage({ 'app-theme': 'mono' }));
+    await gotoApp(page);
+    await page.getByRole('button', { name: /Quick log dose/i }).click();
+    const dialog = page.getByRole('dialog');
+    await expect(dialog).toHaveCSS('filter', 'grayscale(1)');
+    await page.emulateMedia({ forcedColors: 'active' });
+    await expect(dialog).toHaveCSS('filter', 'none');
+});
+
+test('selected Calibration cards stay opaque with Reduce transparency and glass actions show hover fill', async ({
+    context,
+    page,
+}) => {
+    await seedStorage(context, baseStorage({ 'app-reduced-transparency': 'false' }));
+    await gotoApp(page);
+    await page.getByRole('button', { name: 'Labs', exact: true }).click();
+    const calBtn = page.getByRole('button', { name: /Calibration settings/i });
+    const restingBg = await calBtn.evaluate(el => getComputedStyle(el).backgroundColor);
+    await calBtn.hover();
+    await expect.poll(() => calBtn.evaluate(el => getComputedStyle(el).backgroundColor)).not.toBe(restingBg);
+    await calBtn.click();
+
+    const guideBtn = page.getByRole('button', { name: /How these methods work/i });
+    const guideRestingBg = await guideBtn.evaluate(el => getComputedStyle(el).backgroundColor);
+    await guideBtn.hover();
+    await expect.poll(() => guideBtn.evaluate(el => getComputedStyle(el).backgroundColor)).not.toBe(guideRestingBg);
+
+    const assertSelectedOpaque = async () => {
+        const selectedCards = page.locator('button.glass-lens[aria-pressed="true"]');
+        const count = await selectedCards.count();
+        expect(count).toBeGreaterThanOrEqual(2);
+        for (let i = 0; i < count; i++) {
+            await expect
+                .poll(() =>
+                    selectedCards.nth(i).evaluate(el => {
+                        const bg = getComputedStyle(el).backgroundColor;
+                        const ctx = document.createElement('canvas').getContext('2d')!;
+                        ctx.clearRect(0, 0, 1, 1);
+                        ctx.fillStyle = bg;
+                        ctx.fillRect(0, 0, 1, 1);
+                        return ctx.getImageData(0, 0, 1, 1).data[3];
+                    }),
+                )
+                .toBe(255);
+        }
+    };
+
+    const cdp = await context.newCDPSession(page);
+    await cdp.send('Emulation.setEmulatedMedia', {
+        features: [{ name: 'prefers-reduced-transparency', value: 'reduce' }],
+    });
+    await assertSelectedOpaque();
+    await cdp.send('Emulation.setEmulatedMedia', { features: [] });
+    await page.evaluate(() => document.documentElement.setAttribute('data-reduced-transparency', 'true'));
+    await assertSelectedOpaque();
+});
+
+test('landscape sidebar respects simulated horizontal safe-area insets', async ({ context, page }) => {
+    await page.setViewportSize({ width: 812, height: 375 });
+    await seedStorage(context, baseStorage());
+    await gotoApp(page);
+    await page.evaluate(() => {
+        document.documentElement.style.setProperty('--safe-inline-start', '44px');
+        document.documentElement.style.setProperty('--safe-inline-end', '44px');
+    });
+    const overviewBtn = page.locator('.side-nav').getByRole('button', { name: 'Overview', exact: true });
+    await expect(overviewBtn).toBeVisible();
+    const box = (await overviewBtn.boundingBox())!;
+    expect(box.x).toBeGreaterThanOrEqual(44);
+});

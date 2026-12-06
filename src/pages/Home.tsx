@@ -281,7 +281,7 @@ const Home: React.FC<HomeProps> = ({
     const pairedSize =
         'text-[min(var(--text-reading-sm-size),10cqw)] @min-[32rem]:text-[length:var(--text-reading-sm-size)] @min-[32rem]:sm:text-[length:var(--text-reading-md-size)] @min-[32rem]:md:text-[length:var(--text-reading-size)] @min-[32rem]:short:text-[length:var(--text-reading-md-size)]';
     const slotWidth = (intDigits: number, decimals: number) =>
-        `calc(${intDigits + decimals + (decimals ? 0.35 : 0)}ch + 3.25rem)`;
+        `min(100%, calc(${intDigits + decimals + (decimals ? 0.35 : 0)}ch + 3.25rem))`;
 
     // The reading the page is about, with the band the chart shades for it.
     // Rail ends sit a decade either side of the band, which is where readings
@@ -404,12 +404,11 @@ const Home: React.FC<HomeProps> = ({
     return (
         <div className={chartFirst ? 'touch-short:flex touch-short:flex-col' : undefined}>
             {sideStatus}
-            <div className={chartFirst ? 'touch-short:hidden' : undefined}>
-                <PageHeader
-                    title={t('nav.home')}
-                    columnClassName={`mx-auto w-full px-6 md:px-8 max-w-2xl ${overviewColumn}`}
-                />
-            </div>
+            <PageHeader
+                title={t('nav.home')}
+                className={chartFirst ? 'touch-short:hidden' : undefined}
+                columnClassName={`mx-auto w-full px-6 md:px-8 max-w-2xl ${overviewColumn}`}
+            />
             {showHeader && (
                 <header
                     className={`pt-4 pb-3 ${chartFirst ? 'touch-short:order-2 touch-short:pt-5 touch-short:pb-10' : ''}`}
@@ -420,7 +419,7 @@ const Home: React.FC<HomeProps> = ({
                                 <div className="glass-lens glass-lens-hero p-5 sm:p-6">
                                     {/* Title row. The whole title unfolds the explainer under
                     it, not just the 13px icon after it. */}
-                                    <div className="flex items-center justify-between gap-3 mb-4">
+                                    <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 mb-4">
                                         <button
                                             type="button"
                                             onClick={() => setIsEstimateInfoOpen(open => !open)}
@@ -485,8 +484,8 @@ const Home: React.FC<HomeProps> = ({
                                     </div>
 
                                     <div className={`@container ${sideStatus ? 'touch-short:hidden' : ''}`}>
-                                        <div className="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-4 gap-y-1.5 @min-[32rem]:gap-x-6">
-                                            <div className="col-start-1 row-start-1 flex min-w-0 items-baseline gap-3">
+                                        <div className="grid grid-cols-1 items-baseline gap-y-1.5 @min-[14rem]:grid-cols-[minmax(0,1fr)_auto] @min-[14rem]:gap-x-4 @min-[32rem]:gap-x-6">
+                                            <div className="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-0.5 @min-[14rem]:col-start-1 @min-[14rem]:row-start-1">
                                                 <p className={`shrink-0 text-xs font-medium ${muted}`}>
                                                     {primary.label}
                                                 </p>
@@ -494,16 +493,16 @@ const Home: React.FC<HomeProps> = ({
                                                     <button
                                                         type="button"
                                                         onClick={onNavigateToLab}
-                                                        className="tap-target min-w-0 truncate text-xs font-medium text-[var(--accent-ink)] underline decoration-transparent underline-offset-2 transition-colors hover:decoration-current"
+                                                        className="tap-target min-w-0 text-start text-xs font-medium leading-snug text-[var(--accent-ink)] underline decoration-transparent underline-offset-2 transition-colors hover:decoration-current [overflow-wrap:anywhere]"
                                                     >
                                                         {t('advisory.calibrate.cta')}
                                                     </button>
                                                 )}
                                             </div>
 
-                                            <div className="col-start-1 row-start-2 flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1">
+                                            <div className="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1 @min-[14rem]:col-start-1 @min-[14rem]:row-start-2">
                                                 <span
-                                                    className={`${readingSlot} ${companion ? pairedSize : fullSize}`}
+                                                    className={`${readingSlot} flex-wrap ${companion ? pairedSize : fullSize}`}
                                                     style={{
                                                         minWidth: companion
                                                             ? undefined
@@ -540,7 +539,7 @@ const Home: React.FC<HomeProps> = ({
                                             </div>
 
                                             {primary.value > 0 && (
-                                                <div className="col-span-2 col-start-1 row-start-3 mt-1">
+                                                <div className="mt-1 @min-[14rem]:col-span-2 @min-[14rem]:col-start-1 @min-[14rem]:row-start-3">
                                                     <LevelRail
                                                         value={primary.value}
                                                         band={primary.band}
@@ -555,13 +554,13 @@ const Home: React.FC<HomeProps> = ({
                                                 <>
                                                     {companion.label && (
                                                         <p
-                                                            className={`col-start-2 row-start-1 text-right text-xs font-medium ${muted}`}
+                                                            className={`mt-2 text-xs font-medium ${muted} @min-[14rem]:col-start-2 @min-[14rem]:row-start-1 @min-[14rem]:mt-0 @min-[14rem]:text-right`}
                                                         >
                                                             {companion.label}
                                                         </p>
                                                     )}
                                                     <span
-                                                        className={`${readingSlot} ${pairedSize} col-start-2 row-start-2 justify-end whitespace-nowrap`}
+                                                        className={`${readingSlot} flex-wrap ${pairedSize} @min-[14rem]:col-start-2 @min-[14rem]:row-start-2 @min-[14rem]:flex-nowrap @min-[14rem]:justify-end @min-[14rem]:whitespace-nowrap`}
                                                         style={{ minWidth: slotWidth(2, companion.decimals) }}
                                                     >
                                                         {companion.value > 0 ? (

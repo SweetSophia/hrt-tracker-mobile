@@ -26,7 +26,8 @@
     /* 4-tier glass surfaces */
     --glass-track: rgba(15, 23, 42, 0.055);
     --glass-lens: rgba(255, 255, 255, 0.72);
-    --glass-lens-hover: rgba(15, 23, 42, 0.055);
+    --glass-lens-hover: rgba(248, 250, 252, 0.92);
+    --glass-lens-selected: color-mix(in oklab, var(--glass-lens) 86%, var(--accent) 14%);
     --glass-elevated: rgba(255, 255, 255, 0.9);
     --glass-header: rgba(240, 244, 252, 0.88);
     --glass-input: rgba(255, 255, 255, 0.78);
@@ -40,7 +41,7 @@
     --text-muted: #475569;
     --text-disabled: #64748b;
     --border: rgba(15, 23, 42, 0.11);
-    --border-strong: rgba(15, 23, 42, 0.36);
+    --border-strong: rgba(15, 23, 42, 0.52);
 
     /* Primary CTA (High-Contrast Ink) & Default Terracotta Accent */
     --primary: #0f172a;
@@ -201,7 +202,7 @@
     --control-height-sm: 36px;
     --field-height: 48px;
     --row-min-height: 56px;
-    --nav-clearance: calc(var(--nav-h, 74px) + 2.5rem);
+    --nav-clearance: calc(var(--nav-h, 74px) + 6rem);
     --menu-max-height: 320px;
     --z-header: 20;
     --z-nav: 40;
@@ -338,7 +339,8 @@
     /* 4-tier glass surfaces */
     --glass-track: rgba(255, 255, 255, 0.065);
     --glass-lens: rgba(19, 28, 52, 0.56);
-    --glass-lens-hover: rgba(255, 255, 255, 0.11);
+    --glass-lens-hover: rgba(30, 44, 78, 0.74);
+    --glass-lens-selected: color-mix(in oklab, var(--glass-lens) 84%, var(--accent) 16%);
     --glass-elevated: rgba(18, 27, 50, 0.88);
     --glass-header: rgba(11, 19, 38, 0.86);
     --glass-input: rgba(10, 17, 36, 0.54);
@@ -352,7 +354,7 @@
     --text-muted: #9eb0cf;
     --text-disabled: #7d8eab;
     --border: rgba(255, 255, 255, 0.13);
-    --border-strong: rgba(255, 255, 255, 0.34);
+    --border-strong: rgba(255, 255, 255, 0.44);
 
     /* Primary Luminous White CTA & Warm Rose-Terracotta Accent */
     --primary: #ffffff;
@@ -460,6 +462,7 @@
     --glass-track: var(--surface-solid-track);
     --glass-lens: var(--surface-solid);
     --glass-lens-hover: var(--surface-solid-track);
+    --glass-lens-selected: color-mix(in oklab, var(--surface-solid) 86%, var(--accent) 14%);
     --glass-elevated: var(--surface-solid-elevated);
     --glass-header: var(--surface-solid);
     --glass-input: var(--surface-solid);
@@ -477,6 +480,7 @@
         --glass-track: var(--surface-solid-track);
         --glass-lens: var(--surface-solid);
         --glass-lens-hover: var(--surface-solid-track);
+        --glass-lens-selected: color-mix(in oklab, var(--surface-solid) 86%, var(--accent) 14%);
         --glass-elevated: var(--surface-solid-elevated);
         --glass-header: var(--surface-solid);
         --glass-input: var(--surface-solid);
@@ -495,6 +499,7 @@
         --glass-track: var(--surface-solid-track);
         --glass-lens: var(--surface-solid);
         --glass-lens-hover: var(--surface-solid-track);
+        --glass-lens-selected: color-mix(in oklab, var(--surface-solid) 86%, var(--accent) 14%);
         --glass-elevated: var(--surface-solid-elevated);
         --glass-header: var(--surface-solid);
         --glass-input: var(--surface-solid);

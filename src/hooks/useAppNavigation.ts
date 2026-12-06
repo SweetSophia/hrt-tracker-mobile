@@ -10,6 +10,7 @@ import { useTranslation } from '../contexts/LanguageContext';
 import { getCapabilities } from '../platform/runtime';
 import {
     depthLeft,
+    isOverlaySteppingBack,
     isSteppingBack,
     navDepth,
     pushNavEntry,
@@ -266,10 +267,10 @@ export const useAppNavigation = (user: any, session?: UiSession, onLeaveView?: (
     // current one, so the move waits in `pending` and popstate carries it on.
     const jump = (view: ViewKey, direction: Direction, how: ViewMove = 'fade') => {
         const depth = navDepth();
-        if (depth > 0 || isSteppingBack()) {
+        if (depth > 0 || isSteppingBack() || isOverlaySteppingBack()) {
             onLeaveView?.();
             pending.current = { view, direction, how };
-            stepBack(depth);
+            if (!isOverlaySteppingBack()) stepBack(depth);
         } else {
             land(view, direction, how);
         }
@@ -339,6 +340,13 @@ export const useAppNavigation = (user: any, session?: UiSession, onLeaveView?: (
             appBackOwners,
             () => {
                 if (isSteppingBack()) return true;
+                if (isOverlaySteppingBack()) {
+                    if (navDepth() > 1) {
+                        onLeaveView?.();
+                        stepBack();
+                    }
+                    return true;
+                }
                 if (navDepth() <= 0) return false;
                 onLeaveView?.();
                 stepBack();
@@ -366,8 +374,8 @@ export const useAppNavigation = (user: any, session?: UiSession, onLeaveView?: (
     useEffect(() => {
         const onPop = () => {
             const entry = readNavEntry();
-            // Not an entry the app wrote: left to the /share route check in App.
-            if (!entry) return;
+            // Not an entry the app wrote (left to /share) or an overlay entry.
+            if (!entry || entry.overlay === 'quick-log') return;
             const next = pending.current;
             if (next) {
                 // A tab tapped while a single step back was landing is still

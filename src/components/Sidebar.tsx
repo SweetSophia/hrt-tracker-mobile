@@ -19,7 +19,7 @@ interface SidebarProps {
     currentView: string;
     onViewChange: (view: any) => void;
     modelReady?: boolean;
-    onQuickLog?: () => void;
+    onQuickLog?: (trigger?: HTMLElement | null) => void;
     quickLogLabel?: string;
 }
 
@@ -80,9 +80,9 @@ const Sidebar: React.FC<SidebarProps> = ({
             onPointerLeave={e => {
                 if (e.pointerType === 'mouse') setOpen(false);
             }}
-            className="side-nav hidden md:block relative w-[var(--sidebar-width)] h-full shrink-0"
+            className="side-nav hidden md:block relative w-[calc(var(--sidebar-width)+var(--safe-inline-start))] h-full shrink-0"
         >
-            <div className="side-panel glass absolute inset-y-0 start-0 z-40 flex w-full flex-col border-e border-[var(--glass-border)] shadow-[var(--shadow-sm)]">
+            <div className="side-panel glass absolute inset-y-0 start-0 z-40 flex w-full flex-col ps-[var(--safe-inline-start)] border-e border-[var(--glass-border)] shadow-[var(--shadow-sm)]">
                 {/* Logo: the app icon in a rounded tile, then the name. */}
                 <div className="px-[1.375rem] pt-6 pb-5 touch-short:pt-4 touch-short:pb-3">
                     <div
@@ -210,9 +210,9 @@ const Sidebar: React.FC<SidebarProps> = ({
                     <div className="p-3 pt-2 border-t-(length:--hairline) border-[var(--border)]">
                         <button
                             type="button"
-                            onClick={() => {
+                            onClick={e => {
                                 setOpen(false);
-                                onQuickLog();
+                                onQuickLog(e.currentTarget);
                             }}
                             aria-label={quickLogLabel ?? 'Quick log'}
                             className="w-full h-11 flex items-center justify-center gap-2 px-2.5 rounded-full bg-[var(--primary)] text-[var(--on-primary)] font-semibold text-sm shadow-[var(--shadow-sm)] hover:bg-[var(--primary-hover)] active:scale-[0.98] transition-all"

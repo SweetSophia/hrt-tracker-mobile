@@ -108,10 +108,10 @@ const OptionCard: React.FC<{
         type="button"
         onClick={onClick}
         aria-pressed={selected}
-        className="glass-lens w-full text-start p-4 transition-colors"
+        className={`glass-lens w-full text-start p-4 transition-colors ${selected ? '' : 'hover:bg-[var(--glass-lens-hover)]'}`}
         style={{
             borderColor: selected ? 'var(--accent)' : 'var(--glass-border)',
-            backgroundColor: selected ? 'var(--accent-subtle)' : 'var(--glass-lens)',
+            backgroundColor: selected ? 'var(--glass-lens-selected)' : undefined,
         }}
     >
         <div className="flex items-start gap-3">
