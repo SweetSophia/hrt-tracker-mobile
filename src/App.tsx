@@ -1475,6 +1475,11 @@ const AppContent = ({ session }: { session: UiSession }) => {
                             <AgeSettings
                                 birthYear={birthYear}
                                 onSave={setBirthYear}
+                                onSaved={() => {
+                                    if (isViewActive('settings-age') && !hasPendingNavigation()) {
+                                        handleViewChange('settings');
+                                    }
+                                }}
                                 onBack={() => handleViewChange('settings')}
                             />
                         )}

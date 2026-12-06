@@ -10,6 +10,7 @@ import { fill } from '../utils/regimenText';
 interface AgeSettingsProps {
     birthYear: number | null;
     onSave: (birthYear: number | null) => Promise<boolean>;
+    onSaved: () => void;
     onBack: () => void;
 }
 
@@ -30,7 +31,7 @@ const NOTICE_KEY = {
 
 // The year of birth rather than an age, so the value never goes stale and each
 // dose is modelled at the age it was taken. Optional, so it can be removed.
-const AgeSettings: React.FC<AgeSettingsProps> = ({ birthYear, onSave, onBack }) => {
+const AgeSettings: React.FC<AgeSettingsProps> = ({ birthYear, onSave, onSaved, onBack }) => {
     const isMounted = useMounted();
     const { t } = useTranslation();
     const thisYear = new Date().getFullYear();
@@ -63,11 +64,11 @@ const AgeSettings: React.FC<AgeSettingsProps> = ({ birthYear, onSave, onBack }) 
             setTried(true);
             return;
         }
-        if ((await onSave(year)) && isMounted()) onBack();
+        if ((await onSave(year)) && isMounted()) onSaved();
     };
 
     const handleRemove = async () => {
-        if ((await onSave(null)) && isMounted()) onBack();
+        if ((await onSave(null)) && isMounted()) onSaved();
     };
 
     const range = `${BIRTH_YEAR_MIN}–${thisYear}`;

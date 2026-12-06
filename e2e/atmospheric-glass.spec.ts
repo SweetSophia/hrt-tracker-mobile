@@ -318,8 +318,20 @@ test.describe('enlarged text in Settings on a touch screen', () => {
         const input = main.getByRole('spinbutton', { name: 'Gewicht', exact: true });
         const save = main.getByRole('button', { name: 'Speichern', exact: true });
         const help = main.locator('#weight-help');
+        const dock = page.locator('.bottom-nav');
+        const fab = page.locator('.bottom-fab');
         await input.fill('1');
         for (let attempt = 0; attempt < 2; attempt++) {
+            // Scroll to the bottom so the dock is visibly shown while Save is below the error.
+            await main.evaluate(el => {
+                el.scrollTop = el.scrollHeight;
+            });
+            await expect(dock).not.toHaveAttribute('data-hidden', '');
+            await expect
+                .poll(() =>
+                    dock.evaluate(el => el.checkVisibility({ opacityProperty: true, visibilityProperty: true })),
+                )
+                .toBe(true);
             await save.scrollIntoViewIfNeeded();
             const scrollBefore = await main.evaluate(el => el.scrollTop);
             await save.tap();
@@ -327,6 +339,17 @@ test.describe('enlarged text in Settings on a touch screen', () => {
             await expect(help).toHaveText('Das Gewicht muss zwischen 20 und 400 kg liegen.');
             const scrollAfter = await main.evaluate(el => el.scrollTop);
             expect(scrollBefore - scrollAfter).toBeGreaterThan(24);
+            await expect(dock).toHaveAttribute('data-hidden', '');
+            await expect(fab).toHaveAttribute('data-hidden', '');
+            await expect
+                .poll(() =>
+                    page.evaluate(() =>
+                        [...document.querySelectorAll('.bottom-nav, .bottom-fab')].every(
+                            part => !part.checkVisibility({ opacityProperty: true, visibilityProperty: true }),
+                        ),
+                    ),
+                )
+                .toBe(true);
             await expect.poll(() => allTextFragmentsAreUnobscured(help)).toBe(true);
             await expect(help).toBeFocused();
         }

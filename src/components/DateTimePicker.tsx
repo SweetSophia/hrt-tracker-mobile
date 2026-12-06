@@ -152,25 +152,31 @@ const DateTimePicker: React.FC<DateTimePickerProps> = ({
     const [inkKey, setInkKey] = useState(0);
     const gridRef = useRef<HTMLDivElement>(null);
     const focusDay = useRef(false);
+    const onPendingDraftChangeRef = useRef(onPendingDraftChange);
+    useLayoutEffect(() => {
+        onPendingDraftChangeRef.current = onPendingDraftChange;
+    });
     const pendingParts = useRef({ year: false, hour: false, minute: false });
     const setPartDraft = (part: 'year' | 'hour' | 'minute', dirty: boolean) => {
         if (pendingParts.current[part] === dirty) return;
         pendingParts.current[part] = dirty;
-        onPendingDraftChange?.(pendingParts.current.year || pendingParts.current.hour || pendingParts.current.minute);
+        onPendingDraftChangeRef.current?.(
+            pendingParts.current.year || pendingParts.current.hour || pendingParts.current.minute,
+        );
     };
 
     useLayoutEffect(() => {
         if (isOpen) return;
         pendingParts.current = { year: false, hour: false, minute: false };
-        onPendingDraftChange?.(false);
-    }, [isOpen, onPendingDraftChange]);
+        onPendingDraftChangeRef.current?.(false);
+    }, [isOpen]);
 
     useEffect(
         () => () => {
             pendingParts.current = { year: false, hour: false, minute: false };
-            onPendingDraftChange?.(false);
+            onPendingDraftChangeRef.current?.(false);
         },
-        [onPendingDraftChange],
+        [],
     );
 
     useEffect(() => {

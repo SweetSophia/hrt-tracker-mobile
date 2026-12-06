@@ -951,6 +951,8 @@ for (const draft of ['an entered dose', 'a retained patch rate', 'an uncommitted
         const amount = dialog.getByRole('textbox', { name: 'Dose (mg)', exact: true });
         const rate = dialog.getByRole('textbox', { name: /^Rate / });
         const hour = dialog.getByRole('textbox', { name: 'Hour', exact: true });
+        const timeButton = dialog.getByRole('button', { name: /^Time / });
+        let initialHour = '';
         if (draft === 'a retained patch rate') {
             // Return route and compound to the baseline so patchRate is the only change.
             const route = dialog.getByRole('button', { name: /^Route / });
@@ -967,11 +969,14 @@ for (const draft of ['an entered dose', 'a retained patch rate', 'an uncommitted
             await compound.click();
             await expect(amount).toHaveValue('');
         } else if (draft === 'an uncommitted time digit') {
-            await dialog.getByRole('button', { name: /^Time / }).click();
+            const initialTimeLabel = (await timeButton.textContent()) ?? '';
+            await timeButton.click();
+            initialHour = await hour.inputValue();
             await hour.click();
             await page.keyboard.type('1');
             await expect(hour).toBeFocused();
             await expect(hour).toHaveValue('1');
+            await expect(timeButton).toHaveText(initialTimeLabel);
         } else {
             await amount.fill('3');
         }
@@ -992,7 +997,18 @@ for (const draft of ['an entered dose', 'a retained patch rate', 'an uncommitted
             await expect(rate).toHaveValue('50');
         } else if (draft === 'an uncommitted time digit') {
             await expect(hour).toHaveValue('1');
-            await page.keyboard.press('Escape');
+            // Restoring the original two-digit hour clears the pending draft while the sheet stays open.
+            await hour.fill(initialHour);
+            await expect(hour).toHaveValue(initialHour);
+            let warningAfterRestore: string | undefined;
+            page.once('dialog', async d => {
+                warningAfterRestore = d.type();
+                await d.accept();
+            });
+            await page.goForward();
+            await expect(page).toHaveURL(futureUrl);
+            expect(warningAfterRestore).toBeUndefined();
+            return;
         } else {
             await expect(amount).toHaveValue('3');
         }
@@ -1009,6 +1025,120 @@ for (const draft of ['an entered dose', 'a retained patch rate', 'an uncommitted
         expect(warningAfterClose).toBeUndefined();
     });
 }
+
+test('a stalled Forward correction while Quick Log is open does not render an orphaned Plan branch', async ({
+    page,
+}) => {
+    await page.goto('/');
+    const plan = page.getByRole('button', { name: 'Medication plan', exact: true });
+    const wizard = page.getByRole('region', { name: 'Add a drug', exact: true });
+    await plan.click();
+    await expect(wizard).toBeVisible();
+    await page.goBack();
+    await expect(plan).toBeVisible();
+
+    const historyTab = page.getByRole('button', { name: 'History', exact: true });
+    await historyTab.click();
+    await expect(page.getByRole('heading', { name: 'Dose history', exact: true })).toBeVisible();
+
+    await launcher(page).click();
+    await expect(sheet(page)).toBeVisible();
+    await page.clock.install();
+    await page.clock.pauseAt(new Date(await page.evaluate(() => Date.now() + 1000)));
+    const restore = await page.evaluateHandle(() => {
+        const go = history.go;
+        let held = false;
+        history.go = delta => {
+            if (delta < 0) held = true;
+            else go.call(history, delta);
+        };
+        return (replay: boolean) => {
+            history.go = go;
+            if (held && replay) go.call(history, -1);
+            return held;
+        };
+    });
+
+    await page.goForward();
+    expect(await page.evaluate(() => history.state)).toMatchObject({ view: 'plan', depth: 1 });
+    await page.clock.fastForward(1001);
+
+    await expect(sheet(page)).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Dose history', exact: true })).toBeVisible();
+    await expect(historyTab).toHaveAttribute('aria-current', 'page');
+    await expect(wizard).toHaveCount(0);
+
+    expect(await restore.evaluate(run => run(true))).toBe(true);
+    await expect.poll(() => page.evaluate(() => history.state)).toMatchObject({ view: 'history', depth: 0 });
+    await page.clock.resume();
+});
+
+test('a stalled Back consumed by a Quick Log selector on a legacy stack arms the unload guard', async ({ page }) => {
+    const previousUrl = 'http://previous.example.test/';
+    await page.route(previousUrl, route =>
+        route.fulfill({ contentType: 'text/html', body: '<title>Previous document</title><p>Previous document</p>' }),
+    );
+    await page.goto(previousUrl);
+    await page.goto('/');
+    const appUrl = page.url();
+    await page.evaluate(() => {
+        history.replaceState({ hrtNav: 1, view: 'home', depth: 0 }, '');
+        history.pushState({ hrtNav: 1, view: 'plan', depth: 1 }, '');
+    });
+    await page.goBack();
+    await page.goForward();
+    await expect(page.getByRole('region', { name: 'Add a drug', exact: true })).toBeVisible();
+    expect(await page.evaluate(() => history.state)).toEqual({ hrtNav: 1, view: 'plan', depth: 1 });
+
+    await launcher(page).click();
+    const dialog = sheet(page);
+    const route = dialog.getByRole('button', { name: /^Route / });
+    await route.click();
+    await expect(route).toHaveAttribute('aria-expanded', 'true');
+
+    await page.clock.install();
+    await page.clock.pauseAt(new Date(await page.evaluate(() => Date.now() + 1000)));
+    const restore = await page.evaluateHandle(() => {
+        const go = history.go;
+        let held = false;
+        history.go = delta => {
+            if (delta > 0) held = true;
+            else go.call(history, delta);
+        };
+        return () => {
+            history.go = go;
+            return held;
+        };
+    });
+
+    await page.goBack();
+    await expect(route).toHaveAttribute('aria-expanded', 'false');
+    await expect(dialog).toBeVisible();
+    expect(await page.evaluate(() => history.state)).toEqual({ hrtNav: 1, view: 'home', depth: 0 });
+    await page.clock.fastForward(1001);
+    expect(await restore.evaluate(run => run())).toBe(true);
+
+    const warning = page.waitForEvent('dialog', { timeout: 5000 }).then(async d => {
+        expect(d.type()).toBe('beforeunload');
+        await d.dismiss();
+    });
+    await page.evaluate(() => history.back());
+    await warning;
+    await expect(page).toHaveURL(appUrl);
+    await expect(dialog).toBeVisible();
+
+    await page.clock.resume();
+    await page.keyboard.press('Escape');
+    await expect(dialog).toHaveCount(0);
+    let warningAfterClose: string | undefined;
+    page.once('dialog', async d => {
+        warningAfterClose = d.type();
+        await d.accept();
+    });
+    await page.goBack();
+    await expect(page).toHaveURL(previousUrl);
+    expect(warningAfterClose).toBeUndefined();
+});
 
 test('Back warns on an unguarded legacy root while Quick Log is untouched and keeps Plan reachable', async ({
     page,

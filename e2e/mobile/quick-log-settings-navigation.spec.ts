@@ -230,7 +230,8 @@ test('recovering only the Settings root from depth -1 drops a queued Weight link
     await page.clock.fastForward(1001);
     expect(await restore.evaluate(run => run(false))).toBe(true);
 
-    await expect(generalLink(page)).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Settings', exact: true })).toBeVisible();
+    await expect(generalHeading(page)).toHaveCount(0);
     await expect(weightInput(page)).toHaveCount(0);
     expect(await historyEntry(page)).toEqual(root);
     await page.goForward();
@@ -242,24 +243,25 @@ test('recovering only the Settings root from depth -1 drops a queued Weight link
 test('one retry from the Back entry preserves a Settings category tap queued before expiry', async ({ page }) => {
     await openGeneral(page);
     await page.goBack();
-    await expect(generalLink(page)).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Settings', exact: true })).toBeVisible();
     const root = await historyEntry(page);
     const restore = await holdQuickLogCorrection(page, 1);
     expect(await historyEntry(page)).toMatchObject({ depth: -1 });
 
-    await generalLink(page).click();
-    await expect(generalHeading(page)).toHaveCount(0);
+    // Leave General in Forward and queue Data so only replaying the queued tap opens Data.
+    await page.getByRole('button', { name: /^Data\b/ }).click();
+    await expect(page.getByRole('heading', { name: /^Data\b/ })).toHaveCount(0);
     await page.clock.fastForward(1001);
-    await expect(generalHeading(page)).toBeVisible();
+    await expect(page.getByRole('heading', { name: /^Data\b/ })).toBeVisible();
     expect(await restore.evaluate(run => run(false))).toBe(true);
     expect(await historyEntry(page)).toMatchObject({
         view: 'settings',
         depth: 1,
-        cat: 'general',
+        cat: 'data',
         rootBackstop: root.rootBackstop,
     });
-    await page.getByRole('button', { name: /^General\s*, Back$/ }).click();
-    await expect(generalLink(page)).toBeVisible();
+    await page.getByRole('button', { name: /^Data management\s*, Back$/ }).click();
+    await expect(page.getByRole('heading', { name: 'Settings', exact: true })).toBeVisible();
     await expect.poll(() => historyEntry(page)).toEqual(root);
     await page.clock.resume();
 });
@@ -267,7 +269,7 @@ test('one retry from the Back entry preserves a Settings category tap queued bef
 test('a Settings category tap supersedes an earlier Settings tab reselect during correction', async ({ page }) => {
     await openGeneral(page);
     await page.goBack();
-    await expect(generalLink(page)).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Settings', exact: true })).toBeVisible();
     const root = await historyEntry(page);
     const restore = await holdQuickLogCorrection(page);
     expect(await historyEntry(page)).toMatchObject({ depth: -1 });
@@ -280,7 +282,128 @@ test('a Settings category tap supersedes an earlier Settings tab reselect during
         .poll(() => historyEntry(page))
         .toMatchObject({ view: 'settings', depth: 1, cat: 'data', rootBackstop: root.rootBackstop });
     await page.getByRole('button', { name: /^Data management\s*, Back$/ }).click();
-    await expect(generalLink(page)).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Settings', exact: true })).toBeVisible();
     await expect.poll(() => historyEntry(page)).toEqual(root);
+    await page.clock.resume();
+});
+
+test('a stalled correction after a Quick Log selector consumes Back keeps the Weight draft', async ({ page }) => {
+    await openGeneral(page);
+    await weightLink(page).click();
+    const weight = weightInput(page);
+    await weight.fill('73.5');
+
+    await page.getByRole('button', { name: 'Quick log dose', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: 'Add dose', exact: true });
+    const route = dialog.getByRole('button', { name: /^Route / });
+    await route.click();
+    await expect(route).toHaveAttribute('aria-expanded', 'true');
+
+    await page.clock.install();
+    await page.clock.pauseAt(new Date(await page.evaluate(() => Date.now() + 1000)));
+    const restore = await page.evaluateHandle(() => {
+        const go = history.go;
+        let held = false;
+        history.go = delta => {
+            if (delta > 0) held = true;
+            else go.call(history, delta);
+        };
+        return () => {
+            history.go = go;
+            return held;
+        };
+    });
+
+    await page.goBack();
+    await expect(route).toHaveAttribute('aria-expanded', 'false');
+    await expect(dialog).toBeVisible();
+    await page.clock.fastForward(1001);
+
+    await expect(dialog).toBeVisible();
+    expect(await restore.evaluate(run => run())).toBe(true);
+    await page.keyboard.press('Escape');
+    await expect(dialog).toHaveCount(0);
+    await expect(weight).toBeVisible();
+    await expect(weight).toHaveValue('73.5');
+    await page.clock.resume();
+});
+
+test('a rejected page Back during an in-flight tab traversal does not discard the History tab', async ({ page }) => {
+    await openGeneral(page);
+    await weightLink(page).click();
+    await expect(weightInput(page)).toBeVisible();
+
+    const releaseTabStep = await page.evaluateHandle(() => {
+        const go = history.go;
+        let heldDelta = 0;
+        history.go = delta => {
+            if (delta < 0 && heldDelta === 0) heldDelta = delta;
+            else go.call(history, delta);
+        };
+        return () => {
+            history.go = go;
+            if (heldDelta !== 0) go.call(history, heldDelta);
+            return heldDelta;
+        };
+    });
+
+    await page.getByRole('button', { name: 'History', exact: true }).click();
+    // Simulate a late Back callback while the tab jump is still stepping back.
+    await page.getByRole('button', { name: /^Weight\s*, Back$/ }).click();
+    expect(await releaseTabStep.evaluate(run => run())).toBe(-2);
+
+    await expect(page.getByRole('heading', { name: 'Dose history', exact: true })).toBeVisible();
+    await expect.poll(() => historyEntry(page)).toMatchObject({ view: 'history', depth: 0 });
+});
+
+test('stalling at depth -1 from Supplies opened under Overview reconciles back to Overview', async ({ page }) => {
+    const startedAt = Date.now() - 86_400_000;
+    await page.evaluate(
+        ({ plan, supplies }) => {
+            localStorage.setItem('hrt-plan', JSON.stringify(plan));
+            localStorage.setItem('hrt-supplies', JSON.stringify(supplies));
+        },
+        {
+            plan: [
+                {
+                    id: 'low-plan-1',
+                    route: 'injection',
+                    ester: 'EV',
+                    doseMG: 5,
+                    extras: {},
+                    everyDays: 5,
+                    timesPerDay: 1,
+                },
+            ],
+            supplies: [
+                {
+                    id: 'low-supply-1',
+                    route: 'injection',
+                    ester: 'EV',
+                    pack: { kind: 'vial', ml: 1, mgPerMl: 5 },
+                    count: 1,
+                    startedAt,
+                },
+            ],
+        },
+    );
+    await page.reload();
+    const lowStock = page.getByRole('button', { name: /Estradiol valerate injection runs out/i });
+    await expect(lowStock).toBeVisible();
+    await lowStock.click();
+    await expect(page.getByRole('heading', { name: /^Supplies\b/ })).toBeVisible();
+    expect(await historyEntry(page)).toMatchObject({ view: 'supplies', depth: 1, under: 'home' });
+
+    const restore = await holdQuickLogCorrection(page);
+    await page.goBack();
+    expect(await historyEntry(page)).toMatchObject({ depth: -1 });
+    await page.clock.fastForward(1001);
+
+    await expect(lowStock).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Overview', exact: true })).toHaveAttribute('aria-current', 'page');
+    expect(await restore.evaluate(run => run(false))).toBe(true);
+    await page.goForward();
+    await expect.poll(() => historyEntry(page)).toMatchObject({ view: 'home', depth: 0 });
+    await expect(lowStock).toBeVisible();
     await page.clock.resume();
 });

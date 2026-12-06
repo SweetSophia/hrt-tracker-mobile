@@ -83,6 +83,9 @@ export const claimNavigationIntent = (): number => ++navigationIntentSeq;
 /** Whether `seq` is still the latest claimed navigation intent across tabs, pages, and categories. */
 export const isLatestNavigationIntent = (seq: number): boolean => seq === navigationIntentSeq;
 
+/** Whether a modal overlay currently owns Back/Forward history handling. */
+export const isOverlayActive = (): boolean => activeOverlayHandler !== null;
+
 const isOverlayRootUnguarded = (): boolean =>
     activeOverlayHandler !== null && shownDepth === 0 && !shownRootBackstop && shownOverlay !== 'quick-log';
 
@@ -190,6 +193,7 @@ const stepOffOverlay = () => {
     overlayStepTimer = window.setTimeout(() => {
         pendingOverlayStepBack = false;
         queuedStepBack = 0;
+        syncOverlayGuard();
         notifyTraversalStalled(matchesDestination(readNavEntry(), 0, null), target);
     }, 1000);
     window.history.go(-1);
@@ -205,6 +209,7 @@ const traverseToDepth = (destination: number, entry: NavEntry | null = null) => 
         bounceDestination = null;
         bounceEntry = null;
         queuedStepBack = 0;
+        syncOverlayGuard();
         notifyTraversalStalled(matchesDestination(readNavEntry(), destination, entry), {
             depth: destination,
             entry,
@@ -295,6 +300,7 @@ window.addEventListener('popstate', () => {
         } else if (current && shownDepth !== prevDepth) {
             // A newer browser move can land before the correction. Reissue
             // the correction relative to the entry the browser really chose.
+            syncOverlayGuard();
             traverseToDepth(bounceDestination, bounceEntry);
         }
         return;
@@ -346,6 +352,7 @@ window.addEventListener('popstate', () => {
         if (delta > 0) {
             activeOverlayHandler();
         }
+        syncOverlayGuard();
         return;
     }
 

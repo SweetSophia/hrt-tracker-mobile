@@ -20,6 +20,7 @@ import type { AndroidDoseReminders } from '../hooks/useAndroidDoseReminders';
 import {
     claimNavigationIntent,
     isLatestNavigationIntent,
+    isOverlayActive,
     isOverlayHistoryEvent,
     isOverlayTraversing,
     isSteppingBack,
@@ -399,6 +400,7 @@ const Settings: React.FC<SettingsProps> = ({
     }, []);
 
     const enterMobileCat = (c: SettingsCat) => {
+        if (isSteppingBack()) return;
         const seq = claimNavigationIntent();
         if (resumeFromRootBackstop() || isOverlayTraversing()) {
             pendingMobileCat.current = { cat: c, seq };
@@ -440,7 +442,7 @@ const Settings: React.FC<SettingsProps> = ({
             syncMobileView(false);
         };
         const onStalled = (event: Event) => {
-            if (isOverlayTraversing()) return;
+            if (isOverlayTraversing() || isOverlayActive()) return;
             const next = pendingMobileCat.current;
             if (next && !isLatestNavigationIntent(next.seq)) {
                 pendingMobileCat.current = null;
