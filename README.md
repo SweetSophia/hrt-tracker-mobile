@@ -1,10 +1,25 @@
-# HRT Tracker Mobile
+# MiaoTracker
 
 English · [简体中文](./README.zh-CN.md)
 
-**HRT Tracker Mobile** is the independent Android port of [Oyama's HRT Tracker](https://github.com/xunxunProjects/Oyama-s-HRT-Tracker), maintained by [SweetSophia](https://github.com/SweetSophia) at Askarys. It brings the upstream tracker and its hormone level model directly to your phone. The app is bundled in the APK and works offline from first launch, so you can use it without a server, an account, or a LAN or Tailscale connection.
+**MiaoTracker** (**喵值** in Chinese) is an offline Android app for logging HRT doses and lab results and viewing estimated hormone levels. It is an independent port of Oyama's HRT Tracker, maintained by SweetSophia at Askarys. The APK includes everything the app needs to work offline from first launch, without a server, an account, or a LAN or Tailscale connection. [Upstream and attribution](#upstream-and-attribution) · [SweetSophia on GitHub](https://github.com/SweetSophia)
+
+The features below describe the development version. The current signed APK is **HRT Tracker 1.8.0**. [Download for Android](#download-for-android)
 
 ## Android features
+
+### Redesigned interface
+
+- **Atmospheric Glass.** Frosted cards and soft background lighting adapt to light and dark mode. The app has a new purple cat icon.
+- **Appearance controls.** Preview Light, Dark, System, and Black & white in **Settings → Appearance**. Choose Terracotta, Plum, or Teal, and turn on **Reduce transparency** for solid cards. Complete backups include your saved palette.
+- **Quick logging and easier browsing.** Tap **+** in the bottom bar or **Quick log dose** in the landscape sidebar to log a dose and return to the same screen. In **History**, filter records by administration route. In **Supplies**, see how much stock remains on each progress bar.
+
+### Home-screen widgets
+
+- **Scheduled doses.** Long-press the Android home screen to add a dose widget. Choose a medication and time, including separate morning and evening tiles for the same medication. Tap **Log dose** to record the actual time, even before the scheduled time. Reminders are optional. If an earlier dose needs attention, tap **Review dose**.
+- **Quick log without a set time.** Choose **Quick log** for a medication in your plan with no set time. Tap once to record the dose at the current time. The tile follows your plan's dosing frequency. When available, **Undo** reverses an unchanged widget entry and **Edit** opens the dose in History.
+- **Estimates and lab results.** Select an estimated estradiol, testosterone, or cyproterone acetate level where available, or display your latest estradiol or testosterone lab result. Resize an estimate tile vertically to see up to 24 hours of history when chart data is available.
+- **Widget styles and layout.** Each tile has four background choices. Long medication names stay on one line and end in an ellipsis when they run out of room, leaving space for the action buttons. See **Settings → Help → Widgets** for dose widget setup.
 
 ### Doses, reminders, and planning
 
@@ -12,10 +27,8 @@ English · [简体中文](./README.zh-CN.md)
 - **Calendar export.** In **Medication plan**, tap **Remind me in my calendar** to create an `.ics` file offline and save it using Android's file picker. Event titles include medication names and doses or patch release rates. Open the file in your calendar app to import the events. After a schedule change, export and import an updated file, then remove any old reminders that remain in your calendar.
 - **Offline dose reminders.** Turn on **Dose reminders** in **Settings → General** and allow notifications. The app schedules reminders for your active tracker mode. Notifications use generic text to keep medication names and doses private. Tap a reminder to review the matching dose before logging it. Android may deliver reminders late when precise timing is unavailable. Tap **Allow precise timing** when shown to open Android's alarm permission settings.
 - **Edit a dose from Overview.** Tap **Edit** next to the logging button to record the dose or patch release rate you used for that entry.
-- **Home-screen dose widgets.** Pin a tile for each medication and scheduled time, including separate morning and evening tiles for the same medication. Tap **Log dose** after taking today’s dose to record the actual time, including when you take it early. Dose reminders are optional. You can undo an unchanged widget entry, open a logged dose to edit, or tap **Review dose** when an earlier dose needs attention. Each tile has four background choices. See **Settings → Help → Widgets** for setup.
-- **Quick log without a dose time.** Choose **Quick log** for a medication in your plan that has no set time. A tap logs it at the current time. The tile follows your plan’s frequency and offers **Undo** for the latest unchanged entry from the widget.
-- **Home-screen hormone widget.** Choose an estimated level or your latest supported lab result. Keep an estimate tile compact for a quick reading or make it taller to show the last 24 hours when graph data is available. Each widget has its own data source and background.
-- **Charts and planning.** View estimated hormone levels over time, compare estimates with labs, and use medication plans, supplies, and what-if forecasts. When logging a patch change, you can record removing the previous patch in the same step.
+- **Patch changes.** Enable **Replace previous patch** to log the removal of the old patch and the application of the new one together. When the entries share a time, History shows the old patch's removal first.
+- **Charts and planning.** View estimated hormone levels over time, compare them with lab results, and use medication plans, supplies, and what-if forecasts.
 
 ### Records and exports
 
@@ -26,16 +39,15 @@ English · [简体中文](./README.zh-CN.md)
 
 ### Using the app
 
-- **Color themes.** Choose Terracotta, Plum, or Teal with Light, Dark, or System. Complete backups include your saved palette.
 - **Phone controls and ten languages.** On a narrow phone with text enlarged, History and Labs headings and the bottom tab labels wrap when needed. Logging buttons have 48 dp touch targets on touch screens. The app also supports Android Back. The interface offers Simplified Chinese, Traditional Chinese, Cantonese, English, German, Japanese, Korean, Turkish, Russian, and Ukrainian.
 - **Launcher shortcut.** After initial setup, long-press the app icon and choose **Add dose**. The shortcut uses your app language and opens the dose form. Tap **Save** to record the dose.
 - **Optional update checks.** Check for new Android releases in **Settings → About**. Automatic checks are off by default and use public release information from GitHub. When an update is available, tap **Download** to save the verified APK, then open it to install.
 
 ## Download for Android
 
-[Download the signed Android APK (1.8.0)](https://github.com/SweetSophia/hrt-tracker-mobile/releases/download/android-v1.8.0/hrt-tracker-1.8.0.apk) · [Release notes in English and Simplified Chinese](https://github.com/SweetSophia/hrt-tracker-mobile/releases/tag/android-v1.8.0)
+[Download the signed Android APK (HRT Tracker 1.8.0)](https://github.com/SweetSophia/hrt-tracker-mobile/releases/download/android-v1.8.0/hrt-tracker-1.8.0.apk) · [Release notes and widget screenshots](https://github.com/SweetSophia/hrt-tracker-mobile/releases/tag/android-v1.8.0)
 
-HRT Tracker runs on Android 7.0 or newer. The shortcut requires Android 7.1 or newer and a compatible launcher. To update an earlier signed release or the private **HRT Tracker** beta, open the APK and choose **Update**. The Android package ID is `org.askarys.hrttracker`. An iPhone version is planned.
+The app runs on Android 7.0 or newer. The shortcut requires Android 7.1 or newer and a compatible launcher. To update an earlier signed release or the private **HRT Tracker** beta, open the APK and choose **Update**. MiaoTracker uses the same Android package ID, `org.askarys.hrttracker`. An iPhone version is planned.
 
 ## Build and contribute
 
