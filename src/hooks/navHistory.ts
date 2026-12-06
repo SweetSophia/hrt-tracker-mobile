@@ -56,8 +56,12 @@ let observedLegacyForward = false;
 let pendingOverlayStepBack = false;
 let overlayStepTimer = 0;
 let bounceDestination: number | null = null;
+let bounceEntry: NavEntry | null = null;
 let bounceTimer = 0;
 let queuedStepBack = 0;
+let shownEntry = readNavEntry();
+
+export const OVERLAY_TRAVERSAL_STALLED = 'app:overlay-traversal-stalled';
 
 const ensureRootBackstop = (base: NavEntry) => {
     // The first page push is already about to replace Forward. Use that
@@ -81,7 +85,8 @@ export const pushNavEntry = (
         depth === 1 && !overlay && base?.depth === 0 && !base.rootBackstop
             ? ensureRootBackstop(base)
             : base?.rootBackstop;
-    window.history.pushState({ hrtNav: 1, view, depth, cat, under, overlay, rootBackstop } satisfies NavEntry, '');
+    shownEntry = { hrtNav: 1, view, depth, cat, under, overlay, rootBackstop };
+    window.history.pushState(shownEntry, '');
     shownDepth = depth;
     shownOverlay = overlay;
     shownRootBackstop = rootBackstop;
@@ -90,7 +95,8 @@ export const pushNavEntry = (
 
 export const replaceNavEntry = (view: ViewKey, depth: number, cat?: string) => {
     const rootBackstop = readNavEntry()?.rootBackstop;
-    window.history.replaceState({ hrtNav: 1, view, depth, cat, rootBackstop } satisfies NavEntry, '');
+    shownEntry = { hrtNav: 1, view, depth, cat, rootBackstop };
+    window.history.replaceState(shownEntry, '');
     shownDepth = depth;
     shownOverlay = undefined;
     shownRootBackstop = rootBackstop;
@@ -118,24 +124,14 @@ window.addEventListener('pagehide', () => {
     observedLegacyForward = false;
 });
 
-// A stack left over from an older app may have Forward but no Back entry
-// underneath. Keep its known Forward route and protect the open sheet if
-// browser navigation would unload the document.
-const protectLegacyRoot = (event: BeforeUnloadEvent) => {
-    event.preventDefault();
-    event.returnValue = true;
-};
-
 const setOverlayBase = (entry: NavEntry | null) => {
-    window.removeEventListener('beforeunload', protectLegacyRoot);
     overlayBase = entry;
-    if ((entry?.depth ?? 0) !== 0 || entry?.rootBackstop) return;
-    if (hasSameDocumentForward()) window.addEventListener('beforeunload', protectLegacyRoot);
-    else {
-        shownRootBackstop = ensureRootBackstop(entry ?? { hrtNav: 1, view: 'home', depth: 0 });
-        shownDepth = 0;
-        shownOverlay = undefined;
-    }
+    // Older route stacks can already have an app Forward entry. Preserve it.
+    if ((entry?.depth ?? 0) !== 0 || entry?.rootBackstop || hasSameDocumentForward()) return;
+    shownRootBackstop = ensureRootBackstop(entry ?? { hrtNav: 1, view: 'home', depth: 0 });
+    shownEntry = readNavEntry();
+    shownDepth = 0;
+    shownOverlay = undefined;
 };
 
 const stepOffOverlay = () => {
@@ -143,17 +139,22 @@ const stepOffOverlay = () => {
     overlayStepTimer = window.setTimeout(() => {
         pendingOverlayStepBack = false;
         queuedStepBack = 0;
+        window.dispatchEvent(new Event(OVERLAY_TRAVERSAL_STALLED));
     }, 1000);
     window.history.go(-1);
 };
 
-const traverseToDepth = (destination: number) => {
+const traverseToDepth = (destination: number, entry: NavEntry | null = null) => {
     const delta = destination - shownDepth;
     if (delta === 0) return;
     bounceDestination = destination;
+    bounceEntry = entry;
+    window.clearTimeout(bounceTimer);
     bounceTimer = window.setTimeout(() => {
         bounceDestination = null;
+        bounceEntry = null;
         queuedStepBack = 0;
+        window.dispatchEvent(new Event(OVERLAY_TRAVERSAL_STALLED));
     }, 1000);
     window.history.go(delta);
 };
@@ -198,6 +199,7 @@ window.addEventListener('popstate', () => {
     const prevDepth = shownDepth;
     const prevOverlay = shownOverlay;
     const prevRootBackstop = shownRootBackstop;
+    const prevEntry = shownEntry;
     const wasProgrammatic = traversing;
     const current = readNavEntry();
     traversing = false;
@@ -206,6 +208,7 @@ window.addEventListener('popstate', () => {
     shownDepth = current?.depth ?? 0;
     shownOverlay = current?.overlay;
     shownRootBackstop = current?.rootBackstop;
+    shownEntry = current;
     overlayHistoryEvent = false;
     if (current?.depth === 0 && !current.rootBackstop && prevDepth > 0 && !prevOverlay) {
         observedLegacyForward = true;
@@ -214,19 +217,32 @@ window.addEventListener('popstate', () => {
     // 1) Return leg of bouncing a user Back/Forward straight back to the active entry.
     if (bounceDestination !== null) {
         overlayHistoryEvent = true;
-        if (shownDepth === bounceDestination) {
+        const samePage =
+            !bounceEntry ||
+            (current?.view === bounceEntry.view &&
+                current.cat === bounceEntry.cat &&
+                current.under === bounceEntry.under &&
+                current.overlay === bounceEntry.overlay &&
+                current.rootBackstop === bounceEntry.rootBackstop);
+        if (shownDepth === bounceDestination && samePage) {
             bounceDestination = null;
+            bounceEntry = null;
             window.clearTimeout(bounceTimer);
             replayQueuedBack();
+        } else if (current && shownDepth !== prevDepth) {
+            // A newer browser move can land before the correction. Reissue
+            // the correction relative to the entry the browser really chose.
+            traverseToDepth(bounceDestination, bounceEntry);
         }
         return;
     }
 
     // 2) Return leg of popping our own root overlay entry or stepping off a stale Forward entry.
     if (pendingOverlayStepBack) {
+        overlayHistoryEvent = true;
+        if (shownDepth !== 0) return;
         pendingOverlayStepBack = false;
         window.clearTimeout(overlayStepTimer);
-        overlayHistoryEvent = true;
         if (activeOverlayHandler) {
             if (current?.overlay !== 'quick-log') setOverlayBase(current);
             queuedStepBack = 0;
@@ -240,12 +256,7 @@ window.addEventListener('popstate', () => {
     // behind an open Quick Log sheet): let the underlying page navigate normally
     // without dismissing the modal or discarding its draft.
     if (wasProgrammatic) {
-        if (activeOverlayHandler && current?.overlay !== 'quick-log') {
-            overlayBase = current;
-            if (current?.depth === 0 && !current.rootBackstop && prevDepth > 0) {
-                window.addEventListener('beforeunload', protectLegacyRoot);
-            }
-        }
+        if (activeOverlayHandler && current?.overlay !== 'quick-log') overlayBase = current;
         return;
     }
 
@@ -264,7 +275,7 @@ window.addEventListener('popstate', () => {
         }
         // Quick Log did not push a guard onto this entry.
         // Bounce straight back to the exact departed entry before/while handling dismissal.
-        traverseToDepth(prevDepth);
+        traverseToDepth(prevDepth, prevEntry);
         if (delta > 0) {
             activeOverlayHandler();
         }
@@ -274,8 +285,8 @@ window.addEventListener('popstate', () => {
     // An ordinary browser Back should pass right through the app's Back entry.
     if (shownDepth === -1) {
         overlayHistoryEvent = true;
-        if (prevDepth >= 0 && prevRootBackstop === 'previous') window.history.go(-1);
-        else resumeFromRootBackstop();
+        if (prevDepth < 0) resumeFromRootBackstop();
+        else if (prevRootBackstop === 'previous') window.history.go(-1);
         return;
     }
 
@@ -300,7 +311,7 @@ window.addEventListener('popstate', () => {
 export const acquireOverlayHistory = (onBackPop: () => boolean): (() => void) => {
     activeOverlayHandler = onBackPop;
     const current = readNavEntry();
-    if (!isOverlayTraversing()) {
+    if (!resumeFromRootBackstop() && !isOverlayTraversing()) {
         if (current?.overlay === 'quick-log') {
             if (!overlayBase) overlayBase = { ...current, depth: Math.max(0, current.depth - 1), overlay: undefined };
         } else {
@@ -311,7 +322,6 @@ export const acquireOverlayHistory = (onBackPop: () => boolean): (() => void) =>
         if (activeOverlayHandler === onBackPop) {
             activeOverlayHandler = null;
             overlayBase = null;
-            window.removeEventListener('beforeunload', protectLegacyRoot);
         }
         if (!isOverlayTraversing() && shownDepth === 1 && shownOverlay === 'quick-log') {
             stepOffOverlay();

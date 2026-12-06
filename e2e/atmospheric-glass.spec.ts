@@ -259,9 +259,29 @@ test.describe('enlarged text in Settings on a touch screen', () => {
             .poll(() =>
                 switches.evaluateAll(elements =>
                     elements.every(control => {
-                        const row = control.closest('.settings-section > div')?.getBoundingClientRect();
-                        const box = control.getBoundingClientRect();
-                        return !!row && box.left >= row.left - 1 && box.right <= row.right + 1;
+                        const row = control.closest('.settings-section > div');
+                        const label = control instanceof HTMLButtonElement ? control.labels?.[0] : null;
+                        if (!row || !label || !row.contains(label)) return false;
+
+                        const rowBox = row.getBoundingClientRect();
+                        const switchBox = control.getBoundingClientRect();
+                        const labelBox = label.getBoundingClientRect();
+                        const range = document.createRange();
+                        range.selectNodeContents(label);
+                        const textBox = range.getBoundingClientRect();
+
+                        return (
+                            switchBox.top >= Math.max(labelBox.bottom, textBox.bottom) - 1 &&
+                            [switchBox, labelBox, textBox].every(
+                                box =>
+                                    box.width > 0 &&
+                                    box.height > 0 &&
+                                    box.left >= rowBox.left - 1 &&
+                                    box.right <= rowBox.right + 1 &&
+                                    box.top >= rowBox.top - 1 &&
+                                    box.bottom <= rowBox.bottom + 1,
+                            )
+                        );
                     }),
                 ),
             )

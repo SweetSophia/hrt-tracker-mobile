@@ -1,5 +1,5 @@
 import { useNativeBackOwner } from '../hooks/useNativeBackOwner';
-import React, { useState, useEffect, useRef, useMemo } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useRef, useMemo } from 'react';
 import { v4 as uuidv4 } from 'uuid';
 import { useTranslation } from '../contexts/LanguageContext';
 import { useDialog } from '../contexts/DialogContext';
@@ -97,6 +97,7 @@ interface DoseFormProps {
     onDeleteTemplate: (id: string) => Promise<boolean>;
     isInline?: boolean;
     hideHeader?: boolean;
+    onDraftPresenceChange?: (hasDraft: boolean) => void;
     saveBlockedReason?: string;
     quickDoses?: QuickDose[];
     onAddQuickDose?: (dose: QuickDose) => Promise<boolean>;
@@ -140,6 +141,7 @@ const DoseForm: React.FC<DoseFormProps> = ({
     onDeleteTemplate,
     isInline = false,
     hideHeader = false,
+    onDraftPresenceChange,
     saveBlockedReason,
     quickDoses,
     onAddQuickDose,
@@ -486,6 +488,8 @@ const DoseForm: React.FC<DoseFormProps> = ({
     const patchWearH = patchWear.kind === 'number' && patchWear.value > 0 ? patchWear.value * 24 : 0;
     const customHold = parseRecordDecimal(customHoldInput, locale);
     const hasCustomHold = route === Route.sublingual && useCustomTheta;
+    const hasDoseDraft = route === Route.patchRemove || amount.kind !== 'empty';
+    useLayoutEffect(() => onDraftPresenceChange?.(hasDoseDraft), [hasDoseDraft, onDraftPresenceChange]);
     const malformedField: DoseErrorField | null =
         (route !== Route.patchRemove && amount.kind === 'invalid') || !Number.isFinite(savedDoseMG)
             ? amountField

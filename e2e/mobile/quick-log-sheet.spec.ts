@@ -883,7 +883,9 @@ test('Forward while Quick Log is open stays in the app even with another documen
         ]);
     await expect(dialog.getByRole('textbox', { name: 'Dose (mg)', exact: true })).toHaveValue('3');
 
-    // Let a user Back reach the same root while the corrective Back is held.
+    // Let a second traversal land one entry below the expected root.
+    await page.clock.install();
+    await page.clock.pauseAt(new Date(await page.evaluate(() => Date.now() + 1000)));
     const releaseCorrection = await page.evaluateHandle(() => {
         const go = history.go;
         let held = false;
@@ -893,15 +895,24 @@ test('Forward while Quick Log is open stays in the app even with another documen
         };
         return () => {
             history.go = go;
+            go.call(history, -2);
             return held;
         };
     });
     await page.goForward();
     expect(await page.evaluate(() => history.state)).toMatchObject({ view: 'plan', depth: 1 });
     expect(await releaseCorrection.evaluate(release => release())).toBe(true);
-    await page.goBack();
-    await expect.poll(() => page.evaluate(() => history.state)).toMatchObject({ view: 'home', depth: 0 });
+    await expect
+        .poll(() => historyEntries.jsonValue())
+        .toMatchObject([
+            { view: 'plan', depth: 1 },
+            { view: 'home', depth: 0 },
+            { view: 'plan', depth: 1 },
+            { view: 'home', depth: -1 },
+            { view: 'home', depth: 0 },
+        ]);
     await expect(dialog).toBeVisible();
+    await page.clock.resume();
 
     await page.keyboard.press('Escape');
     await expect(dialog).toHaveCount(0);
@@ -909,6 +920,63 @@ test('Forward while Quick Log is open stays in the app even with another documen
     await expect(planWizard).toBeVisible();
     await page.goForward();
     await expect(page).toHaveURL(futureUrl);
+});
+
+test('Forward directly to another document warns while Quick Log has a draft', async ({ page }) => {
+    const futureUrl = 'http://future.example.test/';
+    await page.route(futureUrl, route =>
+        route.fulfill({ contentType: 'text/html', body: '<title>Future document</title><p>Future document</p>' }),
+    );
+    await page.goto('/');
+    const appUrl = page.url();
+    const plan = page.getByRole('button', { name: 'Medication plan', exact: true });
+    await plan.click();
+    await expect(page.getByRole('region', { name: 'Add a drug', exact: true })).toBeVisible();
+    await page.goBack();
+    await expect(plan).toBeVisible();
+    await page.goto(futureUrl);
+    await page.goBack();
+    await expect(plan).toBeVisible();
+    await launcher(page).click();
+    const amount = sheet(page).getByRole('textbox', { name: 'Dose (mg)', exact: true });
+    await amount.fill('3');
+
+    const warning = page.waitForEvent('dialog', { timeout: 5000 }).then(async dialog => {
+        expect(dialog.type()).toBe('beforeunload');
+        await dialog.dismiss();
+    });
+    // The canceled traversal never commits a new document.
+    await page.evaluate(() => history.forward());
+    await warning;
+    await expect(page).toHaveURL(appUrl);
+    await expect(amount).toHaveValue('3');
+    await page.keyboard.press('Escape');
+    await expect(sheet(page)).toHaveCount(0);
+    await page.goForward();
+    await expect(page).toHaveURL(futureUrl);
+});
+
+test('ordinary Back can reach the first browser entry when Quick Log is closed', async ({ page }) => {
+    await page.goto('/');
+    const driver = await page.context().newCDPSession(page);
+    await driver.send('Page.resetNavigationHistory');
+    expect(await page.evaluate(() => history.length)).toBe(1);
+    const plan = page.getByRole('button', { name: 'Medication plan', exact: true });
+    const wizard = page.getByRole('region', { name: 'Add a drug', exact: true });
+    await plan.click();
+    await expect(wizard).toBeVisible();
+    await page.goBack();
+    await expect(plan).toBeVisible();
+    await page.goBack();
+    expect(await page.evaluate(() => history.state)).toMatchObject({ view: 'home', depth: -1 });
+    await expect(plan).toBeVisible();
+
+    await launcher(page).click();
+    await expect(sheet(page)).toBeVisible();
+    await expect.poll(() => page.evaluate(() => history.state)).toMatchObject({ view: 'home', depth: 0 });
+    await page.goBack();
+    await expect(sheet(page)).toHaveCount(0);
+    await expect.poll(() => page.evaluate(() => history.state)).toMatchObject({ view: 'home', depth: 0 });
 });
 
 test('retapping Settings after canceling Quick Log keeps the Settings list and its Forward category', async ({

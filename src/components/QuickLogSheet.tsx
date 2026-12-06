@@ -72,12 +72,24 @@ const QuickLogSheet: React.FC<QuickLogSheetProps> = ({
     const backdropPointerDownRef = useRef(false);
 
     const [saving, setSaving] = useState(false);
+    const [hasDraft, setHasDraft] = useState(false);
     const savingRef = useRef(false);
     useLauncherShortcutBlocker(true);
 
     useLayoutEffect(() => {
         onCloseRef.current = onClose;
     }, [onClose]);
+
+    useLayoutEffect(() => {
+        if (!hasDraft && !saving) return;
+        const protectDraft = (event: BeforeUnloadEvent) => {
+            event.preventDefault();
+            event.returnValue = true;
+        };
+        // Back/Forward can go directly to another document, bypassing popstate.
+        window.addEventListener('beforeunload', protectDraft);
+        return () => window.removeEventListener('beforeunload', protectDraft);
+    }, [hasDraft, saving]);
 
     useLayoutEffect(() => {
         const dialog = dialogRef.current!;
@@ -189,6 +201,7 @@ const QuickLogSheet: React.FC<QuickLogSheetProps> = ({
                         onDeleteTemplate={onDeleteTemplate}
                         isInline
                         hideHeader
+                        onDraftPresenceChange={setHasDraft}
                         quickDoses={quickDoses}
                         onAddQuickDose={onAddQuickDose}
                         onDeleteQuickDose={onDeleteQuickDose}
