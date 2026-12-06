@@ -126,9 +126,10 @@ const QuickLogSheet: React.FC<QuickLogSheetProps> = ({
             window.removeEventListener('keydown', onEscape, true);
             releaseHistory();
             dialog.close();
-            if (isUsableFocusTarget(restoreTarget)) {
-                restoreTarget.focus({ preventScroll: true });
-            }
+            const focusTarget = isUsableFocusTarget(restoreTarget)
+                ? restoreTarget
+                : dialog.ownerDocument.getElementById('main-content');
+            if (isUsableFocusTarget(focusTarget)) focusTarget.focus({ preventScroll: true });
         };
     }, []);
 

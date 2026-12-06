@@ -92,6 +92,30 @@ test('reopening a Settings category from the first browser entry restores the Se
     expect(await historyEntry(page)).toEqual(category);
 });
 
+test('the category header Back returns to the Settings list after a held correction', async ({ page }) => {
+    await openGeneral(page);
+    const category = await historyEntry(page);
+    const restore = await holdQuickLogCorrection(page);
+    const root = await historyEntry(page);
+    expect(root).toMatchObject({ view: 'settings', depth: 0 });
+
+    await page.getByRole('button', { name: /^General\s*, Back$/ }).click();
+    const correctedEntry = await restore.evaluate(
+        run =>
+            new Promise(resolve => {
+                window.addEventListener('popstate', event => resolve(event.state), { once: true });
+                if (!run(true)) resolve(null);
+            }),
+    );
+    expect(correctedEntry).toEqual(category);
+    await expect(page.getByRole('heading', { name: 'Settings', exact: true })).toBeVisible();
+    await expect.poll(() => historyEntry(page)).toEqual(root);
+
+    await page.goForward();
+    await expect(generalHeading(page)).toBeVisible();
+    expect(await historyEntry(page)).toEqual(category);
+});
+
 test('an expired correction leaves the Settings category history intact', async ({ page }) => {
     await openGeneral(page);
     const category = await historyEntry(page);

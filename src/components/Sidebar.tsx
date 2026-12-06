@@ -85,10 +85,7 @@ const Sidebar: React.FC<SidebarProps> = ({
             <div className="side-panel glass absolute inset-y-0 start-0 z-40 flex w-full flex-col ps-[var(--safe-inline-start)] border-e border-[var(--glass-border)] shadow-[var(--shadow-sm)]">
                 {/* Logo: the app icon in a rounded tile, then the name. */}
                 <div className="px-[1.375rem] pt-6 pb-5 touch-short:pt-4 touch-short:pb-3">
-                    <div
-                        aria-label={isZh ? '喵值' : 'MiaoTracker'}
-                        className="flex items-center gap-3.5 font-sans text-sm leading-none tracking-[-0.02em]"
-                    >
+                    <div className="flex items-center gap-3.5 font-sans text-sm leading-none tracking-[-0.02em]">
                         {/* Out of the tab order and hidden from screen readers:
                             a keyboard opens the panel by moving focus into it,
                             and every item already says its name. */}
@@ -109,7 +106,9 @@ const Sidebar: React.FC<SidebarProps> = ({
                                 className="block size-9 max-w-none rounded-[0.5625rem] shadow-[var(--shadow-xs)]"
                             />
                         </button>
-                        <span className="side-label">
+                        {/* The visual wordmark is hidden when the rail collapses. */}
+                        <span className="sr-only">{isZh ? '喵值' : 'MiaoTracker'}</span>
+                        <span className="side-label" aria-hidden="true">
                             {isZh ? (
                                 <span className="font-semibold text-[var(--text)]">喵值</span>
                             ) : (

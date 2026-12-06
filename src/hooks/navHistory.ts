@@ -204,12 +204,34 @@ const stepOffOverlay = () => {
 
 const traverseToDepth = (destination: number, entry: NavEntry | null = null, retry = false) => {
     const delta = destination - shownDepth;
-    if (delta === 0 && !retry) return;
     const target = { depth: destination, entry };
+    const navigation = retry ? browserNavigation() : undefined;
+    const currentEntry = navigation?.currentEntry;
+    const destinationEntry =
+        navigation?.traverseTo && currentEntry ? navigation.entries()[currentEntry.index + delta] : undefined;
+    if (
+        delta === 0 ||
+        (navigation?.traverseTo &&
+            currentEntry &&
+            (!destinationEntry?.sameDocument || destinationEntry.url !== window.location.href))
+    ) {
+        // Reconcile after the dialog's React cleanup, before the next tap.
+        if (retry) {
+            void Promise.resolve().then(() => {
+                if (!isOverlayActive() && !isOverlayTraversing() && !isSteppingBack()) {
+                    notifyTraversalStalled(matchesDestination(readNavEntry(), target), target);
+                }
+            });
+        }
+        return;
+    }
+
     bounceTarget = target;
     stalledOverlayTarget = null;
     window.clearTimeout(bounceTimer);
-    bounceTimer = window.setTimeout(() => {
+    const onStalled = () => {
+        if (bounceTarget !== target) return;
+        window.clearTimeout(bounceTimer);
         bounceTarget = null;
         queuedStepBack = 0;
         const atDestination = matchesDestination(readNavEntry(), target);
@@ -218,17 +240,14 @@ const traverseToDepth = (destination: number, entry: NavEntry | null = null, ret
         if (activeOverlayHandler && !atDestination) stalledOverlayTarget = target;
         syncOverlayGuard();
         notifyTraversalStalled(atDestination, target);
-    }, 1000);
-    if (delta === 0) return;
-    const navigation = retry ? browserNavigation() : undefined;
-    if (navigation?.currentEntry && navigation.traverseTo) {
-        const destinationEntry = navigation.entries()[navigation.currentEntry.index + delta];
-        if (destinationEntry?.sameDocument && destinationEntry.url === window.location.href) {
-            // A late first traversal may already be heading to this entry.
-            // Address it by key so a second relative move cannot overshoot it.
-            const { committed, finished } = navigation.traverseTo(destinationEntry.key);
-            void Promise.allSettled([committed, finished]);
-        }
+    };
+    bounceTimer = window.setTimeout(onStalled, 1000);
+    if (navigation?.traverseTo && destinationEntry) {
+        // A late first traversal may already be heading to this entry.
+        // Address it by key so a second relative move cannot overshoot it.
+        const { committed, finished } = navigation.traverseTo(destinationEntry.key);
+        void committed?.catch(onStalled);
+        void finished?.catch(onStalled);
         return;
     }
     window.history.go(delta);

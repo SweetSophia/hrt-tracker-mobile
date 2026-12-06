@@ -207,7 +207,7 @@ test('Back leaves an underlying History selector and its draft intact', async ({
     expect(await events(page)).toEqual([]);
 });
 
-test('Escape leaves a confirmation in the background editor for its owner', async ({ page }) => {
+test('Escape with body focus closes Quick Log and leaves the background confirmation', async ({ page }) => {
     await page.goto('/');
     await page.getByRole('button', { name: 'History', exact: true }).click();
     const main = page.getByRole('main');
@@ -219,10 +219,26 @@ test('Escape leaves a confirmation in the background editor for its owner', asyn
     await launcher(page).focus();
     await launcher(page).click();
     await expect(sheet(page)).toBeVisible();
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    await expect.poll(() => page.evaluate(() => document.activeElement?.tagName)).toBe('BODY');
     await page.keyboard.press('Escape');
     await expect(launcher(page)).toBeFocused();
+    await expect(keep).toBeVisible();
     await keep.click();
     expect(await events(page)).toEqual([]);
+});
+
+test('closing Quick Log after a resize moves focus to the visible page', async ({ page }) => {
+    await page.goto('/');
+    const mobileLauncher = launcher(page);
+    await mobileLauncher.click();
+    await expect(sheet(page)).toBeVisible();
+    await page.setViewportSize({ width: 1100, height: 800 });
+    await expect(page.locator('.bottom-fab')).toBeHidden();
+
+    await page.keyboard.press('Escape');
+    await expect(sheet(page)).toHaveCount(0);
+    await expect(page.getByRole('main')).toBeFocused();
 });
 
 test('a pending save survives Back and Escape, and a failed write keeps a retryable draft', async ({ page }) => {
@@ -1133,6 +1149,55 @@ for (const timing of ['on close', 'before close'] as const) {
         await page.clock.resume();
     });
 }
+
+test('a Quick Log retry without a browser destination does not block the next tab tap', async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Settings', exact: true }).click();
+    await page.getByRole('button', { name: /^General/ }).click();
+    await page.getByRole('button', { name: /^Weight\b/ }).click();
+    const weight = page.getByRole('spinbutton', { name: 'Weight', exact: true });
+    await expect(weight).toBeVisible();
+    expect(await page.evaluate(() => history.state)).toMatchObject({ view: 'settings-weight', depth: 2 });
+    await launcher(page).click();
+    const dialog = sheet(page);
+    const route = dialog.getByRole('button', { name: /^Route / });
+    await route.click();
+    await expect(route).toHaveAttribute('aria-expanded', 'true');
+
+    await page.clock.install();
+    await page.clock.pauseAt(new Date(await page.evaluate(() => Date.now() + 1000)));
+    const makeDestinationUnavailable = await page.evaluateHandle(() => {
+        const go = history.go;
+        const held: number[] = [];
+        history.go = delta => {
+            if (delta === 1) held.push(delta);
+            else go.call(history, delta);
+        };
+        return () => {
+            history.go = go;
+            const navigation = (
+                window as Window & { navigation: { currentEntry: { index: number }; entries: () => unknown[] } }
+            ).navigation;
+            const entries = navigation.entries.bind(navigation);
+            navigation.entries = () => entries().slice(0, navigation.currentEntry.index + 1);
+            return held;
+        };
+    });
+    await page.goBack();
+    await expect(route).toHaveAttribute('aria-expanded', 'false');
+    expect(await page.evaluate(() => history.state)).toMatchObject({ view: 'settings', cat: 'general', depth: 1 });
+    await page.clock.fastForward(1001);
+    expect(await makeDestinationUnavailable.evaluate(run => run())).toEqual([1]);
+
+    await page.keyboard.press('Escape');
+    await expect(dialog).toHaveCount(0);
+    await page.getByRole('button', { name: 'History', exact: true }).click();
+    // The clock is still paused. A phantom retry watchdog cannot rescue this tap.
+    await expect(page.getByRole('heading', { name: 'Dose history', exact: true })).toBeVisible();
+    await expect.poll(() => page.evaluate(() => history.state)).toMatchObject({ view: 'history', depth: 0 });
+    await page.clock.resume();
+});
 
 test('a stalled Back consumed by a Quick Log selector on a legacy stack arms the unload guard', async ({ page }) => {
     const previousUrl = 'http://previous.example.test/';

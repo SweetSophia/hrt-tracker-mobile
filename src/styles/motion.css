@@ -1067,8 +1067,8 @@ path.ink-draw {
     .check-dot,
     .row-wash,
     .disclosure,
-    .side-panel,
-    .side-label {
+    :root:not([data-sim-touch]) .side-panel,
+    :root:not([data-sim-touch]) .side-label {
         transition: none;
     }
 }

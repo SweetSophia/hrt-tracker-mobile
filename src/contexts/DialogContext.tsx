@@ -414,7 +414,8 @@ export const DialogProvider = ({ children }: { children: React.ReactNode }) => {
     useEffect(() => {
         if (!prompt) return;
         const onKey = (e: KeyboardEvent) => {
-            if (e.key !== 'Escape' || (e.target instanceof Element && e.target.closest(MODAL_AREA))) return;
+            // Quick Log owns Escape while it is open, including when focus is on body.
+            if (e.key !== 'Escape' || e.isComposing || document.querySelector(MODAL_AREA)) return;
             e.stopPropagation();
             dismiss();
         };

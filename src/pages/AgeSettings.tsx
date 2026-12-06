@@ -74,13 +74,23 @@ const AgeSettings: React.FC<AgeSettingsProps> = ({ birthYear, onSave, onSaved, o
     const range = `${BIRTH_YEAR_MIN}–${thisYear}`;
 
     return (
-        <div className="relative md:pb-32">
-            <PageHeader onBack={onBack} title={t('settings.age')} />
+        <div className="@container relative md:pb-32">
+            <PageHeader
+                onBack={onBack}
+                title={t('settings.age')}
+                reflow
+                className="@max-[14rem]:static!"
+                columnClassName={`${PAGE_COLUMN} @max-[14rem]:px-[min(1.5rem,5cqi)]!`}
+            />
 
-            <form onSubmit={handleSubmit} noValidate className={`${PAGE_COLUMN} mt-4`}>
-                <div className="glass-lens p-5">
-                    <div className="flex items-center justify-between gap-4">
-                        <div>
+            <form
+                onSubmit={handleSubmit}
+                noValidate
+                className={`${PAGE_COLUMN} mt-4 [overflow-wrap:anywhere] @max-[14rem]:px-[min(1.5rem,5cqi)]!`}
+            >
+                <div className="glass-lens p-5 @max-[14rem]:px-[min(1.25rem,5cqi)]!">
+                    <div className="flex flex-wrap items-center justify-between gap-4">
+                        <div className="min-w-0 max-w-full @max-[14rem]:w-full">
                             <input
                                 type="number"
                                 inputMode="numeric"
@@ -90,7 +100,7 @@ const AgeSettings: React.FC<AgeSettingsProps> = ({ birthYear, onSave, onSaved, o
                                 aria-label={t('age.birth_year')}
                                 aria-invalid={showError}
                                 aria-describedby={describedBy}
-                                className="input-base text-[1.625rem] font-light tabular-nums text-[var(--text)] w-32 text-center [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+                                className="input-base text-[1.625rem] font-light tabular-nums text-[var(--text)] w-32 min-w-0 max-w-full text-center [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
                                 placeholder={String(thisYear - 25)}
                                 style={{ fontSize: '40px' }}
                                 autoFocus
@@ -107,7 +117,9 @@ const AgeSettings: React.FC<AgeSettingsProps> = ({ birthYear, onSave, onSaved, o
                                       : `${t('age.birth_year')} (${range})`}
                             </p>
                         </div>
-                        <p className="text-xs text-[var(--text-muted)] max-w-[140px] text-right">{t('age.desc')}</p>
+                        <p className="min-w-0 flex-1 basis-[8rem] text-xs text-[var(--text-muted)] sm:max-w-[140px] sm:text-right">
+                            {t('age.desc')}
+                        </p>
                     </div>
                 </div>
 

@@ -36,15 +36,7 @@ import Tabs, { useSwitchAnimation } from '../components/Tabs';
 import Segmented from '../components/Segmented';
 import CustomSelect, { SelectChevron } from '../components/CustomSelect';
 import DateTimePicker from '../components/DateTimePicker';
-import {
-    isOverlayHistoryEvent,
-    navDepth,
-    pushNavEntry,
-    readNavEntry,
-    replaceNavEntry,
-    stepBack,
-    TAB_RESELECT,
-} from '../hooks/navHistory';
+import { useMobileCategoryNavigation } from '../hooks/useMobileCategoryNavigation';
 
 /*
  * The admin area, laid out like Settings: on a phone a list of four rows,
@@ -72,20 +64,6 @@ const dangerTextBtn =
     'shrink-0 inline-flex h-8 items-center gap-1 px-2.5 text-sm font-medium text-[var(--danger)] rounded-full hover:bg-[var(--surface-hover)] disabled:opacity-45 disabled:pointer-events-none';
 
 let _savedCat: AdminCat = 'users';
-
-// As in Settings: the category drilled into on a phone lives in the history
-// entry pushed on the way in, so Back from it lands on the list and leaving
-// by a tab drops it.
-const mobileViewFromHistory = (): MobileView => {
-    const entry = readNavEntry();
-    const cat = entry?.view === 'admin' ? entry.cat : undefined;
-    return CAT_ORDER.find(c => c === cat) ?? 'list';
-};
-
-const leaveMobileCat = (setMobileView: (v: MobileView) => void) => {
-    if (readNavEntry()?.cat) stepBack();
-    else setMobileView('list');
-};
 
 // One layout on the page at a time: both at once (one hidden) gave every
 // field and fold two copies with the same id.
@@ -203,7 +181,6 @@ const Admin: React.FC<{ onBack?: () => void }> = ({ onBack }) => {
     const { showDialog } = useDialog();
     const wide = useWide();
     const [cat, setCat] = useState<AdminCat>(_savedCat);
-    const [mobileView, setMobileView] = useState<MobileView>(mobileViewFromHistory);
 
     const [reauthOpen, setReauthOpen] = useState(false);
     const reauthResolve = useRef<((password: string | null) => void) | null>(null);
@@ -238,37 +215,11 @@ const Admin: React.FC<{ onBack?: () => void }> = ({ onBack }) => {
         { id: 'system', label: 'System', Icon: Server, hint: 'Storage and server status' },
     ];
 
-    const selectCat = (c: AdminCat) => {
+    const selectCat = useCallback((c: AdminCat) => {
         _savedCat = c;
         setCat(c);
-    };
-
-    const enterMobileCat = (c: AdminCat) => {
-        _savedCat = c;
-        setCat(c);
-        setMobileView(c);
-        const entry = readNavEntry();
-        if (entry?.cat) replaceNavEntry('admin', entry.depth, c);
-        else pushNavEntry('admin', navDepth() + 1, c);
-    };
-
-    const exitMobileCat = () => leaveMobileCat(setMobileView);
-
-    useEffect(() => {
-        const onPop = () => {
-            if (isOverlayHistoryEvent()) return;
-            if (readNavEntry()?.view === 'admin') setMobileView(mobileViewFromHistory());
-        };
-        const onReselect = (e: Event) => {
-            if ((e as CustomEvent<{ view: string }>).detail?.view === 'admin') leaveMobileCat(setMobileView);
-        };
-        window.addEventListener('popstate', onPop);
-        window.addEventListener(TAB_RESELECT, onReselect);
-        return () => {
-            window.removeEventListener('popstate', onPop);
-            window.removeEventListener(TAB_RESELECT, onReselect);
-        };
     }, []);
+    const { mobileView, enterMobileCat, exitMobileCat } = useMobileCategoryNavigation('admin', CAT_ORDER, selectCat);
 
     const catAnim = useSwitchAnimation(cat, CAT_ORDER);
     const mobileAnim = useSwitchAnimation(mobileView, MOBILE_ORDER);

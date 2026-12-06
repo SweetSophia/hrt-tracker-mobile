@@ -860,7 +860,7 @@ const DoseForm: React.FC<DoseFormProps> = ({
                 {showTemplateMenu && (
                     <div
                         ref={templateMenuRef}
-                        className="absolute right-0 top-full mt-1 bg-[var(--field)] rounded-xl border-(length:--hairline) border-[var(--border)] w-64 max-h-64 overflow-y-auto z-50"
+                        className="absolute right-0 top-full mt-1 glass-elevated rounded-xl border-(length:--hairline) w-64 max-h-64 overflow-y-auto z-50"
                     >
                         <div className="py-1" data-prompt-area>
                             {templates.map((template: DoseTemplate) => (

@@ -49,6 +49,38 @@ test('Quick Log keeps a scrim and honors reduced motion and transparency', async
     expect(backdrop.filter).toBe('none');
 });
 
+test('dark dose template popup uses an elevated surface and keeps its inline prompt', async ({ context, page }) => {
+    await page.setViewportSize({ width: 390, height: 640 });
+    const template = {
+        id: 'template-1',
+        name: 'Synthetic tablet',
+        route: 'oral',
+        ester: 'EV',
+        doseMG: 2,
+        extras: {},
+        createdAt: 1700000000000,
+    };
+    await seedStorage(context, baseStorage({ 'app-theme': 'dark', 'hrt-dose-templates': JSON.stringify([template]) }));
+    await gotoApp(page);
+    await page.getByRole('button', { name: 'Quick log dose', exact: true }).click();
+    const dialog = page.getByRole('dialog');
+    await dialog.getByRole('button', { name: 'Load template', exact: true }).click();
+    const popup = dialog.locator('[data-prompt-area] [data-prompt-area]').locator('..');
+    await expect(popup).toHaveCSS('backdrop-filter', /^blur\(/);
+    await expect(popup).not.toHaveCSS('box-shadow', 'none');
+
+    await popup.getByRole('button', { name: 'Delete Synthetic tablet', exact: true }).click();
+    const confirmation = popup.getByRole('group', { name: 'Delete this template?' });
+    await expect(confirmation).toBeVisible();
+    await confirmation.getByRole('button', { name: 'Keep it', exact: true }).click();
+    await expect(confirmation).toHaveCount(0);
+    await expect(popup).toBeVisible();
+
+    await page.evaluate(() => document.documentElement.setAttribute('data-reduced-transparency', 'true'));
+    await expect(popup).toHaveCSS('backdrop-filter', 'none');
+    await expect(popup).toHaveCSS('background-color', /^rgb\(/);
+});
+
 test('forced colors retain the system palette and a visible switch thumb', async ({ context, page }) => {
     await page.emulateMedia({ forcedColors: 'active' });
     await seedStorage(context, baseStorage({ 'app-theme': 'mono' }));
@@ -226,6 +258,65 @@ function allTextFragmentsAreUnobscured(locator: Locator) {
 
 test.describe('enlarged text in Settings on a touch screen', () => {
     test.use({ hasTouch: true, isMobile: true });
+
+    test('Russian Appearance fits the preview and transparency controls at 320px with enlarged text', async ({
+        context,
+        page,
+    }) => {
+        await page.setViewportSize({ width: 320, height: 640 });
+        await seedStorage(context, baseStorage({ 'hrt-lang': 'ru' }));
+        await page.goto('/');
+        await page.getByRole('button', { name: 'Настройки', exact: true }).tap();
+        await page.getByRole('button', { name: /^Общие/ }).tap();
+        await page.getByRole('button', { name: /^Оформление/ }).tap();
+        await page.evaluate(() => (document.documentElement.style.fontSize = '32px'));
+
+        const main = page.getByRole('main');
+        const rows = main.locator('.glass-lens-hero > div:first-child, #appearance-glass-section + div');
+        await expect(rows).toHaveCount(2);
+        await expect.poll(() => main.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+        await expect
+            .poll(() =>
+                rows.evaluateAll(elements =>
+                    elements.every(row => {
+                        const { left, right } = row.getBoundingClientRect();
+                        const range = document.createRange();
+                        range.selectNodeContents(row);
+                        return [...range.getClientRects()].every(
+                            rect => rect.left >= left - 1 && rect.right <= right + 1,
+                        );
+                    }),
+                ),
+            )
+            .toBe(true);
+        await expect(main.getByRole('switch', { name: 'Уменьшить прозрачность', exact: true })).toBeVisible();
+    });
+
+    test('German Age Settings reflows at 320px with 200% root text', async ({ context, page }) => {
+        await page.setViewportSize({ width: 320, height: 640 });
+        await seedStorage(context, baseStorage({ 'hrt-lang': 'de', 'app-age-beta': 'true' }));
+        await page.goto('/');
+        await page.getByRole('button', { name: 'Einstellungen', exact: true }).tap();
+        await page.getByRole('button', { name: /^Allgemein/ }).tap();
+        await page.getByRole('button', { name: 'Alter Nicht festgelegt', exact: true }).tap();
+        const main = page.getByRole('main');
+        const input = main.getByRole('spinbutton', { name: 'Geburtsjahr' });
+        await expect(input).toBeVisible();
+        await page.evaluate(() => (document.documentElement.style.fontSize = '32px'));
+        await expect.poll(() => main.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+
+        await input.fill('1');
+        await input.press('Enter');
+        await expect(input).toHaveAttribute('aria-invalid', 'true');
+        await expect(input).toHaveAccessibleDescription(/^Das Geburtsjahr muss zwischen/);
+        const fieldOverflow = await input.evaluate(el => {
+            const field = el.getBoundingClientRect();
+            const card = el.closest('.glass-lens')!.getBoundingClientRect();
+            return Math.max(card.left - field.left, field.right - card.right);
+        });
+        expect(fieldOverflow).toBeLessThanOrEqual(1);
+        await expect.poll(() => main.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+    });
 
     test('General keeps labels, values, and switches inside their rows at 360px', async ({ context, page }) => {
         await page.setViewportSize({ width: 360, height: 640 });
@@ -489,6 +580,23 @@ test('landscape sidebar respects simulated horizontal safe-area insets', async (
     await expect(overviewBtn).toBeVisible();
     const box = (await overviewBtn.boundingBox())!;
     expect(box.x).toBeGreaterThanOrEqual(44);
+});
+
+test('Sidebar exposes its brand with the wordmark collapsed or expanded', async ({ context, page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await seedStorage(context, baseStorage());
+    await gotoApp(page);
+    const sidebar = page.locator('.side-nav');
+    const wordmark = sidebar.locator('.side-label').filter({ hasText: 'MiaoTracker' });
+    const brand = '- navigation:\n  - text: MiaoTracker';
+    await page.getByRole('main').hover();
+    await expect(wordmark).toHaveCSS('opacity', '0');
+    await expect(sidebar.locator('div[aria-label="MiaoTracker"]:not([role])')).toHaveCount(0);
+    await expect(sidebar).toMatchAriaSnapshot(brand);
+
+    await sidebar.locator('img').hover();
+    await expect(wordmark).toHaveCSS('opacity', '1');
+    await expect(sidebar).toMatchAriaSnapshot(brand);
 });
 
 test('Overview estimate explainer and Share touch targets do not overlap on narrow touch screens', async ({
