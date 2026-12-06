@@ -73,6 +73,7 @@ const QuickLogSheet: React.FC<QuickLogSheetProps> = ({
 
     const [saving, setSaving] = useState(false);
     const [hasDraft, setHasDraft] = useState(false);
+    const [unguardedRoot, setUnguardedRoot] = useState(false);
     const savingRef = useRef(false);
     useLauncherShortcutBlocker(true);
 
@@ -81,7 +82,7 @@ const QuickLogSheet: React.FC<QuickLogSheetProps> = ({
     }, [onClose]);
 
     useLayoutEffect(() => {
-        if (!hasDraft && !saving) return;
+        if (!hasDraft && !saving && !unguardedRoot) return;
         const protectDraft = (event: BeforeUnloadEvent) => {
             event.preventDefault();
             event.returnValue = true;
@@ -89,7 +90,7 @@ const QuickLogSheet: React.FC<QuickLogSheetProps> = ({
         // Back/Forward can go directly to another document, bypassing popstate.
         window.addEventListener('beforeunload', protectDraft);
         return () => window.removeEventListener('beforeunload', protectDraft);
-    }, [hasDraft, saving]);
+    }, [hasDraft, saving, unguardedRoot]);
 
     useLayoutEffect(() => {
         const dialog = dialogRef.current!;
@@ -110,7 +111,7 @@ const QuickLogSheet: React.FC<QuickLogSheetProps> = ({
             if (savingRef.current) return false;
             flushSync(() => onCloseRef.current());
             return true;
-        });
+        }, setUnguardedRoot);
 
         // Use the same priority order as system Back. The browser's default Escape
         // would otherwise close the dialog as well as an expanded input or prompt.

@@ -1,6 +1,7 @@
 import { useMounted } from '../hooks/useMounted';
 import { useLauncherShortcutBlocker } from '../hooks/useLauncherShortcut';
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { BOTTOM_NAV_RETRACT } from '../components/BottomNav';
 import PageHeader, { PAGE_COLUMN } from '../components/PageHeader';
 import { isPlausibleBodyWeightKG, BODY_WEIGHT_KG_MIN, BODY_WEIGHT_KG_MAX } from '../../logic';
 
@@ -53,15 +54,16 @@ const WeightSettings: React.FC<WeightSettingsProps> = ({ weight, onSave, onSaved
             header && getComputedStyle(header).position === 'sticky' ? header.getBoundingClientRect().height : 0;
         const clearance = parseFloat(getComputedStyle(scroller).scrollPaddingBottom) || 0;
         const clearBottom = pane.bottom - clearance;
-        let clearTop = pane.top + stickyHeight;
+        const clearTop = pane.top + stickyHeight;
 
-        if (!input && stickyHeight === 0 && error.height > clearBottom - clearTop) {
-            // Leave a line of room for scrolling down as the dock retracts.
-            const lineHeight = parseFloat(getComputedStyle(help).lineHeight) || 0;
-            clearTop += Math.min(lineHeight, Math.max(0, pane.height - error.height));
-        }
         if (top < clearTop || error.bottom > clearBottom) {
             scroller.scrollBy({ top: top - clearTop });
+        }
+        // In a short pane at enlarged text, scrolling up to the error can exceed
+        // the dock's reveal threshold; keep the dock retracted when the message
+        // needs that space.
+        if (clearance > 0 && help.getBoundingClientRect().bottom > clearBottom) {
+            window.dispatchEvent(new CustomEvent(BOTTOM_NAV_RETRACT, { detail: { scroller } }));
         }
     }, [invalidSubmission]);
 

@@ -18,6 +18,8 @@ import { voteStatusAt } from '../../communityVote';
 import type { AndroidUpdates } from '../hooks/useAndroidUpdates';
 import type { AndroidDoseReminders } from '../hooks/useAndroidDoseReminders';
 import {
+    claimNavigationIntent,
+    isLatestNavigationIntent,
     isOverlayHistoryEvent,
     isOverlayTraversing,
     isSteppingBack,
@@ -29,6 +31,7 @@ import {
     resumeFromRootBackstop,
     stepBack,
     TAB_RESELECT,
+    type OverlayTraversalStalledDetail,
 } from '../hooks/navHistory';
 
 interface SettingsProps {
@@ -376,7 +379,7 @@ const Settings: React.FC<SettingsProps> = ({
     const showHelp = helpTopics.length > 0;
     const [cat, setCat] = useState<SettingsCat>(_savedCat === 'help' && !showHelp ? 'general' : _savedCat);
     const [mobileView, setMobileView] = useState<MobileView>(() => mobileViewFromHistory(showHelp));
-    const pendingMobileCat = useRef<SettingsCat | null>(null);
+    const pendingMobileCat = useRef<{ cat: SettingsCat; seq: number; retriedRoot?: boolean } | null>(null);
     // A hint, not a countdown: the row is read when Settings opens. The page
     // behind it always has the live status.
     const [voteClosed] = useState(() => voteStatusAt(Math.floor(Date.now() / 1000)) === 'closed');
@@ -396,8 +399,9 @@ const Settings: React.FC<SettingsProps> = ({
     }, []);
 
     const enterMobileCat = (c: SettingsCat) => {
+        const seq = claimNavigationIntent();
         if (resumeFromRootBackstop() || isOverlayTraversing()) {
-            pendingMobileCat.current = c;
+            pendingMobileCat.current = { cat: c, seq };
             return;
         }
         openMobileCat(c);
@@ -408,31 +412,56 @@ const Settings: React.FC<SettingsProps> = ({
     // The system Back (or Forward) moving between the list and a category,
     // and the Settings tab tapped again while a category is open.
     useEffect(() => {
-        const syncMobileView = () => {
+        const syncMobileView = (includeBackstop = false) => {
             const entry = readNavEntry();
-            if (entry?.view === 'settings' && !entry.overlay) setMobileView(mobileViewFromHistory(showHelp));
+            if (!entry || entry.overlay) return;
+            if (entry.view === 'settings' && (includeBackstop || entry.depth >= 0)) {
+                setMobileView(mobileViewFromHistory(showHelp));
+            } else if (includeBackstop && entry.depth === -1) {
+                setMobileView('list');
+            }
         };
         const resumeMobileCat = () => {
             const next = pendingMobileCat.current;
             if (!next || isOverlayTraversing() || isSteppingBack()) return false;
             pendingMobileCat.current = null;
+            if (!isLatestNavigationIntent(next.seq)) return false;
             const entry = readNavEntry();
             if (entry?.view !== 'settings' || entry.depth !== 0 || entry.overlay) return false;
-            openMobileCat(next);
+            openMobileCat(next.cat);
             return true;
         };
         const onPop = () => {
-            if (resumeMobileCat() || isOverlayHistoryEvent()) return;
-            syncMobileView();
+            if (resumeMobileCat()) return;
+            if (isOverlayHistoryEvent()) {
+                if (!isOverlayTraversing() && !isSteppingBack()) syncMobileView(false);
+                return;
+            }
+            syncMobileView(false);
         };
         const onStalled = (event: Event) => {
-            const atDestination = (event as CustomEvent<{ atDestination: boolean }>).detail?.atDestination;
-            if (atDestination && resumeMobileCat()) return;
-            pendingMobileCat.current = null;
-            syncMobileView();
+            if (isOverlayTraversing()) return;
+            const next = pendingMobileCat.current;
+            if (next && !isLatestNavigationIntent(next.seq)) {
+                pendingMobileCat.current = null;
+            } else if (next) {
+                const entry = readNavEntry();
+                if (entry?.depth === -1 && !next.retriedRoot && resumeFromRootBackstop()) {
+                    next.retriedRoot = true;
+                    return;
+                }
+                const atDestination = (event as CustomEvent<OverlayTraversalStalledDetail>).detail?.atDestination;
+                if (atDestination && resumeMobileCat()) return;
+                pendingMobileCat.current = null;
+            }
+            syncMobileView(true);
         };
         const onReselect = (e: Event) => {
-            if ((e as CustomEvent<{ view: string }>).detail?.view !== 'settings') return;
+            const detail = (e as CustomEvent<{ view: string; seq?: number }>).detail;
+            if (detail?.view !== 'settings') return;
+            if (pendingMobileCat.current && detail.seq !== undefined && detail.seq < pendingMobileCat.current.seq) {
+                return;
+            }
             pendingMobileCat.current = null;
             leaveMobileCat(setMobileView);
         };

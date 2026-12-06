@@ -9,7 +9,10 @@ import { runViewMove, type ViewMove } from '../motion/viewMove';
 import { useTranslation } from '../contexts/LanguageContext';
 import { getCapabilities } from '../platform/runtime';
 import {
+    claimNavigationIntent,
+    currentTraversalTarget,
     depthLeft,
+    isLatestNavigationIntent,
     isOverlayHistoryEvent,
     isOverlayTraversing,
     isSteppingBack,
@@ -19,9 +22,12 @@ import {
     readNavEntry,
     replaceNavEntry,
     resumeFromRootBackstop,
+    retryOverlayTarget,
     stepBack,
     TAB_RESELECT,
     type NavEntry,
+    type OverlayTraversalStalledDetail,
+    type TraversalTarget,
 } from './navHistory';
 
 export type ViewKey =
@@ -189,9 +195,25 @@ export interface NavigationSession {
 }
 
 type NavigationIntent = { kind: 'page' | 'tab'; view: ViewKey };
-type PendingNavigation = (NavigationIntent | { kind: 'land'; view: ViewKey; direction: Direction; how: ViewMove }) & {
+type OriginMatch = {
+    view: ViewKey;
+    depth: number;
+    cat?: string;
+    under?: ViewKey;
+};
+type PendingNavigation = (
+    | (NavigationIntent & { origin?: OriginMatch; target?: TraversalTarget | null })
+    | { kind: 'land'; view: ViewKey; direction: Direction; how: ViewMove; target?: TraversalTarget | null }
+) & {
+    seq?: number;
     retriedRoot?: boolean;
 };
+
+const matchesOrigin = (entry: NavEntry, origin: OriginMatch) =>
+    availableView(entry.view) === origin.view &&
+    entry.depth === origin.depth &&
+    entry.cat === origin.cat &&
+    entry.under === origin.under;
 
 export const useAppNavigation = (user: any, session?: UiSession, onLeaveView?: () => void) => {
     const { t } = useTranslation();
@@ -273,11 +295,11 @@ export const useAppNavigation = (user: any, session?: UiSession, onLeaveView?: (
 
     // A jump between stacks waits for browser history to reach the base.
     const jump = useCallback(
-        (view: ViewKey, direction: Direction, how: ViewMove = 'fade') => {
+        (view: ViewKey, direction: Direction, how: ViewMove = 'fade', seq?: number) => {
             const depth = navDepth();
             if (depth > 0 || isSteppingBack()) {
                 onLeaveView?.();
-                pending.current = { kind: 'land', view, direction, how };
+                pending.current = { kind: 'land', view, direction, how, seq };
                 stepBack(depth);
             } else {
                 land(view, direction, how);
@@ -287,15 +309,15 @@ export const useAppNavigation = (user: any, session?: UiSession, onLeaveView?: (
     );
 
     const follow = useCallback(
-        ({ kind, view }: NavigationIntent, from: ViewKey, depth: number) => {
+        ({ kind, view }: NavigationIntent, from: ViewKey, depth: number, seq?: number) => {
             view = availableView(view);
             if (kind === 'tab') {
                 if (view !== from) {
-                    jump(view, directionOf(from, view), 'none');
+                    jump(view, directionOf(from, view), 'none', seq);
                 } else {
                     const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
                     mainScrollRef.current?.scrollTo({ top: 0, behavior: reduce ? 'auto' : 'smooth' });
-                    window.dispatchEvent(new CustomEvent(TAB_RESELECT, { detail: { view } }));
+                    window.dispatchEvent(new CustomEvent(TAB_RESELECT, { detail: { view, seq } }));
                 }
                 return;
             }
@@ -323,17 +345,34 @@ export const useAppNavigation = (user: any, session?: UiSession, onLeaveView?: (
                 show(view, directionOf(from, view), false);
                 return;
             }
-            jump(view, directionOf(from, view));
+            jump(view, directionOf(from, view), 'fade', seq);
         },
         [jump, onLeaveView, show],
     );
 
     const startNavigation = (intent: NavigationIntent) => {
-        if (resumeFromRootBackstop() || isOverlayTraversing()) {
-            pending.current = intent;
+        const seq = claimNavigationIntent();
+        const existingTarget = currentTraversalTarget();
+        if (existingTarget || resumeFromRootBackstop()) {
+            const target = existingTarget ?? currentTraversalTarget();
+            const origin: OriginMatch | undefined =
+                intent.kind === 'page'
+                    ? target?.entry
+                        ? {
+                              view: availableView(target.entry.view),
+                              depth: target.entry.depth,
+                              cat: target.entry.cat,
+                              under: target.entry.under,
+                          }
+                        : {
+                              view: viewRef.current,
+                              depth: target?.depth ?? 0,
+                          }
+                    : undefined;
+            pending.current = { ...intent, seq, target, origin };
             return;
         }
-        follow(intent, viewRef.current, navDepth());
+        follow(intent, viewRef.current, navDepth(), seq);
     };
 
     const handleViewChange = (view: ViewKey) => startNavigation({ kind: 'page', view });
@@ -386,33 +425,70 @@ export const useAppNavigation = (user: any, session?: UiSession, onLeaveView?: (
     }, []);
 
     useEffect(() => {
+        const reconcileToEntry = (entry: NavEntry | null) => {
+            if (!entry || entry.overlay) return;
+            if (entry.depth < 0) {
+                const rootTab = tabForView(viewRef.current);
+                if (rootTab !== viewRef.current) {
+                    show(rootTab, directionOf(viewRef.current, rootTab), true, undefined, 'pop');
+                }
+                return;
+            }
+            const targetView = availableView(entry.view);
+            if (targetView === viewRef.current) return;
+            const from = viewRef.current;
+            const how: ViewMove =
+                parentOf(from) === targetView || ALSO_UNDER[from] === targetView
+                    ? 'pop'
+                    : parentOf(targetView) === from || entry.under === from
+                      ? 'push'
+                      : 'fade';
+            show(targetView, directionOf(from, targetView), true, entry.under, how);
+        };
+
         const resumePending = (entry: NavEntry) => {
             const next = pending.current;
             if (!next) return false;
+            if (next.seq !== undefined && !isLatestNavigationIntent(next.seq)) {
+                pending.current = null;
+                return false;
+            }
+            if (next.kind === 'page' && next.origin && !matchesOrigin(entry, next.origin)) {
+                pending.current = null;
+                return false;
+            }
             if (next.kind === 'land' && entry.depth > 0) {
                 stepBack(entry.depth);
                 return true;
             }
             pending.current = null;
             if (next.kind === 'land') land(next.view, next.direction, next.how);
-            else follow(next, availableView(entry.view), entry.depth);
+            else follow(next, availableView(entry.view), entry.depth, next.seq);
             return true;
         };
 
         const onStalled = (event: Event) => {
-            const next = pending.current;
-            if (!next) return;
             const entry = readNavEntry();
-            if (entry?.depth === -1 && !next.retriedRoot && resumeFromRootBackstop()) {
+            const detail = (event as CustomEvent<OverlayTraversalStalledDetail>).detail;
+            const next = pending.current;
+            if (!next) {
+                reconcileToEntry(entry);
+                return;
+            }
+            if (next.seq !== undefined && !isLatestNavigationIntent(next.seq)) {
+                pending.current = null;
+                reconcileToEntry(entry);
+                return;
+            }
+            if (entry?.depth === -1 && !next.retriedRoot && retryOverlayTarget(next.target ?? detail?.target ?? null)) {
                 next.retriedRoot = true;
                 return;
             }
-            const atDestination = (event as CustomEvent<{ atDestination: boolean }>).detail?.atDestination;
-            if (atDestination && entry && entry.depth >= 0 && !entry.overlay && entry.view === viewRef.current) {
-                resumePending(entry);
-            } else {
-                pending.current = null;
+            if (detail?.atDestination && entry && entry.depth >= 0 && !entry.overlay && resumePending(entry)) {
+                return;
             }
+            pending.current = null;
+            reconcileToEntry(entry);
         };
 
         const onPop = () => {

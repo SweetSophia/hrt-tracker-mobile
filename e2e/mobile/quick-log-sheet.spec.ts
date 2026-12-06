@@ -930,7 +930,7 @@ test('Forward while Quick Log is open stays in the app even with another documen
     await expect(page).toHaveURL(futureUrl);
 });
 
-for (const draft of ['an entered dose', 'a retained patch rate'] as const) {
+for (const draft of ['an entered dose', 'a retained patch rate', 'an uncommitted time digit'] as const) {
     test(`Forward directly to another document warns while Quick Log has ${draft}`, async ({ page }) => {
         const futureUrl = 'http://future.example.test/';
         await page.route(futureUrl, route =>
@@ -950,15 +950,31 @@ for (const draft of ['an entered dose', 'a retained patch rate'] as const) {
         const dialog = sheet(page);
         const amount = dialog.getByRole('textbox', { name: 'Dose (mg)', exact: true });
         const rate = dialog.getByRole('textbox', { name: /^Rate / });
+        const hour = dialog.getByRole('textbox', { name: 'Hour', exact: true });
         if (draft === 'a retained patch rate') {
+            // Return route and compound to the baseline so patchRate is the only change.
             const route = dialog.getByRole('button', { name: /^Route / });
             await route.click();
             await dialog.getByRole('option', { name: 'Patch apply', exact: true }).click();
             await route.click();
             await rate.fill('50');
-            await dialog.getByRole('tab', { name: 'Total dose (mg)', exact: true }).click();
+            await route.click();
+            await dialog.getByRole('option', { name: 'Sublingual', exact: true }).click();
+            await route.click();
+            const compound = dialog.getByRole('button', { name: /^Compound / });
+            await compound.click();
+            await dialog.getByRole('option', { name: /^Estradiol valerate \(EV\)/ }).click();
+            await compound.click();
             await expect(amount).toHaveValue('');
-        } else await amount.fill('3');
+        } else if (draft === 'an uncommitted time digit') {
+            await dialog.getByRole('button', { name: /^Time / }).click();
+            await hour.click();
+            await page.keyboard.type('1');
+            await expect(hour).toBeFocused();
+            await expect(hour).toHaveValue('1');
+        } else {
+            await amount.fill('3');
+        }
 
         const warning = page.waitForEvent('dialog', { timeout: 5000 }).then(async dialog => {
             expect(dialog.type()).toBe('beforeunload');
@@ -969,9 +985,17 @@ for (const draft of ['an entered dose', 'a retained patch rate'] as const) {
         await warning;
         await expect(page).toHaveURL(appUrl);
         if (draft === 'a retained patch rate') {
-            await dialog.getByRole('tab', { name: /^Rate / }).click();
+            const route = dialog.getByRole('button', { name: /^Route / });
+            await route.click();
+            await dialog.getByRole('option', { name: 'Patch apply', exact: true }).click();
+            await route.click();
             await expect(rate).toHaveValue('50');
-        } else await expect(amount).toHaveValue('3');
+        } else if (draft === 'an uncommitted time digit') {
+            await expect(hour).toHaveValue('1');
+            await page.keyboard.press('Escape');
+        } else {
+            await expect(amount).toHaveValue('3');
+        }
         await page.keyboard.press('Escape');
         await expect(sheet(page)).toHaveCount(0);
 
@@ -985,6 +1009,53 @@ for (const draft of ['an entered dose', 'a retained patch rate'] as const) {
         expect(warningAfterClose).toBeUndefined();
     });
 }
+
+test('Back warns on an unguarded legacy root while Quick Log is untouched and keeps Plan reachable', async ({
+    page,
+}) => {
+    const previousUrl = 'http://previous.example.test/';
+    await page.route(previousUrl, route =>
+        route.fulfill({ contentType: 'text/html', body: '<title>Previous document</title><p>Previous document</p>' }),
+    );
+    await page.goto(previousUrl);
+    await page.goto('/');
+    const appUrl = page.url();
+    await page.evaluate(() => {
+        history.replaceState({ hrtNav: 1, view: 'home', depth: 0 }, '');
+        history.pushState({ hrtNav: 1, view: 'plan', depth: 1 }, '');
+    });
+    await page.goBack();
+    await expect.poll(() => page.evaluate(() => history.state)).toEqual({ hrtNav: 1, view: 'home', depth: 0 });
+
+    await launcher(page).click();
+    await expect(sheet(page)).toBeVisible();
+
+    const warning = page.waitForEvent('dialog', { timeout: 5000 }).then(async dialog => {
+        expect(dialog.type()).toBe('beforeunload');
+        await dialog.dismiss();
+    });
+    await page.evaluate(() => history.back());
+    await warning;
+    await expect(page).toHaveURL(appUrl);
+    await expect(sheet(page)).toBeVisible();
+
+    await page.keyboard.press('Escape');
+    await expect(sheet(page)).toHaveCount(0);
+
+    await page.goForward();
+    await expect(page.getByRole('region', { name: 'Add a drug', exact: true })).toBeVisible();
+    await page.goBack();
+    await expect(page.getByRole('button', { name: 'Medication plan', exact: true })).toBeVisible();
+
+    let warningAfterClose: string | undefined;
+    page.once('dialog', async dialog => {
+        warningAfterClose = dialog.type();
+        await dialog.accept();
+    });
+    await page.goBack();
+    await expect(page).toHaveURL(previousUrl);
+    expect(warningAfterClose).toBeUndefined();
+});
 
 test('ordinary Back can reach the first browser entry when Quick Log is closed', async ({ page }) => {
     await page.goto('/');

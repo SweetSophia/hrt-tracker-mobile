@@ -163,6 +163,13 @@ const TRAVEL = 24;
 const TOP = 48;
 
 /**
+ * Retracts the mobile dock immediately (e.g. when revealing a tall validation
+ * message in a short pane where scrolling up to it would otherwise re-show
+ * the dock over the text).
+ */
+export const BOTTOM_NAV_RETRACT = 'app:retract-bottom-nav';
+
+/**
  * Whether the bar should be out of the way: true once the page has been
  * scrolled down a little, false again after a little scroll up, at the top,
  * at the end, or on a new page. Any scroller counts, the page area or one
@@ -176,6 +183,12 @@ function useScrollAway(pageKey?: string): boolean {
         const setHidden = (hide: boolean) => setHiddenOn(hide ? pageKey : null);
         const last = new WeakMap<EventTarget, number>();
         let travel = 0;
+        const onRetract = (e: Event) => {
+            const scroller = (e as CustomEvent<{ scroller?: Element }>).detail?.scroller;
+            if (scroller) last.set(scroller, scroller.scrollTop);
+            travel = 0;
+            setHidden(true);
+        };
         const onScroll = (e: Event) => {
             const el = e.target instanceof Element ? e.target : (document.scrollingElement ?? document.documentElement);
             // Only react to scrolling in the active page; ignore modal sheets and nav chrome.
@@ -200,7 +213,11 @@ function useScrollAway(pageKey?: string): boolean {
             else if (travel < -TRAVEL) setHidden(false);
         };
         document.addEventListener('scroll', onScroll, { capture: true, passive: true });
-        return () => document.removeEventListener('scroll', onScroll, { capture: true });
+        window.addEventListener(BOTTOM_NAV_RETRACT, onRetract);
+        return () => {
+            document.removeEventListener('scroll', onScroll, { capture: true });
+            window.removeEventListener(BOTTOM_NAV_RETRACT, onRetract);
+        };
     }, [pageKey]);
 
     return hiddenOn !== null && hiddenOn === pageKey;

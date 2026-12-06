@@ -217,6 +217,7 @@ const DoseForm: React.FC<DoseFormProps> = ({
     const [customHoldValue, setCustomHoldValue] = useState<number>(10);
     const [lastEditedField, setLastEditedField] = useState<'raw' | 'bio'>('bio');
     const [draftInitialization, setDraftInitialization] = useState(0);
+    const [hasPendingTimeDraft, setHasPendingTimeDraft] = useState(false);
     const initialDraft = useRef<{ initialization: number; values: string } | null>(null);
 
     const slExtras = useMemo(() => {
@@ -516,8 +517,8 @@ const DoseForm: React.FC<DoseFormProps> = ({
         if (initialDraft.current?.initialization !== draftInitialization) {
             initialDraft.current = { initialization: draftInitialization, values: draftValues };
         }
-        onDraftPresenceChange?.(draftValues !== initialDraft.current.values);
-    }, [draftInitialization, draftValues, onDraftPresenceChange]);
+        onDraftPresenceChange?.(hasPendingTimeDraft || draftValues !== initialDraft.current.values);
+    }, [draftInitialization, draftValues, hasPendingTimeDraft, onDraftPresenceChange]);
     const malformedField: DoseErrorField | null =
         (route !== Route.patchRemove && amount.kind === 'invalid') || !Number.isFinite(savedDoseMG)
             ? amountField
@@ -1009,6 +1010,7 @@ const DoseForm: React.FC<DoseFormProps> = ({
                                 .slice(0, 16);
                             setDateStr(iso);
                         }}
+                        onPendingDraftChange={setHasPendingTimeDraft}
                         initialDate={dateStr ? new Date(dateStr) : new Date()}
                         mode="datetime"
                         title={t('field.time')}

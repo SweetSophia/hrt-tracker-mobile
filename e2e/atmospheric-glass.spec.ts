@@ -309,6 +309,31 @@ test.describe('enlarged text in Settings on a touch screen', () => {
         expect(await page.evaluate(() => localStorage.getItem('hrt-weight'))).toBe('70');
     });
 
+    test('German Weight clears the dock after tapping Save below the error in a short pane', async ({
+        context,
+        page,
+    }) => {
+        const main = await openEnlargedGermanWeight(page, context);
+        await page.setViewportSize({ width: 320, height: 460 });
+        const input = main.getByRole('spinbutton', { name: 'Gewicht', exact: true });
+        const save = main.getByRole('button', { name: 'Speichern', exact: true });
+        const help = main.locator('#weight-help');
+        await input.fill('1');
+        for (let attempt = 0; attempt < 2; attempt++) {
+            await save.scrollIntoViewIfNeeded();
+            const scrollBefore = await main.evaluate(el => el.scrollTop);
+            await save.tap();
+            await expect(input).toHaveAttribute('aria-invalid', 'true');
+            await expect(help).toHaveText('Das Gewicht muss zwischen 20 und 400 kg liegen.');
+            const scrollAfter = await main.evaluate(el => el.scrollTop);
+            expect(scrollBefore - scrollAfter).toBeGreaterThan(24);
+            await expect.poll(() => allTextFragmentsAreUnobscured(help)).toBe(true);
+            await expect(help).toBeFocused();
+        }
+        await expect(input).toHaveValue('1');
+        expect(await page.evaluate(() => localStorage.getItem('hrt-weight'))).toBe('70');
+    });
+
     test('German Weight keeps the field editable after invalid Enter at 320px', async ({ context, page }) => {
         const main = await openEnlargedGermanWeight(page, context);
         const input = main.getByRole('spinbutton', { name: 'Gewicht', exact: true });

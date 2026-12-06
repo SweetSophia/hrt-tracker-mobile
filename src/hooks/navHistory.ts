@@ -53,6 +53,7 @@ let shownRootBackstop: NavEntry['rootBackstop'] = readNavEntry()?.rootBackstop;
 let overlayHistoryEvent = false;
 
 let activeOverlayHandler: (() => boolean) | null = null;
+let overlayGuardListener: ((unguarded: boolean) => void) | null = null;
 let overlayBase: NavEntry | null = null;
 let observedLegacyForward = false;
 let pendingOverlayStepBack = false;
@@ -62,8 +63,32 @@ let bounceEntry: NavEntry | null = null;
 let bounceTimer = 0;
 let queuedStepBack = 0;
 let shownEntry = readNavEntry();
+let navigationIntentSeq = 0;
+
+export interface TraversalTarget {
+    depth: number;
+    entry: NavEntry | null;
+}
+
+export interface OverlayTraversalStalledDetail {
+    atDestination: boolean;
+    target: TraversalTarget | null;
+}
 
 export const OVERLAY_TRAVERSAL_STALLED = 'app:overlay-traversal-stalled';
+
+/** Claim a monotonic sequence number shared by app routes and Settings categories. */
+export const claimNavigationIntent = (): number => ++navigationIntentSeq;
+
+/** Whether `seq` is still the latest claimed navigation intent across tabs, pages, and categories. */
+export const isLatestNavigationIntent = (seq: number): boolean => seq === navigationIntentSeq;
+
+const isOverlayRootUnguarded = (): boolean =>
+    activeOverlayHandler !== null && shownDepth === 0 && !shownRootBackstop && shownOverlay !== 'quick-log';
+
+const syncOverlayGuard = () => {
+    overlayGuardListener?.(isOverlayRootUnguarded());
+};
 
 const ensureRootBackstop = (base: NavEntry) => {
     // The first page push is already about to replace Forward. Use that
@@ -131,15 +156,23 @@ window.addEventListener('pagehide', () => {
 const setOverlayBase = (entry: NavEntry | null) => {
     overlayBase = entry;
     // Older route stacks can already have an app Forward entry. Preserve it.
-    if ((entry?.depth ?? 0) !== 0 || entry?.rootBackstop || mayHaveLegacyForward(entry)) return;
+    if ((entry?.depth ?? 0) !== 0 || entry?.rootBackstop || mayHaveLegacyForward(entry)) {
+        syncOverlayGuard();
+        return;
+    }
     shownRootBackstop = ensureRootBackstop(entry ?? { hrtNav: 1, view: 'home', depth: 0 });
     shownEntry = readNavEntry();
     shownDepth = 0;
     shownOverlay = undefined;
+    syncOverlayGuard();
 };
 
-const notifyTraversalStalled = (atDestination: boolean) => {
-    window.dispatchEvent(new CustomEvent(OVERLAY_TRAVERSAL_STALLED, { detail: { atDestination } }));
+const notifyTraversalStalled = (atDestination: boolean, target: TraversalTarget | null) => {
+    window.dispatchEvent(
+        new CustomEvent<OverlayTraversalStalledDetail>(OVERLAY_TRAVERSAL_STALLED, {
+            detail: { atDestination, target },
+        }),
+    );
 };
 
 const matchesDestination = (entry: NavEntry | null, depth: number, expected: NavEntry | null) =>
@@ -153,10 +186,11 @@ const matchesDestination = (entry: NavEntry | null, depth: number, expected: Nav
 
 const stepOffOverlay = () => {
     pendingOverlayStepBack = true;
+    const target: TraversalTarget = { depth: 0, entry: overlayBase };
     overlayStepTimer = window.setTimeout(() => {
         pendingOverlayStepBack = false;
         queuedStepBack = 0;
-        notifyTraversalStalled(matchesDestination(readNavEntry(), 0, null));
+        notifyTraversalStalled(matchesDestination(readNavEntry(), 0, null), target);
     }, 1000);
     window.history.go(-1);
 };
@@ -171,9 +205,27 @@ const traverseToDepth = (destination: number, entry: NavEntry | null = null) => 
         bounceDestination = null;
         bounceEntry = null;
         queuedStepBack = 0;
-        notifyTraversalStalled(matchesDestination(readNavEntry(), destination, entry));
+        notifyTraversalStalled(matchesDestination(readNavEntry(), destination, entry), {
+            depth: destination,
+            entry,
+        });
     }, 1000);
     window.history.go(delta);
+};
+
+export const currentTraversalTarget = (): TraversalTarget | null => {
+    if (bounceDestination !== null) return { depth: bounceDestination, entry: bounceEntry };
+    if (pendingOverlayStepBack) return { depth: 0, entry: overlayBase };
+    return null;
+};
+
+export const retryOverlayTarget = (target: TraversalTarget | null = null): boolean => {
+    if (historyDepth() !== -1) return false;
+    if (bounceDestination === null) {
+        if (target && target.depth >= 0) traverseToDepth(target.depth, target.entry);
+        else traverseToDepth(0);
+    }
+    return true;
 };
 
 export const resumeFromRootBackstop = () => {
@@ -238,6 +290,7 @@ window.addEventListener('popstate', () => {
             bounceDestination = null;
             bounceEntry = null;
             window.clearTimeout(bounceTimer);
+            syncOverlayGuard();
             replayQueuedBack();
         } else if (current && shownDepth !== prevDepth) {
             // A newer browser move can land before the correction. Reissue
@@ -255,6 +308,7 @@ window.addEventListener('popstate', () => {
         window.clearTimeout(overlayStepTimer);
         if (activeOverlayHandler) {
             if (current?.overlay !== 'quick-log') setOverlayBase(current);
+            else syncOverlayGuard();
             queuedStepBack = 0;
             return;
         }
@@ -266,7 +320,10 @@ window.addEventListener('popstate', () => {
     // behind an open Quick Log sheet): let the underlying page navigate normally
     // without dismissing the modal or discarding its draft.
     if (wasProgrammatic) {
-        if (activeOverlayHandler && current?.overlay !== 'quick-log') overlayBase = current;
+        if (activeOverlayHandler && current?.overlay !== 'quick-log') {
+            overlayBase = current;
+            syncOverlayGuard();
+        }
         return;
     }
 
@@ -318,19 +375,27 @@ window.addEventListener('popstate', () => {
  * `onBackPop` returns true when the overlay closed, or false when it stayed open
  * (e.g. a nested confirmation handled Back first, or a save is pending).
  */
-export const acquireOverlayHistory = (onBackPop: () => boolean): (() => void) => {
+export const acquireOverlayHistory = (
+    onBackPop: () => boolean,
+    onRootGuardChange?: (unguarded: boolean) => void,
+): (() => void) => {
     activeOverlayHandler = onBackPop;
+    overlayGuardListener = onRootGuardChange ?? null;
     const current = readNavEntry();
     if (!resumeFromRootBackstop() && !isOverlayTraversing()) {
         if (current?.overlay === 'quick-log') {
             if (!overlayBase) overlayBase = { ...current, depth: Math.max(0, current.depth - 1), overlay: undefined };
+            syncOverlayGuard();
         } else {
             setOverlayBase(current);
         }
+    } else {
+        syncOverlayGuard();
     }
     return () => {
         if (activeOverlayHandler === onBackPop) {
             activeOverlayHandler = null;
+            overlayGuardListener = null;
             overlayBase = null;
         }
         if (!isOverlayTraversing() && shownDepth === 1 && shownOverlay === 'quick-log') {

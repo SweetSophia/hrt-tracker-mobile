@@ -22,26 +22,31 @@ async function openGeneral(page: Page) {
     await expect(generalHeading(page)).toBeVisible();
 }
 
-async function holdQuickLogCorrection(page: Page, firstOnly = false) {
+async function holdQuickLogCorrection(page: Page, holdLimit = Number.POSITIVE_INFINITY) {
     await page.getByRole('button', { name: 'Quick log dose', exact: true }).click();
     const sheet = page.getByRole('dialog', { name: 'Add dose', exact: true });
     await expect(sheet).toBeVisible();
 
     await page.clock.install();
     await page.clock.pauseAt(new Date(await page.evaluate(() => Date.now() + 1000)));
-    const restore = await page.evaluateHandle(once => {
+    const restore = await page.evaluateHandle(limit => {
         const go = history.go;
-        let held = false;
+        let heldCount = 0;
+        let lastDelta = 1;
         history.go = delta => {
-            if (delta === 1 && (!once || !held)) held = true;
-            else go.call(history, delta);
+            if (delta > 0 && heldCount < limit) {
+                heldCount += 1;
+                lastDelta = delta;
+            } else {
+                go.call(history, delta);
+            }
         };
-        return (replay: boolean) => {
-            history.go = go;
-            if (held && replay) go.call(history, 1);
-            return held;
+        return (replay: boolean | number, keepHolding = false) => {
+            if (!keepHolding) history.go = go;
+            if (heldCount > 0 && replay) go.call(history, typeof replay === 'number' ? replay : lastDelta);
+            return heldCount > 0;
         };
-    }, firstOnly);
+    }, holdLimit);
     await page.goBack();
     await expect(sheet).toHaveCount(0);
     return restore;
@@ -120,7 +125,7 @@ test('one retry from the Back entry preserves a Plan link queued before expiry',
     await page.goBack();
     await expect(plan).toBeVisible();
     const root = await historyEntry(page);
-    const restore = await holdQuickLogCorrection(page, true);
+    const restore = await holdQuickLogCorrection(page, 1);
     expect(await historyEntry(page)).toMatchObject({ view: 'home', depth: -1 });
 
     await plan.click();
@@ -157,4 +162,125 @@ test('a delayed Weight save keeps the History tab selected during correction', a
     } finally {
         await unlock.evaluate(release => release());
     }
+});
+
+test('an expired correction from Weight reconciles to General with no queued intent', async ({ page }) => {
+    await openGeneral(page);
+    const category = await historyEntry(page);
+    await weightLink(page).click();
+    await expect(weightInput(page)).toBeVisible();
+    const weightEntry = await historyEntry(page);
+    expect(weightEntry).toMatchObject({ view: 'settings-weight', depth: 2 });
+
+    const restore = await holdQuickLogCorrection(page);
+    expect(await historyEntry(page)).toEqual(category);
+    await page.clock.fastForward(1001);
+
+    await expect(generalHeading(page)).toBeVisible();
+    await expect(weightInput(page)).toHaveCount(0);
+    expect(await historyEntry(page)).toEqual(category);
+
+    expect(await restore.evaluate(run => run(true))).toBe(true);
+    await expect.poll(() => historyEntry(page)).toEqual(weightEntry);
+    await expect(weightInput(page)).toBeVisible();
+    await page.getByRole('button', { name: /^Weight\s*, Back$/ }).click();
+    await expect(generalHeading(page)).toBeVisible();
+    await expect.poll(() => historyEntry(page)).toEqual(category);
+    await page.clock.resume();
+});
+
+test('retrying from the Back entry restores General before replaying a queued Weight link', async ({ page }) => {
+    await openGeneral(page);
+    const category = await historyEntry(page);
+    // Hold both the initial +1 correction from depth 0 and the reissued +2 correction from depth -1.
+    const restore = await holdQuickLogCorrection(page, 2);
+    expect(await historyEntry(page)).toMatchObject({ view: 'settings', depth: 0 });
+    await weightLink(page).click();
+    await page.goBack();
+    expect(await historyEntry(page)).toMatchObject({ depth: -1 });
+    await expect(weightInput(page)).toHaveCount(0);
+
+    await page.clock.fastForward(1001);
+    await expect(weightInput(page)).toBeVisible();
+    expect(await restore.evaluate(run => run(false))).toBe(true);
+    expect(await historyEntry(page)).toMatchObject({ view: 'settings-weight', depth: 2 });
+    await page.getByRole('button', { name: /^Weight\s*, Back$/ }).click();
+    await expect(generalHeading(page)).toBeVisible();
+    await expect.poll(() => historyEntry(page)).toEqual(category);
+    await page.clock.resume();
+});
+
+test('recovering only the Settings root from depth -1 drops a queued Weight link and keeps General', async ({
+    page,
+}) => {
+    await openGeneral(page);
+    const category = await historyEntry(page);
+    const restore = await holdQuickLogCorrection(page);
+    const root = await historyEntry(page);
+    expect(root).toMatchObject({ view: 'settings', depth: 0 });
+    await weightLink(page).click();
+    await page.goBack();
+    expect(await historyEntry(page)).toMatchObject({ depth: -1 });
+
+    // First expiry retries toward General (still held). Recover only depth 0 while keeping +1 held.
+    await page.clock.fastForward(1001);
+    expect(await restore.evaluate(run => run(1, true))).toBe(true);
+    await expect.poll(() => historyEntry(page)).toEqual(root);
+    // Let the follow-up +1 from depth 0 to General expire.
+    await page.clock.fastForward(1001);
+    expect(await restore.evaluate(run => run(false))).toBe(true);
+
+    await expect(generalLink(page)).toBeVisible();
+    await expect(weightInput(page)).toHaveCount(0);
+    expect(await historyEntry(page)).toEqual(root);
+    await page.goForward();
+    await expect(generalHeading(page)).toBeVisible();
+    expect(await historyEntry(page)).toEqual(category);
+    await page.clock.resume();
+});
+
+test('one retry from the Back entry preserves a Settings category tap queued before expiry', async ({ page }) => {
+    await openGeneral(page);
+    await page.goBack();
+    await expect(generalLink(page)).toBeVisible();
+    const root = await historyEntry(page);
+    const restore = await holdQuickLogCorrection(page, 1);
+    expect(await historyEntry(page)).toMatchObject({ depth: -1 });
+
+    await generalLink(page).click();
+    await expect(generalHeading(page)).toHaveCount(0);
+    await page.clock.fastForward(1001);
+    await expect(generalHeading(page)).toBeVisible();
+    expect(await restore.evaluate(run => run(false))).toBe(true);
+    expect(await historyEntry(page)).toMatchObject({
+        view: 'settings',
+        depth: 1,
+        cat: 'general',
+        rootBackstop: root.rootBackstop,
+    });
+    await page.getByRole('button', { name: /^General\s*, Back$/ }).click();
+    await expect(generalLink(page)).toBeVisible();
+    await expect.poll(() => historyEntry(page)).toEqual(root);
+    await page.clock.resume();
+});
+
+test('a Settings category tap supersedes an earlier Settings tab reselect during correction', async ({ page }) => {
+    await openGeneral(page);
+    await page.goBack();
+    await expect(generalLink(page)).toBeVisible();
+    const root = await historyEntry(page);
+    const restore = await holdQuickLogCorrection(page);
+    expect(await historyEntry(page)).toMatchObject({ depth: -1 });
+
+    await settings(page).click();
+    await page.getByRole('button', { name: /^Data\b/ }).click();
+    expect(await restore.evaluate(run => run(true))).toBe(true);
+    await expect(page.getByRole('heading', { name: /^Data\b/ })).toBeVisible();
+    await expect
+        .poll(() => historyEntry(page))
+        .toMatchObject({ view: 'settings', depth: 1, cat: 'data', rootBackstop: root.rootBackstop });
+    await page.getByRole('button', { name: /^Data management\s*, Back$/ }).click();
+    await expect(generalLink(page)).toBeVisible();
+    await expect.poll(() => historyEntry(page)).toEqual(root);
+    await page.clock.resume();
 });
