@@ -362,10 +362,15 @@ test('scrolling Quick Log leaves the underlying mobile dock visible and tappable
     await route.click();
     await dialog.getByRole('button', { name: /^Usage & dosage/ }).click();
     const scroller = dialog.locator('[data-prompt-area]');
-    await scroller.evaluate(el => {
-        el.scrollTop = 220;
-        el.dispatchEvent(new Event('scroll'));
-    });
+    // Drive two distinct scroll positions >24px apart away from top/bottom bounds
+    // so a global scroll listener would have hidden the underlying dock.
+    for (const top of [100, 220]) {
+        await scroller.evaluate((el, y) => {
+            el.scrollTop = y;
+            el.dispatchEvent(new Event('scroll'));
+        }, top);
+        await expect.poll(() => scroller.evaluate(el => el.scrollTop)).toBeGreaterThanOrEqual(top - 2);
+    }
     await dialog.getByRole('button', { name: 'Cancel', exact: true }).first().click();
     await expect(dialog).toHaveCount(0);
 
@@ -442,4 +447,178 @@ test('Escape returns focus to the FAB even when pointer activation did not move 
     await page.keyboard.press('Escape');
     await expect(sheet(page)).toHaveCount(0);
     await expect(fab).toBeFocused();
+});
+
+test('a completed Weight save navigates underneath Quick Log without discarding its dose draft', async ({ page }) => {
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Settings', exact: true }).click();
+    await page.getByRole('button', { name: /^General/ }).click();
+    await page.getByRole('button', { name: /^Weight/ }).click();
+    const weightInput = page.getByRole('spinbutton', { name: 'Weight', exact: true });
+    await weightInput.fill('73.5');
+
+    const release = await page.evaluateHandle(async lock => {
+        let finish!: () => void;
+        const held = new Promise<void>(resolve => {
+            finish = resolve;
+        });
+        await new Promise<void>(ready => {
+            void navigator.locks.request(lock, async () => {
+                ready();
+                await held;
+            });
+        });
+        return finish;
+    }, WEB_STORE_LOCK);
+    const dialog = sheet(page);
+    try {
+        await page.getByRole('button', { name: 'Save', exact: true }).click();
+        await launcher(page).click();
+        await expect(dialog).toBeVisible();
+        await dialog.getByRole('textbox', { name: 'Dose (mg)', exact: true }).fill('8');
+    } finally {
+        await release.evaluate(unlock => unlock());
+    }
+
+    // Weight saved and navigated back to General while Quick Log kept its draft intact.
+    await expect.poll(() => page.evaluate(() => localStorage.getItem('hrt-weight'))).toBe('73.5');
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByRole('textbox', { name: 'Dose (mg)', exact: true })).toHaveValue('8');
+    await dialog.locator('button[type="submit"]').click();
+    await expect(dialog).toHaveCount(0);
+    await expect(page.getByRole('heading', { name: /^General\b/ })).toBeVisible();
+    expect(await events(page)).toMatchObject([{ doseMG: 8 }]);
+});
+
+test('a rejected two-entry Back during a Quick Log save keeps Weight and its draft intact', async ({ page }) => {
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Settings', exact: true }).click();
+    await page.getByRole('button', { name: /^General/ }).click();
+    await page.getByRole('button', { name: /^Weight/ }).click();
+    const weightInput = page.getByRole('spinbutton', { name: 'Weight', exact: true });
+    await weightInput.fill('73.5');
+
+    await launcher(page).click();
+    const dialog = sheet(page);
+    const amount = dialog.getByRole('textbox', { name: 'Dose (mg)', exact: true });
+    await amount.fill('3');
+    const release = await page.evaluateHandle(async lock => {
+        let finish!: () => void;
+        const held = new Promise<void>(resolve => {
+            finish = resolve;
+        });
+        await new Promise<void>(ready => {
+            void navigator.locks.request(lock, async () => {
+                ready();
+                await held;
+            });
+        });
+        return finish;
+    }, WEB_STORE_LOCK);
+    try {
+        await dialog.locator('button[type="submit"]').click();
+        await expect(dialog.locator('button[type="submit"]')).toBeDisabled();
+        await page.evaluate(() => window.history.go(-2));
+        await expect(dialog).toBeVisible();
+        await expect(amount).toHaveValue('3');
+    } finally {
+        await release.evaluate(unlock => unlock());
+    }
+    await expect(dialog).toHaveCount(0);
+    await expect(weightInput).toBeVisible();
+    await expect(weightInput).toHaveValue('73.5');
+    expect(await events(page)).toMatchObject([{ doseMG: 3 }]);
+});
+
+test('browser Back dismisses a Quick Log nested confirmation and menu before closing the sheet', async ({ page }) => {
+    const dialog = await openSheet(page);
+    const amount = dialog.getByRole('textbox', { name: 'Dose (mg)', exact: true });
+    await amount.fill('8');
+    const load = dialog.getByRole('button', { name: 'Load template' });
+    await load.click();
+    await dialog.getByRole('button', { name: 'Delete ' + template.name }).click();
+    const question = dialog.getByRole('group', { name: 'Delete this template?' });
+    await expect(question).toBeVisible();
+
+    await page.goBack();
+    await expect(question).toHaveCount(0);
+    await expect(dialog).toBeVisible();
+    await expect(amount).toHaveValue('8');
+
+    await page.goBack();
+    await expect(load).toHaveAttribute('aria-expanded', 'false');
+    await expect(dialog).toBeVisible();
+    await expect(amount).toHaveValue('8');
+
+    await page.goBack();
+    await expect(dialog).toHaveCount(0);
+});
+
+test('opening and canceling Quick Log preserves an existing Forward route and stale Forward keeps page prompts intact', async ({
+    page,
+}) => {
+    // 1) Forward route preservation on depth > 0 (General -> Weight -> Back -> Quick Log -> Cancel -> Forward)
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Settings', exact: true }).click();
+    await page.getByRole('button', { name: /^General/ }).click();
+    await page.getByRole('button', { name: /^Weight/ }).click();
+    await expect(page.getByRole('spinbutton', { name: 'Weight', exact: true })).toBeVisible();
+    await page.goBack();
+    await expect(page.getByRole('heading', { name: /^General\b/ })).toBeVisible();
+
+    await launcher(page).click();
+    await expect(sheet(page)).toBeVisible();
+    await sheet(page).getByRole('button', { name: 'Cancel', exact: true }).first().click();
+    await expect(sheet(page)).toHaveCount(0);
+    await page.goForward();
+    await expect(page.getByRole('spinbutton', { name: 'Weight', exact: true })).toBeVisible();
+
+    // 2) Stale Forward at root depth keeps an active History confirmation prompt intact
+    await page.getByRole('button', { name: 'History', exact: true }).click();
+    const main = page.getByRole('main');
+    await main.getByRole('button', { name: 'Add dose', exact: true }).first().click();
+    await main.getByRole('button', { name: 'Load template' }).click();
+    await main.getByRole('button', { name: 'Delete ' + template.name }).click();
+    const pagePrompt = main.getByRole('group', { name: 'Delete this template?' });
+    await expect(pagePrompt).toBeVisible();
+
+    await launcher(page).focus();
+    await launcher(page).click();
+    await expect(sheet(page)).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(sheet(page)).toHaveCount(0);
+    await expect(pagePrompt).toBeVisible();
+
+    await page.goForward();
+    await expect(sheet(page)).toHaveCount(0);
+    await expect(pagePrompt).toBeVisible();
+});
+
+test('enlarged Quick Log prompt in a very short viewport reveals the initially focused action inside the scroll pane', async ({
+    page,
+}) => {
+    await page.setViewportSize({ width: 320, height: 420 });
+    const dialog = await openSheet(page);
+    await page.evaluate(() => (document.documentElement.style.fontSize = '32px'));
+    const route = dialog.getByRole('button', { name: /^Route / });
+    await route.click();
+    await dialog.getByRole('option', { name: 'Injection', exact: true }).click();
+    await route.click();
+    await dialog.getByRole('button', { name: /^Usage & dosage/ }).click();
+    const reference = dialog.getByRole('link', { name: 'Injectable E2 simulator (English)' });
+    await reference.scrollIntoViewIfNeeded();
+    await reference.click();
+
+    const scroller = dialog.locator('[data-prompt-area]');
+    const okBtn = scroller.getByRole('group', { name: /transfemscience\.org/ }).getByRole('button', {
+        name: 'OK',
+        exact: true,
+    });
+    await expect(okBtn).toBeFocused();
+    await expect
+        .poll(async () => {
+            const [sBox, bBox] = await Promise.all([scroller.boundingBox(), okBtn.boundingBox()]);
+            return !!sBox && !!bBox && bBox.y >= sBox.y - 2 && bBox.y + bBox.height <= sBox.y + sBox.height + 2;
+        })
+        .toBe(true);
 });

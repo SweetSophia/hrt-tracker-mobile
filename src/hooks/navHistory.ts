@@ -44,12 +44,14 @@ export const navDepth = (): number => readNavEntry()?.depth ?? 0;
 let shownDepth = navDepth();
 let leftDepth = shownDepth;
 let shownOverlay: NavEntry['overlay'] = readNavEntry()?.overlay;
-let leftOverlay: NavEntry['overlay'];
-let overlayPopBlocked = false;
+let overlayHistoryEvent = false;
 
 let activeOverlayHandler: (() => boolean) | null = null;
+let overlayBase: NavEntry | null = null;
 let pendingOverlayStepBack = false;
 let overlayStepTimer = 0;
+let bouncingOverlay = false;
+let bounceTimer = 0;
 let queuedStepBack = 0;
 
 export const pushNavEntry = (
@@ -70,23 +72,23 @@ export const replaceNavEntry = (view: ViewKey, depth: number, cat?: string) => {
     shownOverlay = undefined;
 };
 
-const pushQuickLogOverlay = () => {
-    const base = readNavEntry();
-    const view = base?.view ?? 'home';
-    const depth = (base?.depth ?? 0) + 1;
-    pushNavEntry(view, depth, base?.cat, base?.under, 'quick-log');
+const pushOverlayFromBase = (base: NavEntry | null) => {
+    const target = base ?? { hrtNav: 1 as const, view: 'home' as ViewKey, depth: 0 };
+    overlayBase = { hrtNav: 1, view: target.view, depth: target.depth, cat: target.cat, under: target.under };
+    pushNavEntry(target.view, target.depth + 1, target.cat, target.under, 'quick-log');
 };
 
 /** The depth of the entry the latest popstate moved away from. */
 export const depthLeft = () => leftDepth;
 
-/** Whether the latest popstate left a modal overlay entry rather than changing page. */
-export const wasOverlayPop = () => leftOverlay === 'quick-log';
+/**
+ * Whether the latest popstate belongs exclusively to modal overlay history
+ * handling (user Back/Forward intercepted by the overlay, an overlay close
+ * pop, a bounce return, or either leg of stepping off a stale overlay entry).
+ */
+export const isOverlayHistoryEvent = () => overlayHistoryEvent;
 
-/** Whether the latest popstate was refused by an active modal overlay (e.g. pending save). */
-export const wasOverlayPopBlocked = () => overlayPopBlocked;
-
-export const isOverlaySteppingBack = () => pendingOverlayStepBack;
+export const isOverlaySteppingBack = () => pendingOverlayStepBack || bouncingOverlay;
 
 // A step back lands a moment later, on popstate, and until it does the
 // current entry still reads as the page being left. A second tap on a back
@@ -97,22 +99,41 @@ export const isOverlaySteppingBack = () => pendingOverlayStepBack;
 let traversing = false;
 let traverseTimer = 0;
 window.addEventListener('popstate', () => {
+    const prevDepth = shownDepth;
     const prevOverlay = shownOverlay;
+    const wasProgrammatic = traversing;
     const current = readNavEntry();
     traversing = false;
     window.clearTimeout(traverseTimer);
-    leftDepth = shownDepth;
-    leftOverlay = prevOverlay;
+    leftDepth = prevDepth;
     shownDepth = navDepth();
     shownOverlay = current?.overlay;
-    overlayPopBlocked = false;
+    overlayHistoryEvent = false;
 
+    // 1) Return leg of bouncing a user Back/Forward straight back to the active entry.
+    if (bouncingOverlay) {
+        bouncingOverlay = false;
+        window.clearTimeout(bounceTimer);
+        overlayHistoryEvent = true;
+        if (queuedStepBack > 0) {
+            const steps = queuedStepBack;
+            queuedStepBack = 0;
+            stepBack(steps);
+        }
+        return;
+    }
+
+    // 2) Return leg of popping our own root overlay entry or stepping off a stale Forward entry.
     if (pendingOverlayStepBack) {
         pendingOverlayStepBack = false;
         window.clearTimeout(overlayStepTimer);
+        overlayHistoryEvent = true;
         if (activeOverlayHandler) {
-            // Reopened (or remounted) while the previous overlay pop was in flight.
-            pushQuickLogOverlay();
+            if (navDepth() === 0 && current?.overlay !== 'quick-log') {
+                pushOverlayFromBase(current);
+            } else if (current && current.overlay !== 'quick-log') {
+                overlayBase = { ...current };
+            }
             queuedStepBack = 0;
             return;
         }
@@ -124,17 +145,56 @@ window.addEventListener('popstate', () => {
         return;
     }
 
-    if (prevOverlay === 'quick-log' && current?.overlay !== 'quick-log' && activeOverlayHandler) {
-        const dismissed = activeOverlayHandler();
-        if (!dismissed) {
-            overlayPopBlocked = true;
-            pushQuickLogOverlay();
+    // 3) Programmatic route navigation (e.g. a completed Weight save calling onBack()
+    // behind an open Quick Log sheet): let the underlying page navigate normally
+    // without dismissing the modal or discarding its draft.
+    if (wasProgrammatic) {
+        if (activeOverlayHandler) {
+            queueMicrotask(() => {
+                if (!activeOverlayHandler || pendingOverlayStepBack || bouncingOverlay) return;
+                const landed = readNavEntry();
+                if (landed && landed.depth === 0 && landed.overlay !== 'quick-log') {
+                    pushOverlayFromBase(landed);
+                } else if (landed && landed.overlay !== 'quick-log') {
+                    overlayBase = { ...landed };
+                }
+            });
         }
         return;
     }
 
-    // Browser Forward landed on a closed Quick Log overlay entry; step back off it.
-    if (current?.overlay === 'quick-log' && !activeOverlayHandler) {
+    // 4) User browser Back/Forward while Quick Log is open.
+    if (activeOverlayHandler) {
+        overlayHistoryEvent = true;
+        const delta = prevDepth - shownDepth;
+        if (prevOverlay === 'quick-log') {
+            // Root overlay entry (pushed only at depth 0 so Back cannot leave the site).
+            const dismissed = delta > 0 ? activeOverlayHandler() : false;
+            if (!dismissed) {
+                // Pending save, nested confirmation, or Forward: restore the exact active overlay entry.
+                pushOverlayFromBase(overlayBase);
+            }
+            return;
+        }
+        // At depth > 0 Quick Log did not push a history entry (preserving any Forward branch).
+        // Bounce straight back to the exact departed entry before/while handling dismissal.
+        if (delta !== 0) {
+            bouncingOverlay = true;
+            bounceTimer = window.setTimeout(() => {
+                bouncingOverlay = false;
+                queuedStepBack = 0;
+            }, 1000);
+            window.history.go(delta);
+        }
+        if (delta > 0) {
+            activeOverlayHandler();
+        }
+        return;
+    }
+
+    // 5) Browser Forward landed on a closed root Quick Log overlay entry; step back off it.
+    if (current?.overlay === 'quick-log') {
+        overlayHistoryEvent = true;
         pendingOverlayStepBack = true;
         overlayStepTimer = window.setTimeout(() => {
             pendingOverlayStepBack = false;
@@ -144,19 +204,33 @@ window.addEventListener('popstate', () => {
 });
 
 /**
- * Gives a modal overlay its own history entry so browser Back dismisses the
- * overlay without navigating the underlying page or discarding its draft.
- * `onBackPop` returns true when dismissal was accepted, or false to keep the
- * overlay open (e.g. while a save is pending).
+ * Coordinates browser Back/Forward with a modal overlay without losing the
+ * underlying page's draft or Forward stack:
+ * - At depth > 0, avoids pushState so existing Forward branches and background
+ *   programmatic route steps stay untouched, bouncing user Back/Forward straight
+ *   back to the exact departed entry.
+ * - At depth 0, pushes a guard entry so browser Back cannot exit the app.
+ * `onBackPop` returns true when the overlay closed, or false when it stayed open
+ * (e.g. a nested confirmation handled Back first, or a save is pending).
  */
 export const acquireOverlayHistory = (onBackPop: () => boolean): (() => void) => {
     activeOverlayHandler = onBackPop;
-    if (!pendingOverlayStepBack && readNavEntry()?.overlay !== 'quick-log') {
-        pushQuickLogOverlay();
+    const current = readNavEntry();
+    if (!pendingOverlayStepBack && !bouncingOverlay) {
+        if (current?.overlay === 'quick-log') {
+            if (!overlayBase) overlayBase = { ...current, depth: Math.max(0, current.depth - 1), overlay: undefined };
+        } else if ((current?.depth ?? 0) === 0) {
+            pushOverlayFromBase(current);
+        } else {
+            overlayBase = current ? { ...current } : null;
+        }
     }
     return () => {
-        if (activeOverlayHandler === onBackPop) activeOverlayHandler = null;
-        if (!pendingOverlayStepBack && readNavEntry()?.overlay === 'quick-log') {
+        if (activeOverlayHandler === onBackPop) {
+            activeOverlayHandler = null;
+            overlayBase = null;
+        }
+        if (!pendingOverlayStepBack && !bouncingOverlay && readNavEntry()?.overlay === 'quick-log') {
             pendingOverlayStepBack = true;
             overlayStepTimer = window.setTimeout(() => {
                 pendingOverlayStepBack = false;
@@ -170,7 +244,7 @@ export const acquireOverlayHistory = (onBackPop: () => boolean): (() => void) =>
 /** Go back `steps` entries, unless a step back is already on its way. Returns whether it went. */
 export const stepBack = (steps = 1): boolean => {
     if (traversing || steps < 1) return false;
-    if (pendingOverlayStepBack) {
+    if (pendingOverlayStepBack || bouncingOverlay) {
         queuedStepBack = Math.max(queuedStepBack, steps);
         return true;
     }

@@ -419,13 +419,13 @@ const Home: React.FC<HomeProps> = ({
                                 <div className="glass-lens glass-lens-hero p-5 sm:p-6">
                                     {/* Title row. The whole title unfolds the explainer under
                     it, not just the 13px icon after it. */}
-                                    <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 mb-4">
+                                    <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 mb-4">
                                         <button
                                             type="button"
                                             onClick={() => setIsEstimateInfoOpen(open => !open)}
                                             aria-expanded={isEstimateInfoOpen}
                                             aria-controls="estimate-explainer"
-                                            className={`tap-target group inline-flex min-w-0 items-center gap-1.5 text-left text-sm ${isEstimateInfoOpen ? 'text-[var(--text)]' : muted} hover:text-[var(--text)]`}
+                                            className={`touch-box group inline-flex min-w-0 items-center gap-1.5 text-left text-sm ${isEstimateInfoOpen ? 'text-[var(--text)]' : muted} hover:text-[var(--text)]`}
                                             title={t('status.read_me')}
                                         >
                                             <span className="truncate">{t('status.estimate')}</span>
@@ -444,7 +444,7 @@ const Home: React.FC<HomeProps> = ({
                                                     }
                                                     onNavigateToShare();
                                                 }}
-                                                className={`${muted} tap-target inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1 -mr-2 text-xs font-medium hover:text-[var(--text)] hover:bg-[var(--surface-hover)]`}
+                                                className={`${muted} touch-box inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1 -mr-2 text-xs font-medium hover:text-[var(--text)] hover:bg-[var(--surface-hover)]`}
                                                 title={shareCopy.modalDescription}
                                             >
                                                 <Share size={14} strokeWidth={1.75} />

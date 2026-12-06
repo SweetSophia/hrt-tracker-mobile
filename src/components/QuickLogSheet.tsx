@@ -1,7 +1,7 @@
 import React, { useId, useLayoutEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { DoseEvent } from '../../logic';
-import { appBackOwners } from '../application/backNavigation';
+import { appBackOwners, BACK_PRIORITY } from '../application/backNavigation';
 import { acquireOverlayHistory } from '../hooks/navHistory';
 import { useLauncherShortcutBlocker } from '../hooks/useLauncherShortcut';
 import { NativeBackScope } from '../hooks/useNativeBackOwner';
@@ -91,6 +91,11 @@ const QuickLogSheet: React.FC<QuickLogSheetProps> = ({
 
         const releaseHistory = acquireOverlayHistory(() => {
             if (savingRef.current) return false;
+            // Honor nested modal owners (confirmation prompt, open selector) before closing the sheet.
+            if (appBackOwners.hasActiveOwner(BACK_PRIORITY.modal + BACK_PRIORITY.input)) {
+                appBackOwners.handle();
+                return false;
+            }
             flushSync(() => onCloseRef.current());
             return true;
         });

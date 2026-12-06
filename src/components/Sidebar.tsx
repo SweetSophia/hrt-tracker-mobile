@@ -207,7 +207,7 @@ const Sidebar: React.FC<SidebarProps> = ({
                 </div>
 
                 {onQuickLog && (
-                    <div className="p-3 pt-2 border-t-(length:--hairline) border-[var(--border)]">
+                    <div className="px-3 pt-2 pb-[calc(0.75rem+env(safe-area-inset-bottom,0px))] border-t-(length:--hairline) border-[var(--border)]">
                         <button
                             type="button"
                             onClick={e => {

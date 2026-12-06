@@ -87,3 +87,67 @@ test('unchecked History selection control meets 3:1 non-text contrast on the lig
     });
     expect(ratio).toBeGreaterThanOrEqual(3);
 });
+
+test('saving a separate dose via Quick Log preserves an open History draft and closing an out-of-filter row retains focus', async ({
+    page,
+    context,
+}) => {
+    const oral = { id: 'existing-oral', route: 'oral', ester: 'EV', timeH: nowHours() - 1, doseMG: 1, extras: {} };
+    const sublingual = { ...oral, id: 'existing-sublingual', route: 'sublingual', timeH: nowHours() - 2 };
+    await seedStorage(context, baseStorage({ 'hrt-events': JSON.stringify([oral, sublingual]) }));
+    await page.goto('/');
+    await page.getByRole('button', { name: 'History', exact: true }).click();
+
+    const oralRow = page.locator('[data-event-id="existing-oral"]');
+    await oralRow.locator('> button').click();
+    const amount = oralRow.getByLabel('Dose (mg)', { exact: true });
+    await amount.fill('7');
+
+    // Switch filter to Sublingual, then log a separate dose of 3 via Quick Log.
+    await page.getByRole('button', { name: 'Sublingual', exact: true }).click();
+    await page.getByRole('button', { name: 'Quick log dose', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: 'Add dose', exact: true });
+    await dialog.getByRole('textbox', { name: 'Dose (mg)', exact: true }).fill('3');
+    await dialog.locator('button[type="submit"]').click();
+    await expect(dialog).toHaveCount(0);
+
+    // Open History editor kept its unsaved draft of 7 and stored records have original 1 + new 3.
+    await expect(amount).toBeVisible();
+    await expect(amount).toHaveValue('7');
+    const stored: DoseEventFixture[] = await page.evaluate(() =>
+        JSON.parse(localStorage.getItem('hrt-events') ?? '[]'),
+    );
+    expect(stored.find(e => e.id === 'existing-oral')?.doseMG).toBe(1);
+    expect(stored.filter(e => e.doseMG === 3)).toHaveLength(1);
+
+    // Closing the out-of-filter row by keyboard focuses a surviving mounted control rather than BODY.
+    const cancelFooter = oralRow.getByRole('button', { name: 'Cancel', exact: true }).last();
+    await cancelFooter.focus();
+    await page.keyboard.press('Enter');
+    await expect(oralRow).toHaveCount(0);
+    const activeTag = await page.evaluate(() => document.activeElement?.tagName);
+    expect(activeTag).not.toBe('BODY');
+});
+
+test('History selected checkbox paints distinct forced-colors fill and checkmark', async ({ page, context }) => {
+    await page.emulateMedia({ forcedColors: 'active' });
+    const oral = { id: 'existing-oral', route: 'oral', ester: 'EV', timeH: nowHours() - 1, doseMG: 1, extras: {} };
+    await seedStorage(context, baseStorage({ 'app-theme': 'light', 'hrt-events': JSON.stringify([oral]) }));
+    await page.goto('/');
+    await page.getByRole('button', { name: 'History', exact: true }).click();
+    await page.getByRole('button', { name: 'Select', exact: true }).click();
+
+    const rowBtn = page.locator('[data-event-id="existing-oral"] > button');
+    await rowBtn.focus();
+    await page.keyboard.press('Space');
+    const dot = rowBtn.locator('.check-dot');
+    await expect(dot).toHaveAttribute('data-checked', 'true');
+    await expect
+        .poll(() =>
+            dot.evaluate(el => {
+                const tick = el.querySelector('.tick-draw')!;
+                return getComputedStyle(el).backgroundColor !== getComputedStyle(tick).color;
+            }),
+        )
+        .toBe(true);
+});

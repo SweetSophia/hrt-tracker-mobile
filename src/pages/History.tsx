@@ -1,6 +1,6 @@
 import { NativeBackScope, useNativeBackOwner } from '../hooks/useNativeBackOwner';
 import { useMounted } from '../hooks/useMounted';
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { AddCancelLabel } from '../components/StableLabel';
 import PageHeader, { PAGE_COLUMN, loggingHeaderAction, loggingHeaderActionAccent } from '../components/PageHeader';
 import { Trash, Select, Repeat, ChevronDown } from '../components/icons';
@@ -187,6 +187,16 @@ const History: React.FC<HistoryProps> = ({
     // focus on the page itself, and a keyboard or screen reader that does
     // not keep its place started again from the top.
     const editingRowRef = useRef<HTMLButtonElement | null>(null);
+    const filterBarRef = useRef<HTMLDivElement | null>(null);
+    const restoreFilteredFocusRef = useRef(false);
+
+    useLayoutEffect(() => {
+        if (!restoreFilteredFocusRef.current) return;
+        restoreFilteredFocusRef.current = false;
+        const survivingRow = document.querySelector<HTMLElement>('.history-day [data-event-id] > button');
+        const activePill = filterBarRef.current?.querySelector<HTMLElement>('button[aria-pressed="true"]');
+        (survivingRow ?? activePill ?? document.getElementById('main-content'))?.focus({ preventScroll: true });
+    }, [editingId]);
 
     useEffect(() => {
         if (!saved) return;
@@ -283,9 +293,23 @@ const History: React.FC<HistoryProps> = ({
 
     // Cancel hands focus back to the row. Cancel sits at the foot of a form
     // that can run past the screen. Bring the row into view if it sits
-    // beneath the sticky headings or the bottom navigation.
-    const closeEdit = () => {
+    // beneath the sticky headings or the bottom navigation. When the row was
+    // kept mounted only because it was being edited under a different route
+    // filter, hand focus to a surviving row or the active filter pill instead
+    // of letting unmount drop focus to document.body.
+    const closeEdit = (closingEvent?: DoseEvent) => {
+        const willFilterOut =
+            activeRouteFilter !== 'all' &&
+            !!closingEvent &&
+            closingEvent.timeH <= nowH &&
+            closingEvent.route !== activeRouteFilter;
         const row = editingRowRef.current;
+        if (willFilterOut) {
+            restoreFilteredFocusRef.current = true;
+            editingRowRef.current = null;
+            setEditingId(null);
+            return;
+        }
         setEditingId(null);
         if (!row) return;
         row.focus({ preventScroll: true });
@@ -422,7 +446,9 @@ const History: React.FC<HistoryProps> = ({
                         if (isSaved) savedRowRef.current = el;
                         if (isEditing) editingRowRef.current = el;
                     }}
-                    onClick={() => (selectMode ? toggleSelected(ev.id) : setEditingId(isEditing ? null : ev.id))}
+                    onClick={() =>
+                        selectMode ? toggleSelected(ev.id) : isEditing ? closeEdit(ev) : setEditingId(ev.id)
+                    }
                     {...(selectMode
                         ? { role: 'checkbox', 'aria-checked': isSelected }
                         : { 'aria-expanded': isEditing })}
@@ -430,6 +456,7 @@ const History: React.FC<HistoryProps> = ({
                 >
                     {selectMode ? (
                         <span
+                            data-checked={isSelected ? 'true' : undefined}
                             className={`check-dot inline-flex shrink-0 items-center justify-center w-4 h-4 rounded-full border ${isSelected ? 'bg-[var(--accent)] border-[var(--accent-ink)]' : 'border-[var(--ink-rule-color)]'}`}
                         >
                             <Tick
@@ -518,7 +545,7 @@ const History: React.FC<HistoryProps> = ({
                                         markSaved(e);
                                         return true;
                                     }}
-                                    onCancel={closeEdit}
+                                    onCancel={() => closeEdit(ev)}
                                     onDelete={async id => {
                                         // The form calls onCancel after this, and the
                                         // row is going: nothing to hand focus back to.
@@ -757,7 +784,10 @@ const History: React.FC<HistoryProps> = ({
             )}
 
             {availableRoutes.length > 1 && !selectMode && (
-                <div className={`${PAGE_COLUMN} mb-3 flex items-center gap-2 overflow-x-auto scrollbar-hide py-1`}>
+                <div
+                    ref={filterBarRef}
+                    className={`${PAGE_COLUMN} mb-3 flex items-center gap-2 overflow-x-auto scrollbar-hide py-1`}
+                >
                     <button
                         type="button"
                         aria-pressed={activeRouteFilter === 'all'}

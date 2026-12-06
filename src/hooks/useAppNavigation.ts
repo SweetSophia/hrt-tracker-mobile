@@ -10,6 +10,7 @@ import { useTranslation } from '../contexts/LanguageContext';
 import { getCapabilities } from '../platform/runtime';
 import {
     depthLeft,
+    isOverlayHistoryEvent,
     isOverlaySteppingBack,
     isSteppingBack,
     navDepth,
@@ -373,6 +374,7 @@ export const useAppNavigation = (user: any, session?: UiSession, onLeaveView?: (
 
     useEffect(() => {
         const onPop = () => {
+            if (isOverlayHistoryEvent()) return;
             const entry = readNavEntry();
             // Not an entry the app wrote (left to /share) or an overlay entry.
             if (!entry || entry.overlay === 'quick-log') return;

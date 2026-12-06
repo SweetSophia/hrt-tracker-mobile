@@ -17,7 +17,15 @@ import { fill } from '../utils/regimenText';
 import { voteStatusAt } from '../../communityVote';
 import type { AndroidUpdates } from '../hooks/useAndroidUpdates';
 import type { AndroidDoseReminders } from '../hooks/useAndroidDoseReminders';
-import { navDepth, pushNavEntry, readNavEntry, replaceNavEntry, stepBack, TAB_RESELECT } from '../hooks/navHistory';
+import {
+    isOverlayHistoryEvent,
+    navDepth,
+    pushNavEntry,
+    readNavEntry,
+    replaceNavEntry,
+    stepBack,
+    TAB_RESELECT,
+} from '../hooks/navHistory';
 
 interface SettingsProps {
     androidUpdates?: AndroidUpdates;
@@ -386,6 +394,7 @@ const Settings: React.FC<SettingsProps> = ({
     // and the Settings tab tapped again while a category is open.
     useEffect(() => {
         const onPop = () => {
+            if (isOverlayHistoryEvent()) return;
             if (readNavEntry()?.view === 'settings') setMobileView(mobileViewFromHistory(showHelp));
         };
         const onReselect = (e: Event) => {
@@ -540,7 +549,7 @@ const Settings: React.FC<SettingsProps> = ({
                 />
                 {/* Only worth showing once the cats themselves are on. */}
                 {showCats && (
-                    <div className={`${rowBase} cursor-default`}>
+                    <div className={`${rowBase} flex-wrap gap-y-2 cursor-default`}>
                         <span className={rowLabel}>{t('settings.cat_style')}</span>
                         <div className="flex items-center gap-2.5">
                             {CAT_STYLE_SWATCHES.map(({ id, background }) => (

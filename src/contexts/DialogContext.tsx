@@ -12,7 +12,7 @@ import React, {
 } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from './LanguageContext';
-import { isSteppingBack, wasOverlayPop, wasOverlayPopBlocked } from '../hooks/navHistory';
+import { isOverlayHistoryEvent, isSteppingBack } from '../hooks/navHistory';
 import { PAGE_COLUMN } from '../components/PageHeader';
 
 type DialogType = 'alert' | 'confirm';
@@ -383,7 +383,16 @@ export const DialogProvider = ({ children }: { children: React.ReactNode }) => {
         const target = prompt.type === 'confirm' && prompt.options.danger ? cancelRef : okRef;
         target.current?.focus({ preventScroll: true });
         const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-        (prompt.host ?? target.current)?.scrollIntoView({ block: 'nearest', behavior: reduce ? 'auto' : 'smooth' });
+        // When an enlarged prompt is taller than its scroll pane, center the focused
+        // action directly so keyboard focus never lands below the visible clip edge.
+        const scroller = prompt.host?.closest<HTMLElement>('[data-prompt-area], .main-view');
+        const tallerThanPane =
+            !!prompt.host && !!scroller && prompt.host.getBoundingClientRect().height > scroller.clientHeight;
+        const scrollTarget = tallerThanPane ? (target.current ?? prompt.host) : (prompt.host ?? target.current);
+        scrollTarget?.scrollIntoView({
+            block: tallerThanPane ? 'center' : 'nearest',
+            behavior: reduce ? 'auto' : 'smooth',
+        });
     }, [prompt]);
 
     // Capture phase, and stopped there: the line can open inside a form that
@@ -405,8 +414,7 @@ export const DialogProvider = ({ children }: { children: React.ReactNode }) => {
     useEffect(() => {
         if (!prompt) return;
         const onPop = () => {
-            if (wasOverlayPopBlocked()) return;
-            if (wasOverlayPop() && !promptRef.current?.inModal) return;
+            if (isOverlayHistoryEvent() || promptRef.current?.inModal) return;
             if (ownStepPendingRef.current) {
                 ownStepPendingRef.current = false;
                 return;

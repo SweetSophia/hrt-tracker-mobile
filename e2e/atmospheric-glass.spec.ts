@@ -134,10 +134,14 @@ test('narrow Plan delete confirmation anchors directly under the first medicatio
     await seedStorage(context, baseStorage({ 'hrt-plan': JSON.stringify(plan) }));
     await gotoApp(page);
     await page.getByRole('button', { name: /Medication plan/i }).click();
-    await page.getByRole('button', { name: /Oral estradiol valerate 1 mg/i }).click();
-    await page.getByRole('button', { name: 'Delete', exact: true }).first().click();
+    const firstRow = page.locator('.glass-lens > div').first();
+    await firstRow.getByRole('button', { name: /Oral estradiol valerate 1 mg/i }).click();
+    await firstRow.getByRole('button', { name: 'Delete', exact: true }).click();
 
-    const prompt = page.getByRole('group', { name: /Oral estradiol valerate 1 mg/i });
+    // Verify the prompt is actually anchored inside the first medication row (not the page banner)
+    // and sits above the second medication row.
+    await expect(page.locator('#prompt-slot [data-prompt]')).toHaveCount(0);
+    const prompt = firstRow.getByRole('group', { name: /Oral estradiol valerate 1 mg/i });
     const secondRow = page.getByRole('button', { name: /Oral estradiol valerate 2 mg/i });
     await expect(prompt).toBeVisible();
     const [promptBox, secondBox] = await Promise.all([prompt.boundingBox(), secondRow.boundingBox()]);
@@ -146,7 +150,10 @@ test('narrow Plan delete confirmation anchors directly under the first medicatio
     await expect(prompt).toHaveCount(0);
 });
 
-test('German Weight help copy stays inside the viewport at 320px', async ({ context, page }) => {
+test('German Weight help copy and invalid validation message stay inside the viewport at 320px', async ({
+    context,
+    page,
+}) => {
     await page.setViewportSize({ width: 320, height: 640 });
     await seedStorage(context, baseStorage({ 'hrt-lang': 'de' }));
     await page.goto('/');
@@ -157,15 +164,32 @@ test('German Weight help copy stays inside the viewport at 320px', async ({ cont
     await expect(main.getByText(/Spitzenkonzentration/)).toBeVisible();
     const descBox = (await main.getByText(/Spitzenkonzentration/).boundingBox())!;
     expect(descBox.x + descBox.width).toBeLessThanOrEqual(320);
+
+    await main.getByRole('spinbutton', { name: 'Gewicht', exact: true }).fill('1');
+    await main.getByRole('button', { name: 'Speichern', exact: true }).click();
+    const errorHelp = main.locator('#weight-help');
+    await expect(errorHelp).toContainText('20');
+    const errorBox = (await errorHelp.boundingBox())!;
+    expect(errorBox.x + errorBox.width).toBeLessThanOrEqual(320);
     await expect.poll(() => main.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
 });
 
-test('Quick Log modal honors Mono grayscale and clears filter in forced colors', async ({ context, page }) => {
+test('Quick Log modal honors Mono grayscale with a neutral scrim and clears filter in forced colors', async ({
+    context,
+    page,
+}) => {
     await seedStorage(context, baseStorage({ 'app-theme': 'mono' }));
     await gotoApp(page);
     await page.getByRole('button', { name: /Quick log dose/i }).click();
     const dialog = page.getByRole('dialog');
     await expect(dialog).toHaveCSS('filter', 'grayscale(1)');
+    const scrimRgb = await dialog.evaluate(el => {
+        const bg = getComputedStyle(el, '::backdrop').backgroundColor;
+        const m = bg.match(/\d+/g)?.map(Number) ?? [];
+        return m.slice(0, 3);
+    });
+    expect(scrimRgb[0]).toBe(scrimRgb[1]);
+    expect(scrimRgb[1]).toBe(scrimRgb[2]);
     await page.emulateMedia({ forcedColors: 'active' });
     await expect(dialog).toHaveCSS('filter', 'none');
 });
@@ -178,12 +202,14 @@ test('selected Calibration cards stay opaque with Reduce transparency and glass 
     await gotoApp(page);
     await page.getByRole('button', { name: 'Labs', exact: true }).click();
     const calBtn = page.getByRole('button', { name: /Calibration settings/i });
+    await page.mouse.move(0, 0);
     const restingBg = await calBtn.evaluate(el => getComputedStyle(el).backgroundColor);
     await calBtn.hover();
     await expect.poll(() => calBtn.evaluate(el => getComputedStyle(el).backgroundColor)).not.toBe(restingBg);
     await calBtn.click();
 
     const guideBtn = page.getByRole('button', { name: /How these methods work/i });
+    await page.mouse.move(0, 0);
     const guideRestingBg = await guideBtn.evaluate(el => getComputedStyle(el).backgroundColor);
     await guideBtn.hover();
     await expect.poll(() => guideBtn.evaluate(el => getComputedStyle(el).backgroundColor)).not.toBe(guideRestingBg);
@@ -230,4 +256,76 @@ test('landscape sidebar respects simulated horizontal safe-area insets', async (
     await expect(overviewBtn).toBeVisible();
     const box = (await overviewBtn.boundingBox())!;
     expect(box.x).toBeGreaterThanOrEqual(44);
+});
+
+test('Overview estimate explainer and Share touch targets do not overlap on narrow touch screens', async ({
+    browser,
+}) => {
+    const context = await browser.newContext({ viewport: { width: 320, height: 640 }, hasTouch: true });
+    try {
+        const dose = {
+            id: 'primary',
+            ester: 'E2',
+            route: 'oral',
+            timeH: Date.now() / 3600000 - 1,
+            doseMG: 2,
+            extras: {},
+        };
+        await seedStorage(context, baseStorage({ 'hrt-weight': '70', 'hrt-events': JSON.stringify([dose]) }));
+        const page = await context.newPage();
+        await gotoApp(page);
+        const hero = page.locator('.glass-lens-hero');
+        const estimateBtn = hero.getByRole('button', { name: /Current estimated level/i });
+        const shareBtn = hero.getByRole('button', { name: /Share/i });
+        await expect(estimateBtn).toBeVisible();
+        await expect(shareBtn).toBeVisible();
+        const [eBox, sBox] = await Promise.all([estimateBtn.boundingBox(), shareBtn.boundingBox()]);
+        expect(eBox!.height).toBeGreaterThanOrEqual(44);
+        expect(sBox!.height).toBeGreaterThanOrEqual(44);
+        const overlaps =
+            eBox!.x < sBox!.x + sBox!.width &&
+            eBox!.x + eBox!.width > sBox!.x &&
+            eBox!.y < sBox!.y + sBox!.height &&
+            eBox!.y + eBox!.height > sBox!.y;
+        expect(overlaps).toBe(false);
+        await estimateBtn.tap();
+        await expect(estimateBtn).toHaveAttribute('aria-expanded', 'true');
+        await expect(page.locator('#estimate-explainer')).toHaveAttribute('data-open', 'true');
+    } finally {
+        await context.close();
+    }
+});
+
+test('Ukrainian Plan confirmation action labels stay unclipped inside the row at 200% text on 320px', async ({
+    context,
+    page,
+}) => {
+    await page.setViewportSize({ width: 320, height: 640 });
+    const plan = [1, 2].map(mg => ({
+        id: `plan-${mg}`,
+        route: 'oral',
+        ester: 'EV',
+        doseMG: mg,
+        everyDays: 1,
+        timesPerDay: 1,
+        extras: {},
+    }));
+    await seedStorage(context, baseStorage({ 'hrt-lang': 'uk', 'hrt-plan': JSON.stringify(plan) }));
+    await page.goto('/');
+    await page.getByRole('button', { name: /План прийому/ }).click();
+    await page.evaluate(() => (document.documentElement.style.fontSize = '32px'));
+    const firstRow = page.locator('.glass-lens > div').first();
+    await firstRow.locator('> button').click();
+    await firstRow.getByRole('button', { name: 'Видалити', exact: true }).click();
+    const prompt = firstRow.locator('.inline-prompt');
+    await expect(prompt).toBeVisible();
+    const pBox = (await prompt.boundingBox())!;
+    for (const label of ['Залишити', 'Видалити']) {
+        const btn = prompt.getByRole('button', { name: label, exact: true });
+        await btn.scrollIntoViewIfNeeded();
+        const bBox = (await btn.boundingBox())!;
+        expect(bBox.x).toBeGreaterThanOrEqual(pBox.x - 1);
+        expect(bBox.x + bBox.width).toBeLessThanOrEqual(pBox.x + pBox.width + 1);
+        await btn.click({ trial: true });
+    }
 });

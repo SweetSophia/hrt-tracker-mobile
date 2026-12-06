@@ -285,6 +285,20 @@ const DoseForm: React.FC<DoseFormProps> = ({
         }
     };
 
+    // Key on the edited record's values rather than object identity so unrelated
+    // snapshot refreshes (e.g. saving a separate Quick Log dose) do not reset
+    // an open draft, while real changes to this record still reinitialize it.
+    const eventEditKey = eventToEdit
+        ? JSON.stringify([
+              eventToEdit.id,
+              eventToEdit.timeH,
+              eventToEdit.route,
+              eventToEdit.ester,
+              eventToEdit.doseMG,
+              Object.entries(eventToEdit.extras).sort(([a], [b]) => a.localeCompare(b)),
+          ])
+        : null;
+
     // Prefill when the edited record changes and keep an open draft through language changes.
     useEffect(() => {
         isInitializingRef.current = true;
@@ -401,7 +415,8 @@ const DoseForm: React.FC<DoseFormProps> = ({
             isInitializingRef.current = false;
         }, 0);
         return () => clearTimeout(timer);
-    }, [eventToEdit]); // Removed isOpen dependency as component mounts only when needed
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [eventEditKey]); // Removed isOpen dependency as component mounts only when needed
 
     const handleRawChange = (val: string) => {
         setRawDose(val);

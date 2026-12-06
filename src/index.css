@@ -227,10 +227,16 @@ html {
 }
 
 /* Black & white theme — light palette rendered fully grayscale, including
-   top-layer modal dialogs which escape html's root filter in Chromium. */
+   top-layer modal dialogs and their backdrop scrim, which escape html's filter. */
+html.mono {
+    --scrim: rgba(0, 0, 0, 0.36);
+}
 html.mono,
 html.mono dialog.crystal-sheet {
     filter: grayscale(1);
+}
+html.mono dialog.crystal-sheet::backdrop {
+    background-color: rgba(0, 0, 0, 0.36);
 }
 
 /* Apple draws SF Pro Text for UI copy and SF Pro Display from 20px up.
@@ -336,6 +342,9 @@ h1.font-sans {
     min-inline-size: 48px;
     min-block-size: 48px;
 }
+:root[data-sim-touch] .touch-box {
+    min-block-size: 44px;
+}
 /* A control drawn smaller than a fingertip: the 32px header pills, a 26px
    segment. On a touch screen its hit area grows to 44px tall around it, and
    nothing moves. Any touch screen counts, a touch laptop's too. */
@@ -343,6 +352,9 @@ h1.font-sans {
     .logging-touch-target {
         min-inline-size: 48px;
         min-block-size: 48px;
+    }
+    .touch-box {
+        min-block-size: 44px;
     }
     .tap-target {
         position: relative;
@@ -527,6 +539,7 @@ select:focus-visible {
 /* Native <dialog> Elevated Crystal Sheet for 1-Tap Quick-Log */
 dialog.crystal-sheet {
     width: min(34rem, calc(100vw - min(1.5rem, 6vw)));
+    max-width: calc(100vw - min(1.5rem, 6vw));
     max-height: calc(100vh - min(2rem, 6vh));
     max-height: calc(100dvh - min(2rem, 6dvh));
     margin: auto;
@@ -540,7 +553,7 @@ dialog.crystal-sheet {
     box-shadow:
         inset 0 1px 0 var(--glass-edge-shine),
         var(--shadow-elevated);
-    overflow: hidden;
+    overflow: clip;
     overscroll-behavior: contain;
     opacity: 0;
     transform: translateY(16px) scale(0.98);
@@ -626,6 +639,20 @@ dialog.crystal-sheet[open]::backdrop {
     .switch-track:focus-visible {
         outline-color: Highlight;
         box-shadow: none;
+    }
+    .check-dot {
+        forced-color-adjust: none;
+        background-color: Canvas;
+        border-color: CanvasText;
+        color: CanvasText;
+    }
+    .check-dot[data-checked="true"] {
+        background-color: Highlight;
+        border-color: Highlight;
+        color: HighlightText;
+    }
+    .check-dot[data-checked="true"] .tick-draw {
+        color: HighlightText;
     }
     .supply-bar-fill,
     .supply-bar-fill.is-low {
@@ -1020,10 +1047,20 @@ dialog.crystal-sheet[open]::backdrop {
         display: flex;
         flex-wrap: wrap;
         justify-content: flex-end;
+        flex: 0 1 auto;
         max-width: 100%;
+        min-width: 0;
         gap: 0.5rem;
-        flex-shrink: 0;
         margin-inline-start: auto;
+    }
+    .inline-prompt-actions > button,
+    .inline-prompt-actions > .btn-sm {
+        max-width: 100%;
+        min-width: 0;
+        height: auto;
+        white-space: normal;
+        overflow-wrap: anywhere;
+        padding-inline: min(0.9375rem, 4vw);
     }
     .prompt-banner {
         border-bottom: var(--hairline) solid var(--border);

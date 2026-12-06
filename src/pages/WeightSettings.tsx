@@ -46,7 +46,7 @@ const WeightSettings: React.FC<WeightSettingsProps> = ({ weight, onSave, onBack 
             <form onSubmit={handleSubmit} noValidate className={`${PAGE_COLUMN} mt-4`}>
                 <div className="glass-lens p-5">
                     <div className="flex flex-wrap items-center justify-between gap-4">
-                        <div className="shrink-0">
+                        <div className="min-w-0 max-w-full">
                             <div className="flex items-end gap-2">
                                 <input
                                     type="number"
@@ -57,17 +57,17 @@ const WeightSettings: React.FC<WeightSettingsProps> = ({ weight, onSave, onBack 
                                     aria-label={t('status.weight')}
                                     aria-invalid={showError}
                                     aria-describedby="weight-help"
-                                    className="input-base text-[1.625rem] font-light tabular-nums text-[var(--text)] w-28 text-center [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+                                    className="input-base text-[1.625rem] font-light tabular-nums text-[var(--text)] w-28 min-w-0 max-w-full text-center [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
                                     placeholder="0.0"
                                     style={{ fontSize: '40px' }}
                                     autoFocus
                                 />
-                                <span className="text-sm font-medium text-[var(--text-muted)] pb-1">kg</span>
+                                <span className="shrink-0 text-sm font-medium text-[var(--text-muted)] pb-1">kg</span>
                             </div>
                             <p
                                 id="weight-help"
                                 aria-live="polite"
-                                className={`mt-2 text-xs ${showError ? 'text-[var(--danger)]' : 'text-[var(--text-muted)]'}`}
+                                className={`mt-2 text-xs leading-snug [overflow-wrap:anywhere] ${showError ? 'text-[var(--danger)]' : 'text-[var(--text-muted)]'}`}
                             >
                                 {showError ? t('error.weightRange') : `${BODY_WEIGHT_KG_MIN}–${BODY_WEIGHT_KG_MAX} kg`}
                             </p>
