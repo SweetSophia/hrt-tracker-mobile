@@ -20,23 +20,25 @@ const LanguageSettings: React.FC<LanguageSettingsProps> = ({ lang, setLang, lang
             <PageHeader onBack={onBack} title={t('drawer.lang')} />
 
             <div className={PAGE_COLUMN}>
-                {languageOptions.map(({ value, label }) => (
-                    <button
-                        key={value}
-                        onClick={() => setLang(value as Lang)}
-                        aria-pressed={lang === value}
-                        className="w-full flex items-center justify-between py-4 border-b-(length:--hairline) border-[var(--border)] last:border-b-0 text-start"
-                    >
-                        <span
-                            className={`text-sm ${
-                                lang === value ? 'font-semibold text-[var(--text)]' : 'text-[var(--text)]'
-                            }`}
+                <div className="glass-lens px-4 py-1">
+                    {languageOptions.map(({ value, label }) => (
+                        <button
+                            key={value}
+                            onClick={() => setLang(value as Lang)}
+                            aria-pressed={lang === value}
+                            className="w-full flex items-center justify-between py-4 border-b-(length:--hairline) border-[var(--border)] last:border-b-0 text-start"
                         >
-                            {label}
-                        </span>
-                        <Tick on={lang === value} />
-                    </button>
-                ))}
+                            <span
+                                className={`text-sm ${
+                                    lang === value ? 'font-semibold text-[var(--text)]' : 'text-[var(--text)]'
+                                }`}
+                            >
+                                {label}
+                            </span>
+                            <Tick on={lang === value} />
+                        </button>
+                    ))}
+                </div>
             </div>
         </div>
     );

@@ -9,8 +9,16 @@ import { flushSync } from 'react-dom';
  */
 export type ViewMove = 'push' | 'pop' | 'fade' | 'none';
 
+type ViewTransitionLike = {
+    finished: Promise<void>;
+    ready?: Promise<void>;
+    updateCallbackDone?: Promise<void>;
+    skipTransition?: () => void;
+    types?: { add: (type: string) => void };
+};
+
 type ViewTransitionDocument = Document & {
-    startViewTransition?: (update: () => void | Promise<void>) => { finished: Promise<void> };
+    startViewTransition?: (update: () => void | Promise<void>) => ViewTransitionLike;
 };
 
 /** Whether the browser animates moves itself. Elsewhere the arriving page
@@ -18,9 +26,22 @@ type ViewTransitionDocument = Document & {
 export const supportsViewTransitions =
     typeof document !== 'undefined' && typeof (document as ViewTransitionDocument).startViewTransition === 'function';
 
+type PendingMove = { apply: () => void; transition?: ViewTransitionLike };
+const pendingMoves = new Set<PendingMove>();
+let activeMove: PendingMove | undefined;
+
+function applyPendingMoves(through?: PendingMove) {
+    for (const move of pendingMoves) {
+        pendingMoves.delete(move);
+        move.apply();
+        if (move === through) break;
+    }
+}
+
 /**
- * Applies a change of view as a move. The page area is captured on its own
- * (`.main-view`), so the sidebar and the bottom bar stay out of it. With
+ * Applies a change of view as a move at the root level so the atmospheric
+ * canvas, blurred glass surfaces, and floating chrome stay composited across
+ * every frame without solid-color flashes or backdrop-root resets. With
  * reduced motion, or without view transitions, the change just happens.
  * `settle` runs once the arriving page has rendered in full inside the move
  * (a chart that measures itself has grown), for a scroll that needs the
@@ -33,20 +54,39 @@ export function runViewMove(move: ViewMove, apply: () => void, settle?: () => vo
         !doc.startViewTransition ||
         window.matchMedia('(prefers-reduced-motion: reduce)').matches
     ) {
+        if (activeMove) {
+            activeMove.transition?.skipTransition?.();
+            activeMove = undefined;
+            delete doc.documentElement.dataset.move;
+        }
+        applyPendingMoves();
         apply();
         return;
     }
     const root = document.documentElement;
     root.dataset.move = move;
-    // The update stays synchronous. The browser draws no frame until it
-    // returns, so waiting for one in here (to let the page settle) held the
-    // old page frozen until the move timed out, four seconds later. flushSync
-    // has already run every render the page asks for as it lays itself out.
+    const request: PendingMove = { apply };
+    pendingMoves.add(request);
+    activeMove = request;
     const transition = doc.startViewTransition(() => {
-        flushSync(apply);
-        settle?.();
+        // Back and Forward can both be accepted while the outgoing form is
+        // still mounted. Keep it mounted until an update is delivered. A
+        // skipped callback may arrive late, so commit in acceptance order.
+        if (!pendingMoves.has(request)) return;
+        flushSync(() => applyPendingMoves(request));
+        if (activeMove === request) settle?.();
     });
-    transition.finished.finally(() => {
-        if (root.dataset.move === move) delete root.dataset.move;
-    });
+    // Skipping the animation rejects ready even when the update succeeds.
+    void transition.ready?.catch(() => undefined);
+    // Both native promises can reject for one callback failure. Report the
+    // original exception once, including on engines with lazy promises.
+    void (transition.updateCallbackDone ?? transition.finished).catch(error => window.reportError(error));
+    request.transition = transition;
+    function clear() {
+        if (activeMove !== request) return;
+        activeMove = undefined;
+        delete root.dataset.move;
+    }
+    transition.types?.add(move);
+    void transition.finished.then(clear, clear);
 }

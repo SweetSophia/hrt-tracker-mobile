@@ -1,4 +1,4 @@
-import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight } from './icons';
 import { useEscapeLayer } from './CustomSelect';
 import { useTranslation } from '../contexts/LanguageContext';
@@ -17,6 +17,8 @@ interface DateTimePickerProps {
      *  line under what was pressed, with Cancel and OK. */
     inline?: boolean;
     maxYear?: number;
+    /** Reports uncommitted text typed in the year/hour/minute fields before blur or Enter. */
+    onPendingDraftChange?: (hasPendingDraft: boolean) => void;
 }
 
 const MIN_YEAR = 2015;
@@ -52,21 +54,35 @@ interface NumberPartProps {
     /** How many digits it's written with: 2 for hours and minutes, 4 for a year. */
     digits?: 2 | 4;
     onChange: (value: number) => void;
+    onDraftChange?: (hasPendingDraft: boolean) => void;
     className?: string;
 }
 
 /** A part of the date or time typed on a line: hours, minutes, the year. Arrow keys step it. */
-const NumberPart: React.FC<NumberPartProps> = ({ label, value, min = 0, max, digits = 2, onChange, className }) => {
+const NumberPart: React.FC<NumberPartProps> = ({
+    label,
+    value,
+    min = 0,
+    max,
+    digits = 2,
+    onChange,
+    onDraftChange,
+    className,
+}) => {
     const [draft, setDraft] = useState<string | null>(null);
+    const updateDraft = (next: string | null) => {
+        setDraft(next);
+        onDraftChange?.(next !== null);
+    };
     const commit = (text: string) => {
         const n = parseInt(text, 10);
         if (!Number.isNaN(n)) onChange(Math.max(min, Math.min(max, n)));
-        setDraft(null);
+        updateDraft(null);
     };
     // Left half typed: an hour or a minute is a number already ("5"), but a
     // year isn't until it has all four digits, so "20" goes back to the year
     // it was rather than being pushed up to the first one allowed.
-    const finish = (text: string) => (digits === 4 && text.length < 4 ? setDraft(null) : commit(text));
+    const finish = (text: string) => (digits === 4 && text.length < 4 ? updateDraft(null) : commit(text));
     return (
         <input
             type="text"
@@ -77,8 +93,8 @@ const NumberPart: React.FC<NumberPartProps> = ({ label, value, min = 0, max, dig
             onFocus={e => e.currentTarget.select()}
             onChange={e => {
                 const text = e.target.value.replace(/\D/g, '');
-                setDraft(text);
                 if (text.length === digits) commit(text);
+                else updateDraft(text);
             }}
             onBlur={() => draft !== null && finish(draft)}
             onKeyDown={e => {
@@ -88,7 +104,7 @@ const NumberPart: React.FC<NumberPartProps> = ({ label, value, min = 0, max, dig
                     // Hours and minutes go round; a year stops at its ends.
                     const next = value + step;
                     onChange(digits === 4 ? Math.max(min, Math.min(max, next)) : (next + max + 1) % (max + 1));
-                    setDraft(null);
+                    updateDraft(null);
                 } else if (e.key === 'Enter') {
                     e.preventDefault();
                     if (draft !== null) finish(draft);
@@ -115,6 +131,7 @@ const DateTimePicker: React.FC<DateTimePickerProps> = ({
     title,
     inline = false,
     maxYear,
+    onPendingDraftChange,
 }) => {
     const { t, lang } = useTranslation();
     // A layer rather than a plain window listener: inline, the picker sits in
@@ -135,6 +152,32 @@ const DateTimePicker: React.FC<DateTimePickerProps> = ({
     const [inkKey, setInkKey] = useState(0);
     const gridRef = useRef<HTMLDivElement>(null);
     const focusDay = useRef(false);
+    const onPendingDraftChangeRef = useRef(onPendingDraftChange);
+    useLayoutEffect(() => {
+        onPendingDraftChangeRef.current = onPendingDraftChange;
+    });
+    const pendingParts = useRef({ year: false, hour: false, minute: false });
+    const setPartDraft = (part: 'year' | 'hour' | 'minute', dirty: boolean) => {
+        if (pendingParts.current[part] === dirty) return;
+        pendingParts.current[part] = dirty;
+        onPendingDraftChangeRef.current?.(
+            pendingParts.current.year || pendingParts.current.hour || pendingParts.current.minute,
+        );
+    };
+
+    useLayoutEffect(() => {
+        if (isOpen) return;
+        pendingParts.current = { year: false, hour: false, minute: false };
+        onPendingDraftChangeRef.current?.(false);
+    }, [isOpen]);
+
+    useEffect(
+        () => () => {
+            pendingParts.current = { year: false, hour: false, minute: false };
+            onPendingDraftChangeRef.current?.(false);
+        },
+        [],
+    );
 
     useEffect(() => {
         if (!isOpen) return;
@@ -261,6 +304,7 @@ const DateTimePicker: React.FC<DateTimePickerProps> = ({
                                 max={lastYear}
                                 digits={4}
                                 onChange={setYear}
+                                onDraftChange={dirty => setPartDraft('year', dirty)}
                                 className="w-14 min-h-0 py-1 text-sm"
                             />
                         </div>
@@ -338,6 +382,7 @@ const DateTimePicker: React.FC<DateTimePickerProps> = ({
                         value={selectedDate.getHours()}
                         max={23}
                         onChange={v => setTime('hour', v)}
+                        onDraftChange={dirty => setPartDraft('hour', dirty)}
                     />
                     <span className="text-[var(--text-muted)] -mx-1" aria-hidden="true">
                         :
@@ -347,6 +392,7 @@ const DateTimePicker: React.FC<DateTimePickerProps> = ({
                         value={selectedDate.getMinutes()}
                         max={59}
                         onChange={v => setTime('minute', v)}
+                        onDraftChange={dirty => setPartDraft('minute', dirty)}
                     />
                     <button
                         type="button"

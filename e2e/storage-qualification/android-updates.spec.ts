@@ -262,7 +262,7 @@ test('manual checks work with automatic checks off and can be retried', async ({
         (window as unknown as { updateFixture: UpdateFixture }).updateFixture.setRelease('1.2.0'),
     );
     await check.click();
-    await expect(page.getByText('HRT Tracker 1.2.0 is available.')).toBeVisible();
+    await expect(page.getByText('MiaoTracker 1.2.0 is available.')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Later', exact: true })).toHaveCount(0);
     await page.getByRole('button', { name: 'View release', exact: true }).click();
     await expect
@@ -288,7 +288,7 @@ test('a foreground notice respects consent and dismissal across reloads', async 
     await page.evaluate(() => (window as unknown as { updateFixture: UpdateFixture }).updateFixture.finishCheck());
     await expect(check).toBeEnabled();
     await expect(later).toBeVisible();
-    await expect(page.getByText('HRT Tracker 1.2.0 is available.')).toHaveCount(2);
+    await expect(page.getByText('MiaoTracker 1.2.0 is available.')).toHaveCount(2);
     await page.evaluate(() => (window as unknown as { updateFixture: UpdateFixture }).updateFixture.failDismiss());
     await later.click();
     await expect(page.getByText('Couldn’t dismiss this notice. Try again.')).toBeVisible();
@@ -297,7 +297,7 @@ test('a foreground notice respects consent and dismissal across reloads', async 
     await page.reload();
     await about(page);
     await expect(toggle).toBeChecked();
-    await expect(page.getByText('HRT Tracker 1.2.0 is available.')).toBeVisible();
+    await expect(page.getByText('MiaoTracker 1.2.0 is available.')).toBeVisible();
     await expect(later).toHaveCount(0);
     await openForeground(page, '1.3.0');
     await expect(later).toBeVisible();
@@ -342,7 +342,7 @@ for (const [phase, title] of pendingWindows) {
         await expect(toggle).not.toBeChecked();
         await page.evaluate(() => (window as unknown as { updateFixture: UpdateFixture }).updateFixture.finishCheck());
         await expect(check).toBeEnabled();
-        await expect(page.getByText('HRT Tracker 1.2.0 is available.', { exact: true })).toBeVisible();
+        await expect(page.getByText('MiaoTracker 1.2.0 is available.', { exact: true })).toBeVisible();
         await expect(toggle).not.toBeChecked();
     });
 }
@@ -368,7 +368,7 @@ test('an older bridge reply cannot restore a dismissed notice while automatic ch
     // Automatic checks stay enabled, so no later republish can mask a wrongly restored notice.
     await page.evaluate(() => (window as unknown as { updateFixture: UpdateFixture }).updateFixture.finishCheck());
     await expect(check).toBeEnabled();
-    await expect(page.getByText('HRT Tracker 1.2.0 is available.', { exact: true })).toBeVisible();
+    await expect(page.getByText('MiaoTracker 1.2.0 is available.', { exact: true })).toBeVisible();
     await expect(toggle).toBeChecked();
     await expect(later).toHaveCount(0);
 });
@@ -410,7 +410,7 @@ test('a settled foreground check supersedes the previous manual result', async (
     await openForeground(page, null);
     await expect(page.getByText('No stable Android release found.')).toBeVisible();
     await openForeground(page, '1.2.0');
-    await expect(page.getByText('HRT Tracker 1.2.0 is available.')).toHaveCount(2);
+    await expect(page.getByText('MiaoTracker 1.2.0 is available.')).toHaveCount(2);
 });
 
 test('download starts only from the button and leaves release notes optional', async ({ page }) => {
@@ -420,7 +420,7 @@ test('download starts only from the button and leaves release notes optional', a
         (window as unknown as { updateFixture: UpdateFixture }).updateFixture.setRelease('1.2.0'),
     );
     await page.getByRole('button', { name: 'Check for updates', exact: true }).click();
-    await expect(page.getByText('HRT Tracker 1.2.0 is available.')).toBeVisible();
+    await expect(page.getByText('MiaoTracker 1.2.0 is available.')).toBeVisible();
     await page.evaluate(() => {
         const { updateFixture } = window as unknown as { updateFixture: UpdateFixture };
         if (updateFixture.downloads.length !== 0) throw new Error('A check started a download');
@@ -432,7 +432,7 @@ test('download starts only from the button and leaves release notes optional', a
         )
         .toEqual(['1.2.0']);
     await expect(
-        page.getByText('HRT Tracker 1.2.0 was saved. Open the APK in your file manager to install it.'),
+        page.getByText('MiaoTracker 1.2.0 was saved. Open the APK in your file manager to install it.'),
     ).toBeVisible();
     await page.evaluate(() => {
         const { updateFixture } = window as unknown as { updateFixture: UpdateFixture };
@@ -457,27 +457,27 @@ test('download feedback follows the requested version across a foreground check 
     await page.evaluate(() => (window as unknown as { updateFixture: UpdateFixture }).updateFixture.holdDownload());
     const noticeDownload = page.getByRole('button', { name: 'Download', exact: true }).first();
     await noticeDownload.click();
-    await expect(page.getByText('Downloading HRT Tracker 1.2.0…')).toBeVisible();
+    await expect(page.getByText('Downloading MiaoTracker 1.2.0…')).toBeVisible();
     const check = page.getByRole('button', { name: 'Check for updates', exact: true });
     await check.click();
     await expect(check).toBeEnabled();
-    await expect(page.getByText('Downloading HRT Tracker 1.2.0…')).toBeVisible();
+    await expect(page.getByText('Downloading MiaoTracker 1.2.0…')).toBeVisible();
     await openForeground(page, '1.3.0');
-    await expect(page.getByText('HRT Tracker 1.3.0 is available.')).toHaveCount(2);
+    await expect(page.getByText('MiaoTracker 1.3.0 is available.')).toHaveCount(2);
     await page.evaluate(() =>
         (window as unknown as { updateFixture: UpdateFixture }).updateFixture.finishDownload('saved'),
     );
     await expect(
-        page.getByText('HRT Tracker 1.2.0 was saved. Open the APK in your file manager to install it.'),
+        page.getByText('MiaoTracker 1.2.0 was saved. Open the APK in your file manager to install it.'),
     ).toBeVisible();
     await page.evaluate(() => (window as unknown as { updateFixture: UpdateFixture }).updateFixture.holdDownload());
     await noticeDownload.click();
-    await expect(page.getByText('Downloading HRT Tracker 1.3.0…')).toBeVisible();
+    await expect(page.getByText('Downloading MiaoTracker 1.3.0…')).toBeVisible();
     await page.evaluate(() =>
         (window as unknown as { updateFixture: UpdateFixture }).updateFixture.finishDownload('cancelled'),
     );
     await expect(noticeDownload).toBeEnabled();
-    await expect(page.getByText(/was saved|Couldn’t download the update|Downloading HRT Tracker/)).toHaveCount(0);
+    await expect(page.getByText(/was saved|Couldn’t download the update|Downloading MiaoTracker/)).toHaveCount(0);
 
     await page.evaluate(() => (window as unknown as { updateFixture: UpdateFixture }).updateFixture.holdDownload());
     await noticeDownload.click();
@@ -487,6 +487,6 @@ test('download feedback follows the requested version across a foreground check 
         (window as unknown as { updateFixture: UpdateFixture }).updateFixture.finishDownload('saved'),
     );
     await expect(
-        page.getByText('HRT Tracker 1.3.0 was saved. Open the APK in your file manager to install it.'),
+        page.getByText('MiaoTracker 1.3.0 was saved. Open the APK in your file manager to install it.'),
     ).toBeVisible();
 });

@@ -553,7 +553,7 @@ const Onboarding: React.FC<OnboardingProps> = ({
         return (
             <div
                 data-prompt-area
-                className="flex h-[100dvh] w-full select-none flex-col bg-[var(--bg)] font-sans text-[var(--text)]"
+                className="relative z-10 flex h-[100dvh] w-full select-none flex-col bg-transparent font-sans text-[var(--text)]"
             >
                 <div aria-hidden="true" className="shrink-0 pt-[env(safe-area-inset-top,0px)]" />
                 <div className="flex flex-1 flex-col overflow-y-auto scrollbar-hide">
@@ -577,7 +577,7 @@ const Onboarding: React.FC<OnboardingProps> = ({
     return (
         <div
             data-prompt-area
-            className="flex h-[100dvh] w-full select-none flex-col bg-[var(--bg)] font-sans text-[var(--text)]"
+            className="relative z-10 flex h-[100dvh] w-full select-none flex-col bg-transparent font-sans text-[var(--text)]"
         >
             <div className="flex shrink-0 justify-end px-4 pt-[calc(0.75rem+env(safe-area-inset-top,0px))] short:pt-[calc(0.5rem+env(safe-area-inset-top,0px))]">
                 <button
@@ -629,9 +629,7 @@ const Onboarding: React.FC<OnboardingProps> = ({
                 to fit an unwrapped label, and below 360px the footer takes
                 16px gutters and a closer gap so two labels and the rings
                 still fit side by side in every language. */}
-            <div
-                className={`shrink-0 px-6 pt-4 pb-[calc(1rem+env(safe-area-inset-bottom,0px))] border-t-(length:--hairline) border-[var(--border)] max-[360px]:px-4 short:pt-3 short:pb-[calc(0.75rem+env(safe-area-inset-bottom,0px))]`}
-            >
+            <div className="glass glass-bar shrink-0 px-6 pt-4 pb-[calc(1rem+env(safe-area-inset-bottom,0px))] border-t-(length:--hairline) border-[var(--glass-border)] max-[360px]:px-4 short:pt-3 short:pb-[calc(0.75rem+env(safe-area-inset-bottom,0px))]">
                 <div className="mx-auto grid w-full max-w-md grid-cols-[1fr_auto_1fr] items-center gap-4 max-[360px]:gap-2 short:max-w-4xl">
                     <div className="justify-self-start">
                         {step > 0 && (

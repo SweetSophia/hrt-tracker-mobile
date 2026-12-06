@@ -49,11 +49,9 @@ android {
                 initWith(isPrivateBeta ? release : debug)
                 if (!isPrivateBeta) {
                     applicationIdSuffix '.offlinebeta'
+                    resValue 'string', 'app_name', '@string/app_name_beta'
                 }
                 matchingFallbacks = isPrivateBeta ? ['release'] : ['debug']
-                def label = isPrivateBeta ? 'HRT Tracker' : 'HRT Tracker Offline Beta'
-                resValue 'string', 'app_name', label
-                resValue 'string', 'title_activity_main', label
             }
         }
         sourceSets.main.assets.srcDirs = []
@@ -109,6 +107,7 @@ if (isOfflineBeta) {
     }
     def webAssets = rootProject.file('../dist-mobile-offline-beta')
     def capacitorAssets = file('src/main/assets')
+    def appName = isPrivateBeta ? 'MiaoTracker' : 'MiaoTracker Beta'
     def prepareAssets = tasks.register('prepareOfflineBetaAssets', Sync) {
         inputs.property('privateBeta', isPrivateBeta)
         from(webAssets) { into 'public' }
@@ -116,14 +115,14 @@ if (isOfflineBeta) {
         from(rootProject.file('../LICENSE')) { into 'licenses' }
         into offlineBetaAssets
         doLast {
+            def configFile = new File(destinationDir, 'capacitor.config.json')
+            def config = new groovy.json.JsonSlurper().parse(new File(capacitorAssets, 'capacitor.config.json'))
+            config.appName = appName
             if (isPrivateBeta) {
-                def configFile = new File(destinationDir, 'capacitor.config.json')
-                def config = new groovy.json.JsonSlurper().parse(configFile)
                 config.appId = 'org.askarys.hrttracker'
-                config.appName = 'HRT Tracker'
                 config.android = (config.android ?: [:]) + [webContentsDebuggingEnabled: false]
-                configFile.setText(groovy.json.JsonOutput.toJson(config), 'UTF-8')
             }
+            configFile.setText(groovy.json.JsonOutput.toJson(config), 'UTF-8')
         }
     }
     tasks.named('preBuild').configure {
@@ -140,8 +139,8 @@ if (isOfflineBeta) {
             def plugins = json.parse(new File(assets, 'capacitor.plugins.json'))
             if (config.server != [hostname: 'localhost', androidScheme: 'https', cleartext: false, allowNavigation: []]
                     || config.loggingBehavior != 'none' || config.plugins?.CapacitorHttp?.enabled != false
+                    || config.appName != appName
                     || (isPrivateBeta && (config.appId != 'org.askarys.hrttracker'
-                        || config.appName != 'HRT Tracker'
                         || config.android?.webContentsDebuggingEnabled != false))
                     || plugins*.pkg != ['@capacitor/app']) {
                 throw new GradleException('Run npm run android:sync with the ordinary mobile profile before assembling the beta')

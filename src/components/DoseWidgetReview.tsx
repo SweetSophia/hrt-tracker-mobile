@@ -17,24 +17,28 @@ function localDay(day: string) {
 export default function DoseWidgetReview({ review, notice, ...actions }: DoseWidgetController) {
     const { t } = useTranslation();
     const status = !review && notice?.kind !== 'failed' ? notice : null;
-    const noticeClassName = `${PAGE_COLUMN} py-3 text-sm text-body`;
+    const noticeClassName = `${PAGE_COLUMN} py-2`;
 
     return (
         <>
             <div role="status" aria-atomic="true">
                 {status && (
-                    <p key={status.id} className={noticeClassName}>
-                        {status.kind === 'blocked'
-                            ? fill(t('launcher.finish_current'), { action: t('doseWidget.log') })
-                            : t(`doseWidget.${status.kind}`)}
-                    </p>
+                    <div key={status.id} className={noticeClassName}>
+                        <p className="glass-lens px-4 py-2.5 text-sm text-body">
+                            {status.kind === 'blocked'
+                                ? fill(t('launcher.finish_current'), { action: t('doseWidget.log') })
+                                : t(`doseWidget.${status.kind}`)}
+                        </p>
+                    </div>
                 )}
             </div>
             <div role="alert" aria-atomic="true">
                 {notice?.kind === 'failed' && (
-                    <p key={notice.id} className={noticeClassName}>
-                        {t('storage.save_failed')}
-                    </p>
+                    <div key={notice.id} className={noticeClassName}>
+                        <p className="glass-lens px-4 py-2.5 text-sm text-[var(--danger)]">
+                            {t('storage.save_failed')}
+                        </p>
+                    </div>
                 )}
             </div>
             {review && <DoseWidgetReviewForm key={review.token} review={review} {...actions} />}
@@ -69,13 +73,9 @@ function DoseWidgetReviewForm({
         }
     };
     return (
-        <section
-            ref={section}
-            tabIndex={-1}
-            aria-label={t('doseWidget.review')}
-            className={`${PAGE_COLUMN} border-b-(length:--hairline) border-[var(--border)] py-4`}
-        >
+        <section ref={section} tabIndex={-1} aria-label={t('doseWidget.review')} className={`${PAGE_COLUMN} py-3`}>
             <form
+                className="glass-lens p-4"
                 onSubmit={event => {
                     event.preventDefault();
                     submit();

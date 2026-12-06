@@ -38,12 +38,12 @@ function Segmented<K extends string>({
             ref={rowRef}
             role="tablist"
             aria-label={aria['aria-label']}
-            className={`relative inline-flex shrink-0 gap-0.5 rounded-full bg-[var(--surface-muted)] p-[3px] ${className}`}
+            className={`glass-track relative inline-flex shrink-0 gap-0.5 rounded-full p-[3px] ${className}`}
         >
             {thumb && (
                 <span
                     aria-hidden="true"
-                    className="chip-slide pointer-events-none absolute top-[3px] bottom-[3px] rounded-full bg-[var(--control-thumb)] shadow-[var(--shadow-xs)]"
+                    className="chip-slide pointer-events-none absolute top-[3px] bottom-[3px] rounded-full bg-[var(--control-thumb)] border border-[var(--glass-border)] shadow-[var(--shadow-xs)]"
                     style={{ left: thumb.left, width: thumb.width }}
                 />
             )}

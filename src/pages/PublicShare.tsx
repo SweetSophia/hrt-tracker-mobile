@@ -35,6 +35,7 @@ type ShareState =
 const PublicShare: React.FC<PublicShareProps> = ({ token, shareKey }) => {
     const { lang, t } = useTranslation();
     const copy = getShareCopy(lang);
+    const appTitle = t('app.title');
     const [state, setState] = useState<ShareState>({ kind: 'loading' });
     const [password, setPassword] = useState('');
     const [showPassword, setShowPassword] = useState(false);
@@ -67,7 +68,8 @@ const PublicShare: React.FC<PublicShareProps> = ({ token, shareKey }) => {
     };
 
     useEffect(() => {
-        document.title = `${copy.publicTitle} – HRT Tracker`;
+        const pageTitle = `${copy.publicTitle} – ${appTitle}`;
+        document.title = pageTitle;
         let robots = document.querySelector<HTMLMetaElement>('meta[name="robots"]');
         const created = !robots;
         if (!robots) {
@@ -78,10 +80,11 @@ const PublicShare: React.FC<PublicShareProps> = ({ token, shareKey }) => {
         const previous = robots.content;
         robots.content = 'noindex, nofollow, noarchive';
         return () => {
+            if (document.title === pageTitle) document.title = appTitle;
             if (created) robots?.remove();
             else if (robots) robots.content = previous;
         };
-    }, [copy.publicTitle]);
+    }, [appTitle, copy.publicTitle]);
 
     useEffect(() => {
         let cancelled = false;

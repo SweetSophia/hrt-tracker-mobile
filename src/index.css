@@ -25,27 +25,24 @@
 
 @theme {
     --font-sans:
-        -apple-system, BlinkMacSystemFont, "SF Pro Text", ui-sans-serif, system-ui, "PingFang SC", "Hiragino Sans",
-        "Apple SD Gothic Neo", "Segoe UI", Helvetica, Arial, sans-serif;
+        "Inter", "Adwaita Sans", -apple-system, BlinkMacSystemFont, "SF Pro Text", ui-sans-serif, system-ui,
+        "PingFang SC", "Hiragino Sans", "Apple SD Gothic Neo", "Segoe UI", Helvetica, Arial, sans-serif;
     --font-display:
-        "SF Pro Display", -apple-system, BlinkMacSystemFont, ui-sans-serif, system-ui, "PingFang SC", "Hiragino Sans",
-        "Apple SD Gothic Neo", "Segoe UI", Helvetica, Arial, sans-serif;
+        "Inter", "Adwaita Sans", "SF Pro Display", -apple-system, BlinkMacSystemFont, ui-sans-serif, system-ui,
+        "PingFang SC", "Hiragino Sans", "Apple SD Gothic Neo", "Segoe UI", Helvetica, Arial, sans-serif;
 
-    /* Type scale: four sizes and no others. 13px captions (text-xs), 15px
-       body (text-sm), 20px section titles (text-xl), 26px page titles
-       (text-[1.625rem]); nothing is set below 13px. The overview's reading
-       figure is the one number drawn larger. */
+    /* Type scale: 13px captions (text-xs), 15px body (text-sm), 20px section
+       titles (text-xl), 28px page titles; nothing is set below 13px. */
     --text-xs: 0.8125rem;
     --text-xs--line-height: 1.125rem;
     --text-sm: 0.9375rem;
     --text-sm--line-height: 1.375rem;
 
-    /* Shape scale: controls 12px, floating panels 16px, the nav island 24px,
-       anything pill-like full. */
+    /* Shape scale — Organic Rounded Level 2 */
     --radius-xs: 6px;
     --radius-sm: 10px;
-    --radius-md: 12px;
-    --radius-lg: 16px;
+    --radius-md: 14px;
+    --radius-lg: 18px;
     --radius-xl: 24px;
     --radius-2xl: 32px;
     --radius-full: 9999px;
@@ -54,25 +51,36 @@
        these mirror the ones Tailwind utilities reach for. */
     --ease-standard: cubic-bezier(0.2, 0, 0, 1);
     --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
-    --duration-quick: 150ms;
+    --duration-quick: 160ms;
     --duration-base: 220ms;
-    --duration-slow: 320ms;
-    --duration-sweep: 900ms;
+    --duration-slow: 280ms;
+    --duration-sweep: 850ms;
 }
 
-/* Color, spacing, radius, shadow, type, ink and motion tokens live in
-   src/styles/oyama-tokens.css. Every semantic token switches under `.dark`,
-   so a class names one token and never pairs it with a `dark:` twin.
-   --surface-glass-bar is app chrome the export does not carry: the sticky
-   page header's glass. At rest it is the page itself, so the bar only shows
-   once rows pass under it. --surface-glass is what floats (the nav island),
-   and in dark that one is lighter than the page. */
+/* Sticky header bar uses the mode-calibrated glass header token directly. */
 :root {
-    --surface-glass-bar: rgba(255, 255, 255, 0.72);
+    --surface-glass-bar: var(--glass-header);
+    --safe-inline-start: env(safe-area-inset-left, 0px);
+    --safe-inline-end: env(safe-area-inset-right, 0px);
+}
+
+:root[dir="rtl"] {
+    --safe-inline-start: env(safe-area-inset-right, 0px);
+    --safe-inline-end: env(safe-area-inset-left, 0px);
+}
+
+.app-main-col {
+    padding-inline-start: var(--safe-inline-start);
+    padding-inline-end: var(--safe-inline-end);
+}
+@media (min-width: 768px) {
+    .app-main-col {
+        padding-inline-start: 0;
+    }
 }
 
 .dark {
-    --surface-glass-bar: color-mix(in oklch, var(--bg) 72%, transparent);
+    --surface-glass-bar: var(--glass-header);
 }
 
 /* Prevent auto-zoom on iOS/Android when focusing small inputs.
@@ -144,9 +152,7 @@ svg.ink-icon {
 
 /* Onboarding's step area. `safe center`: on a phone the step is usually taller
    than the space for it, so plain `center` would clip its top; `safe` falls
-   back to start-aligned (and scrollable) whenever the content doesn't fit.
-   A plain rule because Tailwind's bracket syntax left the underscore in
-   `items-[safe_center]` untranslated. */
+   back to start-aligned (and scrollable) whenever the content doesn't fit. */
 .onboarding-steps {
     align-items: safe center;
 }
@@ -161,17 +167,76 @@ html {
     font-size: calc(16px * var(--ui-scale));
     height: 100%;
     overscroll-behavior-y: contain;
-    /* No page-level pinch or double-tap zoom: the layout is already responsive,
-       so scaling it strands the user inside a viewport they then have to pinch
-       back out of. Blink and Gecko honour this; Safari needs its gesture
-       events cancelled instead (utils/preventPinchZoom.ts). Panning stays
-       allowed, and the avatar cropper sets a stricter value of its own. */
     touch-action: pan-x pan-y;
 }
 
-/* Black & white theme — light palette rendered fully grayscale */
+/* Level 0 Atmospheric Canvas behind every glass surface.
+   Promoted to its own static GPU layer with strict containment so route
+   changes and scrolling inside `.main-view` never repaint or flash the aurora. */
+.atmosphere-canvas {
+    display: var(--atmosphere-display, block);
+    position: fixed;
+    inset: 0;
+    z-index: 0;
+    pointer-events: none;
+    contain: strict;
+    isolation: isolate;
+    transform: translate3d(0, 0, 0);
+    background-color: var(--bg-canvas);
+    background-image:
+        radial-gradient(64% 58% at 14% 12%, var(--orb-1), transparent 68%),
+        radial-gradient(56% 52% at 86% 18%, var(--orb-2), transparent 66%),
+        radial-gradient(54% 54% at 76% 86%, var(--orb-3), transparent 68%),
+        radial-gradient(52% 48% at 18% 84%, var(--orb-4), transparent 70%);
+}
+
+.atmosphere-canvas::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background-image: var(--noise-svg);
+    background-repeat: repeat;
+    opacity: 0.75;
+}
+
+/* Skip link for keyboard navigation (WCAG 2.4.1) */
+.skip-link {
+    position: fixed;
+    top: 0.75rem;
+    inset-inline-start: 0.75rem;
+    z-index: 200;
+    padding: 0.75rem 1.25rem;
+    border-radius: var(--radius-full);
+    background-color: var(--primary);
+    color: var(--on-primary);
+    font-size: 0.9375rem;
+    font-weight: 600;
+    text-decoration: none;
+    box-shadow: var(--shadow-elevated);
+}
+.skip-link:not(:focus-visible) {
+    position: absolute;
+    clip-path: inset(50%);
+    overflow: hidden;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    padding: 0;
+    border: 0;
+    white-space: nowrap;
+}
+
+/* Black & white theme — light palette rendered fully grayscale, including
+   top-layer modal dialogs and their backdrop scrim, which escape html's filter. */
 html.mono {
+    --scrim: rgba(0, 0, 0, 0.36);
+}
+html.mono,
+html.mono dialog.crystal-sheet {
     filter: grayscale(1);
+}
+html.mono dialog.crystal-sheet::backdrop {
+    background-color: rgba(0, 0, 0, 0.36);
 }
 
 /* Apple draws SF Pro Text for UI copy and SF Pro Display from 20px up.
@@ -251,6 +316,17 @@ h1.font-sans {
     scrollbar-width: none;
 }
 
+/* Soft edge fade on the sidebar menu scroller when overflow hides items */
+.side-nav-scroll[data-more-up="true"][data-more-down="true"] {
+    mask-image: linear-gradient(to bottom, transparent, black 1.5rem, black calc(100% - 1.5rem), transparent);
+}
+.side-nav-scroll[data-more-up="true"]:not([data-more-down="true"]) {
+    mask-image: linear-gradient(to bottom, transparent, black 1.5rem, black 100%);
+}
+.side-nav-scroll[data-more-down="true"]:not([data-more-up="true"]) {
+    mask-image: linear-gradient(to bottom, black 0%, black calc(100% - 1.5rem), transparent);
+}
+
 /* An icon beside text. The box is exactly one line of the surrounding text
    tall, so the icon sits centred on the first line whether that text is
    text-xs or text-sm, one line or four. */
@@ -266,14 +342,19 @@ h1.font-sans {
     min-inline-size: 48px;
     min-block-size: 48px;
 }
+:root[data-sim-touch] .touch-box {
+    min-block-size: 44px;
+}
 /* A control drawn smaller than a fingertip: the 32px header pills, a 26px
    segment. On a touch screen its hit area grows to 44px tall around it, and
-   nothing moves. Whatever sits above or below has to keep clear of that 44px,
-   or one tap lands on two. Any touch screen counts, a touch laptop's too. */
+   nothing moves. Any touch screen counts, a touch laptop's too. */
 @media (any-pointer: coarse) {
     .logging-touch-target {
         min-inline-size: 48px;
         min-block-size: 48px;
+    }
+    .touch-box {
+        min-block-size: 44px;
     }
     .tap-target {
         position: relative;
@@ -301,10 +382,7 @@ h1.font-sans {
     color: var(--text);
 }
 
-/* The heading over a group of rows. Sentence case, like every title in the
-   app: v2's "overline" uppercased it, and capitals read as shouting over a
-   quiet list. (Not named `overline`: that is also Tailwind's utility for a
-   line drawn over text.) */
+/* The heading over a group of rows. Sentence case, quiet. */
 .group-heading {
     font-size: 0.8125rem;
     line-height: 1.125rem;
@@ -312,50 +390,285 @@ h1.font-sans {
     color: var(--text-muted);
 }
 
-/* Keyboard focus is one ring of ink, offset off the element. Mouse and touch
-   never show it. Fields are the exception: they are inked instead (below). */
+/* Keyboard focus is a crisp high-contrast ring with subtle ambient halo
+   (>= 3:1 contrast against both light and dark glass). Non-interactive
+   programmatic landmarks/headings keep focus silently. */
 :focus-visible {
-    outline: 2px solid var(--focus-ring);
+    outline: 2.5px solid var(--focus-ring);
     outline-offset: 2px;
+    box-shadow: 0 0 0 5px var(--focus-ring-halo);
+}
+/* The template controls sit flush against the edge of a clipped container. */
+.focus-inset:focus-visible {
+    outline-offset: -3px;
+}
+:where(main, h1, h2, section)[tabindex="-1"]:focus {
+    outline: none;
+    box-shadow: none;
 }
 input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):focus-visible,
 textarea:focus-visible,
 select:focus-visible {
-    outline: none;
+    outline: 2px solid var(--accent);
+    outline-offset: 1px;
+    box-shadow: 0 0 0 4px var(--focus-ring-halo);
 }
 
-/* Chrome that content scrolls under: the floating nav, the sticky header. */
-.glass {
-    background-color: var(--surface-glass);
-    -webkit-backdrop-filter: blur(var(--blur-glass)) saturate(1.4);
-    backdrop-filter: blur(var(--blur-glass)) saturate(1.4);
-}
-@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+/* Chrome & Atmospheric Glass Lenses (Levels 1, 2, 3) — placed in @layer components
+   so Tailwind utility overrides like hover:bg-[var(--glass-lens-hover)] win cleanly. */
+@layer components {
     .glass {
-        background-color: var(--surface);
+        background-color: var(--surface-glass);
+        -webkit-backdrop-filter: var(--glass-filter);
+        backdrop-filter: var(--glass-filter);
+    }
+
+    .glass-bar {
+        background-color: var(--surface-glass-bar);
+    }
+    .glass-track {
+        background-color: var(--glass-track);
+        -webkit-backdrop-filter: var(--track-filter);
+        backdrop-filter: var(--track-filter);
+        border: var(--hairline) solid var(--glass-border);
+    }
+
+    .glass-lens {
+        position: relative;
+        background-color: var(--glass-lens);
+        -webkit-backdrop-filter: var(--lens-filter);
+        backdrop-filter: var(--lens-filter);
+        border: 1px solid var(--glass-border);
+        border-radius: var(--radius-lg);
+        box-shadow:
+            inset 0 1px 0 var(--glass-edge-shine),
+            var(--shadow-lens);
+    }
+
+    .glass-lens-hero {
+        border-radius: var(--radius-xl);
+    }
+
+    /* A year of dose history can mount hundreds of day cards at once. Keep their
+       tint and border while reserving backdrop filtering for the page header. */
+    .history-day > .glass-lens {
+        -webkit-backdrop-filter: none;
+        backdrop-filter: none;
+    }
+
+    .glass-elevated {
+        background-color: var(--glass-elevated);
+        -webkit-backdrop-filter: var(--elevated-filter);
+        backdrop-filter: var(--elevated-filter);
+        border: 1px solid var(--glass-border-strong);
+        box-shadow:
+            inset 0 1px 0 var(--glass-edge-shine),
+            var(--shadow-elevated);
     }
 }
 
-/* The sticky page header (PageHeader), on top of .glass: the same blur over
-   the page's own colour, so in dark it no longer sits as a lighter band
-   before anything has scrolled beneath it. Unblurred, it is the page. */
-.glass-bar {
-    background-color: var(--surface-glass-bar);
+.chart-range > [role="tab"] {
+    min-width: 0;
+    min-height: 26px;
+    height: auto;
+    padding-inline: min(0.75rem, 3vw);
+    white-space: normal;
+    overflow-wrap: anywhere;
 }
-@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-    .glass-bar {
-        background-color: var(--bg);
+
+.supply-bar-track {
+    width: 100%;
+    height: 0.5rem;
+    border-radius: var(--radius-full);
+    background-color: var(--glass-track);
+    border: var(--hairline) solid var(--glass-border);
+    overflow: hidden;
+}
+
+.supply-bar-fill {
+    height: 100%;
+    border-radius: var(--radius-full);
+    background-color: var(--accent);
+    transition: width var(--duration-slow) var(--ease-out);
+}
+
+.supply-bar-fill.is-low {
+    background-color: var(--warning);
+}
+
+.diff-badge {
+    display: inline-flex;
+    align-items: center;
+    padding: 0.1875rem 0.5625rem;
+    border-radius: var(--radius-full);
+    background-color: var(--accent-subtle);
+    color: var(--on-accent-subtle);
+    font-size: 0.8125rem;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+}
+
+.filter-pill {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.375rem;
+    min-height: 2.5rem;
+    padding: 0.375rem 0.9375rem;
+    border-radius: var(--radius-full);
+    border: 1px solid var(--glass-border);
+    background-color: var(--glass-track);
+    color: var(--text-secondary);
+    font-size: 0.8125rem;
+    font-weight: 500;
+    white-space: nowrap;
+    flex-shrink: 0;
+    cursor: pointer;
+    transition:
+        background-color var(--duration-quick) var(--ease-standard),
+        color var(--duration-quick) var(--ease-standard),
+        border-color var(--duration-quick) var(--ease-standard);
+}
+.filter-pill[aria-pressed="true"] {
+    background-color: var(--primary);
+    color: var(--on-primary);
+    border-color: transparent;
+    font-weight: 600;
+}
+
+/* Native <dialog> Elevated Crystal Sheet for 1-Tap Quick-Log */
+dialog.crystal-sheet {
+    width: min(34rem, calc(100vw - min(1.5rem, 6vw)));
+    max-width: calc(100vw - min(1.5rem, 6vw));
+    max-height: calc(100vh - min(2rem, 6vh));
+    max-height: calc(100dvh - min(2rem, 6dvh));
+    margin: auto;
+    padding: 0;
+    border: 1px solid var(--glass-border-strong);
+    border-radius: var(--radius-xl);
+    background-color: var(--glass-elevated);
+    color: var(--text);
+    -webkit-backdrop-filter: var(--elevated-filter);
+    backdrop-filter: var(--elevated-filter);
+    box-shadow:
+        inset 0 1px 0 var(--glass-edge-shine),
+        var(--shadow-elevated);
+    overflow: clip;
+    overscroll-behavior: contain;
+    opacity: 0;
+    transform: translateY(16px) scale(0.98);
+    transition:
+        opacity var(--duration-slow) var(--ease-out),
+        transform var(--duration-slow) var(--ease-out),
+        display var(--duration-slow) allow-discrete,
+        overlay var(--duration-slow) allow-discrete;
+}
+dialog.crystal-sheet[open] {
+    display: flex;
+    flex-direction: column;
+    opacity: 1;
+    transform: none;
+}
+@starting-style {
+    dialog.crystal-sheet[open] {
+        opacity: 0;
+        transform: translateY(16px) scale(0.98);
+    }
+}
+dialog.crystal-sheet::backdrop {
+    /* Chromium before 122 does not inherit custom properties on ::backdrop. */
+    background-color: var(--scrim, rgba(0, 0, 0, 0.4));
+    -webkit-backdrop-filter: var(--scrim-filter, none);
+    backdrop-filter: var(--scrim-filter, none);
+    overflow: hidden;
+    overscroll-behavior: contain;
+    opacity: 0;
+    transition:
+        opacity var(--duration-slow) var(--ease-out),
+        display var(--duration-slow) allow-discrete,
+        overlay var(--duration-slow) allow-discrete;
+}
+dialog.crystal-sheet[open]::backdrop {
+    opacity: 1;
+}
+@starting-style {
+    dialog.crystal-sheet[open]::backdrop {
+        opacity: 0;
     }
 }
 
 @layer components {
-    /* Buttons are capsules, all of them: 36px, fully round at the ends. Primary
-       is the one action a view exists for; tonal a strong second; secondary the
-       neutral way out; danger only goes through with a delete; ghost is the 32px
-       pill for headers and toolbars.
-       `btn-sm` is the 30px size for buttons inside a line of text (an inline
-       prompt's Keep it / Delete). On a touch screen a button that sits alone can
-       add `tap-target` to keep a 44px hit area. */
+    .switch-track {
+        border-color: var(--ink-rule-color);
+    }
+    .switch-knob {
+        background-color: var(--text-muted);
+    }
+    .switch-track[aria-checked="true"] .switch-knob {
+        background-color: var(--on-accent);
+    }
+}
+
+@media (forced-colors: active) {
+    html.mono,
+    html.mono dialog.crystal-sheet {
+        filter: none;
+    }
+    .glass,
+    .glass-bar,
+    .glass-track,
+    .glass-lens,
+    .glass-elevated,
+    dialog.crystal-sheet {
+        background: Canvas !important;
+        border: 1px solid CanvasText !important;
+        box-shadow: none !important;
+    }
+    .switch-track {
+        forced-color-adjust: none;
+        background-color: ButtonFace;
+        border-color: ButtonText;
+    }
+    .switch-track .switch-knob {
+        background-color: ButtonText;
+    }
+    .switch-track[aria-checked="true"] {
+        background-color: Highlight;
+    }
+    .switch-track[aria-checked="true"] .switch-knob {
+        background-color: HighlightText;
+    }
+    .switch-track:focus-visible {
+        outline-color: Highlight;
+        box-shadow: none;
+    }
+    .check-dot {
+        forced-color-adjust: none;
+        background-color: Canvas;
+        border-color: CanvasText;
+        color: CanvasText;
+    }
+    .check-dot[data-checked="true"] {
+        background-color: Highlight;
+        border-color: Highlight;
+        color: HighlightText;
+    }
+    .check-dot[data-checked="true"] .tick-draw {
+        color: HighlightText;
+    }
+    .filter-pill[aria-pressed="true"] {
+        background-color: Highlight;
+        border-color: Highlight;
+        color: HighlightText;
+    }
+    .supply-bar-fill,
+    .supply-bar-fill.is-low {
+        forced-color-adjust: none;
+        background-color: Highlight;
+    }
+}
+
+@layer components {
     .btn-primary,
     .btn-tonal,
     .btn-secondary,
@@ -364,46 +677,48 @@ select:focus-visible {
         display: inline-flex;
         align-items: center;
         justify-content: center;
-        /* Tight, because every glyph keeps its own air inside its 24px box. */
-        gap: 0.25rem;
-        height: 2.25rem;
-        padding: 0 1.125rem;
+        gap: 0.375rem;
+        min-height: 2.75rem;
+        padding: 0.5rem 1.25rem;
         font-size: 0.9375rem;
-        line-height: 1.375rem;
-        font-weight: 500;
+        line-height: 1.35;
+        font-weight: 600;
         letter-spacing: -0.005em;
-        border: none;
+        border: 1px solid transparent;
         border-radius: var(--radius-full);
         cursor: pointer;
         transition:
             background-color var(--duration-quick) var(--ease-standard),
+            border-color var(--duration-quick) var(--ease-standard),
             color var(--duration-quick) var(--ease-standard),
             opacity var(--duration-quick) var(--ease-standard),
             transform var(--duration-instant) var(--ease-standard);
     }
     .btn-primary {
-        color: var(--on-accent);
-        background-color: var(--accent);
+        min-height: 2.875rem;
+        color: var(--on-primary);
+        background-color: var(--primary);
     }
     :where(:root:not([data-input="touch"])) .btn-primary:hover:not(:disabled) {
-        background-color: var(--accent-hover);
+        background-color: var(--primary-hover);
     }
     .btn-tonal {
         color: var(--on-accent-subtle);
         background-color: var(--accent-subtle);
+        border-color: var(--glass-border);
     }
     :where(:root:not([data-input="touch"])) .btn-tonal:hover:not(:disabled) {
         background-color: var(--accent-subtle-hover);
     }
     .btn-secondary {
         color: var(--text);
-        background-color: var(--surface-muted);
+        background-color: var(--glass-track);
+        border-color: var(--glass-border);
     }
     :where(:root:not([data-input="touch"])) .btn-secondary:hover:not(:disabled) {
-        background-color: var(--surface-pressed);
+        background-color: var(--surface-hover);
+        border-color: var(--glass-border-strong);
     }
-    /* Goes through with something that can't be taken back. Same shape and
-       timing as .btn-primary; only the colour says so. */
     .btn-danger {
         color: var(--on-danger);
         background-color: var(--danger-fill);
@@ -412,9 +727,10 @@ select:focus-visible {
         background-color: var(--danger-fill-hover);
     }
     .btn-ghost {
-        height: 2rem;
-        padding: 0 0.625rem;
+        min-height: 2.5rem;
+        padding: 0.375rem 0.75rem;
         font-size: 0.9375rem;
+        font-weight: 500;
         color: var(--text-muted);
         background-color: transparent;
         border-radius: var(--radius-full);
@@ -431,10 +747,10 @@ select:focus-visible {
         background-color: var(--accent-subtle);
     }
     :is(.btn-primary, .btn-tonal, .btn-secondary, .btn-danger).btn-sm {
-        height: 1.875rem;
-        padding: 0 0.875rem;
-        font-size: 0.9375rem;
-        line-height: 1.25rem;
+        min-height: 2.375rem;
+        padding: 0.375rem 0.9375rem;
+        font-size: 0.875rem;
+        line-height: 1.25;
     }
     .btn-primary:active:not(:disabled),
     .btn-tonal:active:not(:disabled),
@@ -470,84 +786,50 @@ select:focus-visible {
 }
 
 @layer components {
-    /* Fields are lines, not boxes: a straight rule under the text, and on
-       focus an ink stroke drawn over it from left to right (--ink-run /
-       --ink-rule in the tokens). Nothing lights up: no glow, no ring, no
-       terracotta, and no red line on an error, which the hint under the
-       field says in words. In the components layer, so a caller's utilities
-       (a width, a figure's size, room for an icon) win over it. */
+    /* Frosted glass input well retaining clean focus contrast and autofill parity. */
     .input-base {
         display: block;
         width: 100%;
-        min-height: 2.75rem;
-        padding: 0.625rem 0 0.5rem;
-        font-size: 0.9375rem;
-        line-height: 1.375rem;
+        min-height: 3rem;
+        padding: 0.6875rem 0.9375rem;
+        font-size: max(1rem, 0.9375rem);
+        line-height: 1.4;
         color: var(--text);
-        background-color: transparent;
-        background-image: var(--ink-run), var(--ink-rule);
-        background-repeat: no-repeat;
-        background-size:
-            200% 6px,
-            100% 6px;
-        background-position:
-            100% 100%,
-            0 100%;
-        border: 0;
-        border-radius: 0;
+        background-color: var(--glass-input);
+        border: 1px solid var(--ink-rule-color);
+        border-radius: var(--radius-md);
         outline: none;
-        transition: background-position var(--duration-ink) var(--ease-ink);
+        transition:
+            border-color var(--duration-quick) var(--ease-standard),
+            background-color var(--duration-quick) var(--ease-standard);
     }
     .input-base::placeholder {
         color: var(--text-muted);
     }
     .input-base:focus,
     .input-base.is-inked {
-        background-position:
-            0 100%,
-            0 100%;
+        border-color: var(--accent);
     }
     .input-base:disabled {
         color: var(--text-muted);
         cursor: not-allowed;
+        opacity: 0.65;
     }
-    /* A field the browser filled in (a saved name or password on the sign-in
-       page, or a suggestion picked while typing). Chrome and Safari force
-       background-image: none !important on it, which takes both lines away,
-       and the inset shadow that paints over their tint covers the rest. So
-       here the lines are drawn with shadows instead, in the same place as
-       the pictures: the rule 1px thick, 2px up from the bottom, and on
-       focus the 1.5px ink line over it. Listed top first: a strip of
-       background under the line, the line, then the cover. */
     .input-base:-webkit-autofill {
+        -webkit-box-shadow: 0 0 0 100px var(--surface-solid) inset;
         -webkit-text-fill-color: var(--text);
         caret-color: var(--text);
-        box-shadow:
-            inset 0 -2px 0 var(--bg),
-            inset 0 -3px 0 var(--ink-rule-color),
-            inset 0 0 0 100px var(--bg);
-        transition: box-shadow var(--duration-quick) var(--ease-standard);
     }
-    .input-base:-webkit-autofill:focus {
-        box-shadow:
-            inset 0 -2px 0 var(--bg),
-            inset 0 -3.5px 0 var(--ink-run-color),
-            inset 0 0 0 100px var(--bg);
-    }
-    /* Several lines don't sit on one rule, so a text area keeps a box: a
-       findable hairline that darkens to the text colour on focus. */
     textarea.input-base {
-        padding: 0.625rem 0.75rem;
-        background-image: none;
-        border: 1px solid var(--border-strong);
+        padding: 0.75rem 0.9375rem;
+        border: 1px solid var(--ink-rule-color);
         border-radius: var(--radius-md);
         transition: border-color var(--duration-quick) var(--ease-standard);
     }
     textarea.input-base:focus {
-        border-color: var(--text);
+        border-color: var(--accent);
     }
 
-    /* The label over a field: the field's name, quiet. */
     .field-label {
         display: block;
         font-size: 0.8125rem;
@@ -555,7 +837,6 @@ select:focus-visible {
         font-weight: 500;
         color: var(--text-muted);
     }
-    /* Under a field: what to put in it, or what's wrong with what's there. */
     .field-hint {
         margin-top: 0.375rem;
         font-size: 0.8125rem;
@@ -568,20 +849,17 @@ select:focus-visible {
 }
 
 @layer components {
-    /* A quiet filled note for something to read or copy; never a warning. */
     .callout {
-        padding: 0.75rem 0.875rem;
-        font-size: 0.8125rem;
-        line-height: 1.125rem;
-        color: var(--text-muted);
-        background-color: var(--surface-muted);
+        padding: 0.875rem min(1rem, 4vw);
+        font-size: 0.875rem;
+        line-height: 1.45;
+        color: var(--text-secondary);
+        background-color: var(--glass-track);
+        border: 1px solid var(--glass-border);
         border-radius: var(--radius-md);
     }
 }
 
-/* A rule between things is half a pixel wherever the screen can draw one
-   (2x and up), and a whole pixel where it can't. Fields keep their 1px
-   outline: that one has to be found. */
 :root {
     --hairline: 1px;
 }
@@ -591,16 +869,9 @@ select:focus-visible {
     }
 }
 
-/* A run of rows divided by hairlines between each pair, never above the
-   first or below the last. A row with a leading icon sets --divider-inset so
-   the rule starts where its text does; a row that bleeds into the gutter for
-   its hover fill sets --row-bleed so the rule still lines up. */
 .settings-section > * {
     position: relative;
 }
-/* A clickable row bleeds 12px into the gutter on each side so its hover fill
-   has room around the content. Written here rather than as utilities so it
-   always beats a row's own w-full. */
 .row-bleed {
     --row-bleed: 0.75rem;
     width: calc(100% + 1.5rem);
@@ -619,59 +890,54 @@ select:focus-visible {
 }
 
 @layer components {
-    /* ── choices ─────────────────────────────────────────────────────────────
-       A choice is a line like a field (Choice.tsx): its name, what's chosen,
-       and a chevron. Opened, the options unfold under it in place as plain rows
-       with a tick by the chosen one. Nothing floats over the page. */
     .choice-trigger {
         display: flex;
         align-items: center;
         gap: 0.5rem;
         width: 100%;
-        min-height: 2.75rem;
-        padding: 0.625rem 0 0.5rem;
+        min-height: 3rem;
+        padding: 0.625rem 0.9375rem;
         text-align: start;
         color: var(--text);
-        background-image: var(--ink-run), var(--ink-rule);
-        background-repeat: no-repeat;
-        background-size:
-            200% 6px,
-            100% 6px;
-        background-position:
-            100% 100%,
-            0 100%;
-        transition: background-position var(--duration-ink) var(--ease-ink);
+        background-color: var(--glass-input);
+        border: 1px solid var(--ink-rule-color);
+        border-radius: var(--radius-md);
+        transition:
+            border-color var(--duration-quick) var(--ease-standard),
+            background-color var(--duration-quick) var(--ease-standard);
     }
     .choice-trigger[aria-expanded="true"],
     .choice-trigger:focus-visible {
-        outline: none;
-        background-position:
-            0 100%,
-            0 100%;
+        border-color: var(--accent);
     }
-    /* The same choice as a plain row of a form, matching the date row above it. */
     .choice-trigger-row {
         gap: 0.375rem;
-        padding: 0;
-        background-image: none;
+        padding: 0.375rem 0;
+        background-color: transparent;
+        border: 0;
+        border-radius: var(--radius-sm);
     }
     .choice-trigger-row:focus-visible {
-        outline: 2px solid var(--focus-ring);
+        outline: 2.5px solid var(--focus-ring);
     }
     .choice-options {
-        padding: 0.25rem 0 0.5rem;
+        margin-top: 0.375rem;
+        padding: 0.375rem;
+        border-radius: var(--radius-md);
+        background-color: var(--glass-track);
+        border: 1px solid var(--glass-border);
     }
     .choice-option {
         display: flex;
         align-items: center;
         gap: 0.75rem;
         min-height: 2.75rem;
-        padding-block: 0.5rem;
+        padding: 0.5rem 0.75rem;
         font-size: 0.9375rem;
         line-height: 1.375rem;
         text-align: start;
         color: var(--text);
-        border-radius: var(--radius-md);
+        border-radius: var(--radius-sm);
     }
     :where(:root:not([data-input="touch"])) .choice-option:hover {
         background-color: var(--surface-hover);
@@ -680,20 +946,16 @@ select:focus-visible {
         outline-offset: -2px;
     }
     .choice-option[aria-selected="true"] {
-        font-weight: 500;
+        font-weight: 600;
+        background-color: var(--accent-subtle);
     }
 }
-/* An unfolding list whose rows bleed into the gutter for their hover fill:
-   the clip that the unfold needs is widened by the bleed, so the fill isn't
-   cut off at the column's edge. */
 .disclosure-bleed > .disclosure-inner {
     margin-inline: -0.75rem;
     padding-inline: 0.75rem;
 }
 
-/* ── the calendar ─────────────────────────────────────────────────────────
-   DateTimePicker: a month of days, the chosen one circled in ink as it is
-   picked (.cal-ring draws on with .ink-draw), today marked with a dot. */
+/* ── the calendar ───────────────────────────────────────────────────────── */
 .cal-grid {
     display: grid;
     grid-template-columns: repeat(7, minmax(0, 1fr));
@@ -748,28 +1010,27 @@ select:focus-visible {
 }
 
 @layer components {
-    /* ── inline prompts ───────────────────────────────────────────────────────
-       There are no pop-ups in the app. "Delete this dose?" and "Saved to the
-       cloud" are lines put into the page right under what was pressed
-       (contexts/DialogContext.tsx, InlineConfirm.tsx): what it's about, then
-       the way out and the way on. A row in a hairline list already has rules
-       around it, so there the prompt draws none of its own. In the components
-       layer, so a caller's utilities win. */
     .inline-prompt {
         display: flex;
         flex-wrap: wrap;
         align-items: center;
         justify-content: space-between;
         gap: 0.625rem 1rem;
-        padding: 0.875rem 0;
-        border-block: var(--hairline) solid var(--border);
+        margin: 0.5rem 0;
+        padding: 0.875rem min(1rem, 4vw);
+        border-radius: var(--radius-md);
+        background-color: var(--accent-subtle);
+        border: 1px solid var(--glass-border);
+    }
+    .inline-prompt[data-danger="true"] {
+        background-color: var(--danger-tint);
     }
     .settings-section > .inline-prompt-host > .inline-prompt,
     .settings-section > .inline-prompt {
-        border-block: 0;
+        margin-inline: 0;
     }
     .inline-prompt-text {
-        flex: 1 1 15rem;
+        flex: 1 1 min(15rem, 100%);
         min-width: 0;
     }
     .inline-prompt-title {
@@ -777,6 +1038,7 @@ select:focus-visible {
         line-height: 1.375rem;
         font-weight: 500;
         color: var(--text);
+        overflow-wrap: anywhere;
     }
     .inline-prompt-message {
         font-size: 0.8125rem;
@@ -790,18 +1052,24 @@ select:focus-visible {
     }
     .inline-prompt-actions {
         display: flex;
+        flex-wrap: wrap;
+        justify-content: flex-end;
+        flex: 0 1 auto;
+        max-width: 100%;
+        min-width: 0;
         gap: 0.5rem;
-        flex-shrink: 0;
         margin-inline-start: auto;
     }
-    /* Asked for with nothing on the page to put it under (a sync finishing on
-       its own): it floats at the top of the page, over the content, in the
-       header's glass. Outside the app's frame (the intro) it's fixed there
-       instead (PromptPlace). */
+    .inline-prompt-actions > button,
+    .inline-prompt-actions > .btn-sm {
+        max-width: 100%;
+        min-width: 0;
+        height: auto;
+        white-space: normal;
+        overflow-wrap: anywhere;
+        padding-inline: min(0.9375rem, 4vw);
+    }
     .prompt-banner {
-        position: sticky;
-        top: 0;
-        z-index: 30;
         border-bottom: var(--hairline) solid var(--border);
     }
     .prompt-banner .inline-prompt {
@@ -809,62 +1077,109 @@ select:focus-visible {
     }
 }
 
-/* A destructive action at the foot of a page. Pressed, it gives way to an
-   inline prompt in the same place (InlineConfirm). */
-.danger-row {
-    display: flex;
-    align-items: center;
-    gap: 0.75rem;
-    width: 100%;
-    min-height: 3rem;
-    padding: 0.75rem 0;
-    font-size: 0.9375rem;
-    line-height: 1.375rem;
-    color: var(--danger);
-    text-align: start;
+/* Custom Range Slider */
+input[type="range"] {
+    -webkit-appearance: none;
+    appearance: none;
+    background: transparent;
+    cursor: pointer;
 }
 
-/* A dose field Save was refused for (components/DoseForm.tsx). The message
-   under the fields says what's wrong; the field itself stays as it is, so
-   nothing turns red. */
-
-/* A control that sits in a box that clips (DoseForm's template buttons): the
-   focus ring is drawn just inside its edge instead of being cut to a sliver. */
-.focus-inset:focus-visible {
-    outline-offset: -2px;
+input[type="range"]::-webkit-slider-runnable-track {
+    height: 4px;
+    border-radius: var(--radius-full);
+    background: var(--border);
 }
 
-/* Pixel-cat colours live in oyama-tokens.css, their frames in motion.css. */
+input[type="range"]::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    appearance: none;
+    height: 16px;
+    width: 16px;
+    border-radius: 50%;
+    background: var(--accent);
+    margin-top: -6px;
+    box-shadow: var(--shadow-xs);
+}
 
-@media (prefers-reduced-motion: reduce) {
-    .btn-primary,
-    .btn-tonal,
-    .btn-secondary,
-    .btn-danger,
-    .btn-ghost,
-    .input-base,
-    .choice-trigger {
-        transition: none;
+/* Keep Gecko's pseudo-elements separate so each engine parses its own rules. */
+input[type="range"]::-moz-range-track {
+    height: 4px;
+    border-radius: var(--radius-full);
+    background: var(--border);
+}
+
+input[type="range"]::-moz-range-thumb {
+    height: 16px;
+    width: 16px;
+    border: 0;
+    border-radius: 50%;
+    background: var(--accent);
+    box-shadow: var(--shadow-xs);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    input[type="range"]::-webkit-slider-thumb {
+        transition: transform var(--duration-quick) var(--ease-standard);
     }
-    .btn-primary:active:not(:disabled),
-    .btn-tonal:active:not(:disabled),
-    .btn-secondary:active:not(:disabled),
-    .btn-danger:active:not(:disabled),
-    .btn-ghost:active:not(:disabled) {
-        transform: none;
+    input[type="range"]::-moz-range-thumb {
+        transition: transform var(--duration-quick) var(--ease-standard);
+    }
+    input[type="range"]::-webkit-slider-thumb:hover {
+        transform: scale(1.1);
+    }
+    input[type="range"]::-moz-range-thumb:hover {
+        transform: scale(1.1);
     }
 }
 
-/* A line of typeset working (the single dose page): the step's name sits right
-   above it, so KaTeX's own 1em gap above and below a display is dropped. */
+@media (forced-colors: active) {
+    input[type="range"]::-webkit-slider-runnable-track {
+        box-sizing: border-box;
+        border: 1px solid ButtonText;
+        background: ButtonFace;
+    }
+    input[type="range"]::-moz-range-track {
+        box-sizing: border-box;
+        border: 1px solid ButtonText;
+        background: ButtonFace;
+    }
+    input[type="range"]::-webkit-slider-thumb {
+        box-sizing: border-box;
+        border: 1px solid HighlightText;
+        background: Highlight;
+    }
+    input[type="range"]::-moz-range-thumb {
+        box-sizing: border-box;
+        border: 1px solid HighlightText;
+        background: Highlight;
+    }
+}
+
+/* Keep the sandbox's equations close to and flush with their step labels. */
 .pk-tex .katex-display {
     margin: 0.125rem 0;
 }
-/* Flush with the step's name rather than KaTeX's 2em indent, and a little
-   under KaTeX's display size so a line fits a phone. */
 .pk-tex .katex-display.fleqn > .katex {
     padding-left: 0;
 }
 .pk-tex .katex {
     font-size: 1.1em;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    dialog.crystal-sheet,
+    dialog.crystal-sheet::backdrop,
+    .supply-bar-fill,
+    .filter-pill,
+    .input-base {
+        transition: none;
+    }
+    :is(.btn-primary, .btn-tonal, .btn-secondary, .btn-danger, .btn-ghost):active:not(:disabled) {
+        transform: none;
+    }
+    .bottom-fab button:active,
+    .side-panel button:active {
+        scale: none;
+    }
 }

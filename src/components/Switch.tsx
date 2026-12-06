@@ -2,12 +2,9 @@ import React from 'react';
 
 /**
  * The one on/off switch in the app, at iOS proportions: a 22px knob on a
- * 44×26 track, 2px inset all round. Every size and the slide are in rem, so
- * on a wide display, where --ui-scale lifts the root size, the track, knob and
- * slide grow together and the knob still lands 2px from either end. The off track is border-strong so the off state is findable
- * (3:1), not a near-invisible hairline grey. Track colour and knob position
- * move together (.switch-track / .switch-knob), so every switch slides the
- * same way wherever it sits.
+ * 44×26 track at a 16px root. The checked travel subtracts the two 1px
+ * track borders to keep the knob's inner inset equal at both ends as the
+ * root size grows. Track colour and knob position move together.
  *
  * Give it `label` when nothing on screen names it, or `id` when a <label
  * htmlFor> beside it already does. `describedBy` points at a line that says
@@ -30,10 +27,10 @@ const Switch: React.FC<{
         aria-describedby={describedBy}
         disabled={disabled}
         onClick={() => onChange(!checked)}
-        className={`relative inline-flex switch-track h-[1.625rem] w-11 shrink-0 items-center rounded-full disabled:opacity-60 ${checked ? 'bg-[var(--accent)]' : 'bg-[var(--border-strong)]'}`}
+        className={`relative inline-flex switch-track h-[1.625rem] w-11 shrink-0 items-center rounded-full border disabled:opacity-60 ${checked ? 'bg-[var(--accent)] border-transparent' : 'bg-[var(--glass-track)]'}`}
     >
         <span
-            className={`inline-block switch-knob size-[1.375rem] rounded-full bg-white shadow-[var(--shadow-xs)] ${checked ? 'translate-x-5' : 'translate-x-0.5'}`}
+            className={`inline-block switch-knob size-[1.375rem] rounded-full shadow-[var(--shadow-xs)] ${checked ? 'translate-x-[calc(1.25rem_-_2px)]' : 'translate-x-0.5'}`}
         />
     </button>
 );

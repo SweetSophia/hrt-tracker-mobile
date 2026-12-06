@@ -1,46 +1,55 @@
-# Oyama design system, v3 (1.5.2)
+# MiaoTracker design system, v4 (Atmospheric Glass)
 
-v2's colours, type scale, spacing, shapes and the desktop sidebar carry over
-unchanged. v3 overturns the parts that made the app feel generic: a borrowed
-icon library, fields that light up, dialogs that cover the page, and motion
-with no system behind it. The base tokens are in `src/styles/oyama-tokens.css`,
-the accent palettes in `src/styles/palettes.css`, every animation in
-`src/styles/motion.css`, and the components below in `src/components`.
+v4 adopts an Atmospheric Glass surface hierarchy while preserving Oyama's
+hand-drawn icon set, local-first clinical clarity, tabular numerals, and
+backup-compatible accent palettes (`terracotta`, `plum`, `teal`). Base tokens
+live in `src/styles/oyama-tokens.css`, palette overrides and ambient aurora orbs
+in `src/styles/palettes.css`, glass utility classes in `src/index.css`, and
+animations in `src/styles/motion.css`.
 
 ## What it should feel like
 
-A calm, precise instrument kept by hand. A white page, warm neutrals, one
-accent from the chosen palette (terracotta, plum, or teal), large light
-numerals, and everything that isn't a number drawn with the same pen as the
-doodles. Nothing performs; things settle.
+Luminous clinical depth without visual noise. A fixed ambient aurora canvas
+(`.atmosphere-canvas`) sits behind multi-tier frosted lenses (`.glass-track`,
+`.glass-lens`, `.glass-elevated`) in both Daylight Mist (light) and Twilight
+Aurora (dark) themes, paired with an explicit Reduce Transparency toggle and
+`prefers-reduced-transparency` / `forced-colors` solid fallbacks. When the OS
+requests either fallback, Appearance shows the switch checked and labelled
+System. Clearing the OS setting restores the saved device preference. Solid
+mode removes backdrop filters and the decorative canvas. WebViews without
+backdrop filtering use opaque tracks, lenses, fields, and chrome.
 
 ## Colour palettes
 
-A palette recolours the accent and the primary estimated series of the charts
-(`--accent`, `--chart-line` and `--chart-band`) in light and dark. Lab
-markers (`--chart-lab`) and the dose heatmap keep their clay colours in
-every palette, so measured levels and recorded doses stay distinct from the
-estimated levels. Black & white uses the Terracotta tokens under a grayscale
-filter. The saved palette returns when the display mode changes.
+A palette recolours the accent, the primary estimated series of the charts
+(`--accent`, `--chart-line`, `--chart-band`), and the ambient aurora orbs in
+light and dark. Lab markers (`--chart-lab`), comparison series (`--chart-second`),
+and the dose heatmap keep their own colours. The chart line also supplies
+small tooltip numerals. Check these at 4.5:1 on the composited tooltip in
+each palette and mode. Black & white uses light Terracotta under a grayscale
+filter. Forced colors uses the system colours directly. Other display modes
+restore the saved palette.
 
 ## Rules
 
 - **Drawn, not borrowed.** Every icon is one of ours (`components/icons`). No
   icon library, no stock glyph, no emoji in the interface.
-- **No pop-ups.** No modal, sheet, dropdown menu or popover. A question is a
-  line in the page under what was pressed; a form is a page with a back link
-  or a fold in place; a choice is a list with a tick.
-- **Ink, not glow.** Focus and emphasis are drawn as a pen line. No glow, no
-  coloured focus ring on a field, no red outline on an error: the hint under
-  the field says what's wrong, in words.
+- **Keep actions in context.** Put confirmations under the pressed row,
+  open choices in place, and give full forms a page with a back link.
+  Quick Log is the exception. Its native dialog lets a user log a dose
+  from the sidebar or bottom action button and return to the same page.
+- **Visible keyboard focus.** Draw a contrasting outline with clearance from
+  the control. Fields use the accent, and clipped template controls draw
+  the outline inside their edge. Explain errors in a hint below the field.
 - **Sentence case, no full stop on titles.** "Log a dose", not "Log A Dose" or
   "LOG A DOSE". Group headings too (`.group-heading`, never uppercase).
 - **Phrases, not dots.** Never join facts with `·` or `•`. Write "4 mg of
   estradiol valerate, injected on 23 Oct", or two short sentences.
-- **Hairline rows, not cards.** Lists are rows divided by hairlines under a
-  short heading. One primary action per view.
-- **Buttons are capsules.** 36px tall (30px for `btn-sm` inside a line of
-  text), fully round at the ends, whatever their colour.
+- **Group related rows.** Place a list in a shared lens and divide the rows
+  with hairlines. Repeated History day cards use a tint and border so a
+  long history can scroll without a backdrop filter on each day.
+- **Buttons are capsules.** Standard actions have a 44px minimum height,
+  primary actions 46px, and compact `btn-sm` actions 38px.
 
 ## Icons
 
@@ -72,14 +81,19 @@ glint, so the one route that's a needle reads as a solid thing in the hand.
 
 ## Fields
 
-`.input-base` is a line, not a box: a straight rule (`--ink-rule`) under the
-text, and on focus an ink stroke (`--ink-stroke`) drawn over it from left to
-right in `--duration-ink`. Labels are `.field-label` above the line; hints and
-errors are `.field-hint` / `.field-hint.is-error` under it. A text area keeps
-a box (several lines don't sit on one rule) whose hairline darkens to the text
-colour on focus. Keyboard focus on everything else is one ring of ink.
+`.input-base` and `.choice-trigger` are rounded input wells with a visible
+edge. Keep field edges legible on the surrounding lens even when the field
+is empty. Place `.field-label` above the field and `.field-hint` or
+`.field-hint.is-error` below it.
 
-## Without pop-ups
+## Prompts, forms and Quick Log
+
+- **Quick Log.** `QuickLogSheet` opens a native modal `<dialog>` styled by
+  `.crystal-sheet`. Keep the background inert, move focus into the dialog on
+  open, and return focus to the launcher on dismissal. The close button,
+  Escape and Android Back dismiss the dialog. Its form scrolls within the
+  viewport. Preserve a visible scrim in WebViews whose `::backdrop` cannot
+  inherit CSS custom properties. Reduced motion opens and closes it immediately.
 
 - **Prompts.** `showDialog('alert' | 'confirm', …)` keeps its API, but the
   question is put into the page as a line right under the row that was
@@ -106,22 +120,25 @@ settle, don't bounce; reduced motion lands everything on its final frame.
 | Token                | Value                               | For                                |
 | -------------------- | ----------------------------------- | ---------------------------------- |
 | `--duration-instant` | 90ms                                | a press (buttons scale to 0.97)    |
-| `--duration-quick`   | 150ms                               | a colour change, hover             |
+| `--duration-quick`   | 160ms                               | a colour change, hover             |
 | `--duration-base`    | 220ms                               | a change of state, a tick          |
-| `--duration-slow`    | 320ms                               | something unfolding                |
-| `--duration-page`    | 380ms                               | a page move                        |
-| `--duration-ink`     | 560ms                               | a pen stroke (fields, the ring)    |
-| `--duration-sweep`   | 900ms                               | the chart line                     |
+| `--duration-slow`    | 280ms                               | something unfolding                |
+| `--duration-page`    | 340ms                               | page-duration token                |
+| `--duration-ink`     | 480ms                               | a drawn stroke, e.g. the date ring |
+| `--duration-sweep`   | 850ms                               | the chart line                     |
 | `--ease-out`         | `cubic-bezier(0.16, 1, 0.3, 1)`     | anything that moves                |
 | `--ease-page`        | `cubic-bezier(0.32, 0.72, 0, 1)`    | pages                              |
 | `--ease-ink`         | `cubic-bezier(0.55, 0.05, 0.25, 1)` | a pen: slow off, steady, slow onto |
 
-- **Pages** (`motion/viewMove.ts`): on a phone `push` slides the new page in
-  over the old one and `pop` slides it away again; a wide window puts the new
-  page down 24px to the side and lets it settle. Only the page area takes part
-  (`.main-view`), and it's captured on the page colour: pages never fade
-  through each other, because a cross-fade lets the background show through
-  and reads as a flash. A sibling page or another tab's page is simply there.
+- **Pages.** `runViewMove` captures the document root, including the canvas,
+  glass and navigation. The old snapshot stays opaque while the new snapshot
+  dissolves over it for 180ms on push or 140ms on pop. Leave the scroller and
+  navigation in that root capture so they share the composited backdrop.
+  Browsers without View Transitions use a 16px entrance on the arriving page.
+  Reduced motion, sibling changes, and tab selection display the destination
+  immediately. Apply animated updates in acceptance order when the browser
+  delivers their callbacks. An immediate destination applies any pending
+  updates first so an older callback cannot take the user back to a stale page.
 - **Menus.** A tab chosen in the sidebar or the bottom bar is simply there. The
   bottom bar's one motion is its tonal pill gliding to the tab that was tapped
   (`.chip-slide`); the sidebar doesn't move.

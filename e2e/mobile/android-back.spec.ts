@@ -77,6 +77,24 @@ test.beforeEach(async ({ page, context }) => {
         .toBe(1);
 });
 
+test('the skip link moves focus without changing the route used by Android Back', async ({ page }) => {
+    await page.setViewportSize({ width: 1100, height: 800 });
+    await page.getByRole('button', { name: 'Settings', exact: true }).click();
+    await page.getByRole('button', { name: /^Appearance/ }).click();
+    await expect(page.getByRole('button', { name: 'Terracotta', exact: true })).toBeVisible();
+    const navigation = () =>
+        page.evaluate(() => ({ url: location.href, state: history.state, length: history.length }));
+    const before = await navigation();
+    const skip = page.getByRole('link', { name: 'Skip to main content' });
+    await skip.focus();
+    await skip.press('Enter');
+    await expect(page.getByRole('main')).toBeFocused();
+    expect(await navigation()).toEqual(before);
+    await back(page);
+    await expect(page.getByRole('heading', { name: 'Settings', exact: true })).toBeVisible();
+    expect(await leaves(page)).toBe(0);
+});
+
 test('wizard Back steps, cancels without writing, then leaves only at the root', async ({ page }) => {
     await page.getByRole('button', { name: 'Medication plan', exact: true }).click();
     await page.getByRole('button', { name: 'Oral', exact: true }).click();

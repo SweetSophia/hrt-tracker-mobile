@@ -66,6 +66,7 @@ import { describeSyncError, useCloudSync } from './hooks/useCloudSync';
 
 import Sidebar from './components/Sidebar';
 import BottomNav from './components/BottomNav';
+import QuickLogSheet from './components/QuickLogSheet';
 import { supportsViewTransitions } from './motion/viewMove';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
 import { cloudService } from './services/cloud';
@@ -260,8 +261,17 @@ const AppContent = ({ session }: { session: UiSession }) => {
     const cancelScreenExport = useCallback(() => {
         pendingScreenExport.current?.abort();
     }, []);
-    const { currentView, currentTab, move, handleViewChange, handleTabSelect, mainScrollRef, navItems, isViewActive } =
-        useAppNavigation(user, session, cancelScreenExport);
+    const {
+        currentView,
+        currentTab,
+        move,
+        handleViewChange,
+        handleTabSelect,
+        mainScrollRef,
+        navItems,
+        isViewActive,
+        hasPendingNavigation,
+    } = useAppNavigation(user, session, cancelScreenExport);
     // Cancel work tied to the outgoing screen when a view update commits or
     // record scope changes unmount this component.
     useLayoutEffect(() => cancelScreenExport, [cancelScreenExport, currentView]);
@@ -272,6 +282,8 @@ const AppContent = ({ session }: { session: UiSession }) => {
     const [editFromOverview, setEditFromOverview] = useState<string | null>(null);
     const [isQuickAddOpen, setIsQuickAddOpen] = useState(false);
     const [isQuickAddLabOpen, setIsQuickAddLabOpen] = useState(false);
+    const [isQuickLogSheetOpen, setIsQuickLogSheetOpen] = useState(false);
+    const quickLogTriggerRef = useRef<HTMLElement | null>(null);
     // Signing in happens on Account, the one place its form lives. A feature
     // that needs an account (Share) sends people there and says why, and once
     // they're in, carries on to where they were going instead of leaving them
@@ -351,8 +363,23 @@ const AppContent = ({ session }: { session: UiSession }) => {
         setIsQuickAddOpen(true);
         handleViewChange('history');
     };
+    const openQuickLog = (trigger?: HTMLElement | null) => {
+        if (typeof HTMLDialogElement === 'undefined' || typeof HTMLDialogElement.prototype.showModal !== 'function') {
+            // Reuse History's inline editor on older engines. Navigating away from
+            // another active editor here would discard its draft.
+            if (hasLauncherShortcutBlocker() || appBackOwners.hasActiveOwner()) {
+                setShortcutNotice(attempt => attempt + 1);
+                return;
+            }
+            openDoseEntry();
+            return;
+        }
+        quickLogTriggerRef.current =
+            trigger ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null);
+        setIsQuickLogSheetOpen(true);
+    };
     useLauncherShortcut(showOnboarding ? null : t('btn.add'), action => {
-        if (showOnboarding || (currentView === 'history' && isQuickAddOpen)) return;
+        if (showOnboarding || (!isQuickLogSheetOpen && currentView === 'history' && isQuickAddOpen)) return;
         if (
             isSteppingBack() ||
             hasLauncherShortcutBlocker() ||
@@ -480,6 +507,10 @@ const AppContent = ({ session }: { session: UiSession }) => {
     const [palette, setPalette] = usePortablePreference<ColorPalette>('app-palette', raw =>
         isColorPalette(raw) ? raw : 'terracotta',
     );
+    const [reducedTransparency, setReducedTransparency] = useDevicePreference(
+        'app-reduced-transparency',
+        raw => raw === 'true',
+    );
 
     // Dialogs stay open across renders, so their callbacks must not keep the
     // arrays/functions captured when the dialog opened. Every confirm path
@@ -537,13 +568,14 @@ const AppContent = ({ session }: { session: UiSession }) => {
             // oklch() in this tag.
             document
                 .querySelectorAll('meta[name="theme-color"]')
-                .forEach(meta => meta.setAttribute('content', isDark ? '#181714' : '#ffffff'));
+                .forEach(meta => meta.setAttribute('content', isDark ? '#0b1326' : '#eef2fa'));
         };
 
         // Black & white uses the original light palette under its grayscale filter.
         const isMono = theme === 'mono';
         root.classList.toggle('mono', isMono);
         root.dataset.palette = isMono ? 'terracotta' : palette;
+        root.dataset.reducedTransparency = reducedTransparency ? 'true' : 'false';
 
         if (theme === 'system') {
             const mediaQuery = window.matchMedia('(prefers-color-scheme: dark)');
@@ -554,7 +586,7 @@ const AppContent = ({ session }: { session: UiSession }) => {
         } else {
             applyTheme(theme === 'dark');
         }
-    }, [theme, palette]);
+    }, [theme, palette, reducedTransparency]);
 
     const languageOptions = useMemo(
         () => [
@@ -1055,6 +1087,7 @@ const AppContent = ({ session }: { session: UiSession }) => {
     if (showOnboarding) {
         return (
             <>
+                <div className="atmosphere-canvas" aria-hidden="true" />
                 <StorageStatus />
                 <Onboarding
                     runDemo={runDemo}
@@ -1080,8 +1113,40 @@ const AppContent = ({ session }: { session: UiSession }) => {
         );
     }
 
+    const shortcutFeedback = (getBuildTarget() === 'mobile' || shortcutNotice > 0) && (
+        <div
+            role="status"
+            aria-atomic="true"
+            className={
+                isQuickLogSheetOpen
+                    ? 'shrink-0'
+                    : 'pointer-events-none absolute inset-x-4 bottom-[calc(var(--nav-clearance)+env(safe-area-inset-bottom,0px))] z-30 md:bottom-4'
+            }
+        >
+            {shortcutNotice > 0 && (
+                <p
+                    key={shortcutNotice}
+                    className="mx-auto w-fit max-w-md wrap-break-word rounded-[var(--radius-md)] border-(length:--hairline) border-[var(--border)] bg-[var(--surface)] px-4 py-2 text-sm text-[var(--text)] shadow-[var(--shadow-sm)]"
+                >
+                    {fill(t('launcher.finish_current'), { action: t('btn.add') })}
+                </p>
+            )}
+        </div>
+    );
+
     return (
-        <div className="h-[100dvh] w-full bg-[var(--bg)] flex flex-col md:flex-row font-sans text-[var(--text)] select-none overflow-hidden">
+        <div className="relative h-[100dvh] w-full bg-transparent flex flex-col md:flex-row font-sans text-[var(--text)] select-none overflow-hidden">
+            <div className="atmosphere-canvas" aria-hidden="true" />
+            <a
+                href="#main-content"
+                className="skip-link"
+                onClick={event => {
+                    event.preventDefault();
+                    mainScrollRef.current?.focus();
+                }}
+            >
+                {t('nav.skip_to_main')}
+            </a>
             <Sidebar
                 navItems={navItems}
                 currentView={
@@ -1096,8 +1161,10 @@ const AppContent = ({ session }: { session: UiSession }) => {
                     handleTabSelect(view);
                 }}
                 modelReady={modelStatus === 'ready'}
+                onQuickLog={openQuickLog}
+                quickLogLabel={t('quick_log.aria')}
             />
-            <div className="flex-1 flex flex-col overflow-hidden w-full bg-[var(--bg)] relative">
+            <div className="app-main-col flex-1 flex flex-col overflow-hidden w-full bg-transparent relative z-10">
                 {getBuildTarget() === 'mobile' ? (
                     <div aria-hidden="true" className="shrink-0 pt-[env(safe-area-inset-top,0px)]" />
                 ) : (
@@ -1110,40 +1177,27 @@ const AppContent = ({ session }: { session: UiSession }) => {
 
                 {/* Operator banner. Outside the scroller and keyed off nothing in
                     this component, so it stays put across view changes. */}
-                <StorageStatus />
+                {!isQuickLogSheetOpen && <StorageStatus />}
                 <JsDependencyNotice />
                 {getCapabilities().remoteBackend && <SiteNoticeBanner />}
                 <UpdatePrompt />
                 {androidUpdates && <AndroidUpdateNotice updates={androidUpdates} />}
-                {getBuildTarget() === 'mobile' && (
-                    <div
-                        role="status"
-                        aria-atomic="true"
-                        className="pointer-events-none absolute inset-x-4 bottom-[calc(var(--nav-clearance)+env(safe-area-inset-bottom,0px))] z-30 md:bottom-4"
-                    >
-                        {shortcutNotice > 0 && (
-                            <p
-                                key={shortcutNotice}
-                                className="mx-auto w-fit max-w-md wrap-break-word rounded-[var(--radius-md)] border-(length:--hairline) border-[var(--border)] bg-[var(--surface)] px-4 py-2 text-sm text-[var(--text)] shadow-[var(--shadow-sm)]"
-                            >
-                                {fill(t('launcher.finish_current'), { action: t('btn.add') })}
-                            </p>
-                        )}
-                    </div>
-                )}
+                {!isQuickLogSheetOpen && shortcutFeedback}
                 {/* Where a prompt goes when nothing on the page was pressed to
                     put it under (contexts/DialogContext.tsx). */}
                 <div id="prompt-slot" className="relative z-30 shrink-0" />
                 {doseWidgets && <DoseWidgetReview {...doseWidgets} />}
 
-                {/* The page area, captured on its own for page moves
-                    (motion.css), so the sidebar and the bottom bar stay put,
-                    and on the page colour, so no move goes see-through.
-                    Without view transitions the arriving page settles alone. */}
-                <div
+                {/* The page scroller sits transparently above `.atmosphere-canvas`
+                    so frosted glass surfaces blur the live aurora continuously;
+                    root-level view transitions (motion.css) preserve the composited
+                    glass across push/pop moves. */}
+                <main
+                    id="main-content"
+                    tabIndex={-1}
                     ref={mainScrollRef}
                     key={currentView}
-                    className={`main-view flex-1 flex flex-col overflow-y-auto scrollbar-hide scroll-pb-nav bg-[var(--bg)] ${supportsViewTransitions || (move !== 'push' && move !== 'pop') ? '' : `view-in-${move}`}`}
+                    className={`main-view flex-1 flex flex-col overflow-y-auto scrollbar-hide scroll-pb-nav bg-transparent ${supportsViewTransitions || (move !== 'push' && move !== 'pop') ? '' : `view-in-${move}`}`}
                 >
                     {canPresentReminder && reminderTarget && (
                         <DoseReminderReview
@@ -1398,6 +1452,8 @@ const AppContent = ({ session }: { session: UiSession }) => {
                                 setTheme={setTheme}
                                 palette={palette}
                                 setPalette={setPalette}
+                                reducedTransparency={reducedTransparency}
+                                setReducedTransparency={setReducedTransparency}
                                 onBack={() => handleViewChange('settings')}
                             />
                         )}
@@ -1406,6 +1462,11 @@ const AppContent = ({ session }: { session: UiSession }) => {
                             <WeightSettings
                                 weight={weight}
                                 onSave={setWeight}
+                                onSaved={() => {
+                                    if (isViewActive('settings-weight') && !hasPendingNavigation()) {
+                                        handleViewChange('settings');
+                                    }
+                                }}
                                 onBack={() => handleViewChange('settings')}
                             />
                         )}
@@ -1414,6 +1475,11 @@ const AppContent = ({ session }: { session: UiSession }) => {
                             <AgeSettings
                                 birthYear={birthYear}
                                 onSave={setBirthYear}
+                                onSaved={() => {
+                                    if (isViewActive('settings-age') && !hasPendingNavigation()) {
+                                        handleViewChange('settings');
+                                    }
+                                }}
                                 onBack={() => handleViewChange('settings')}
                             />
                         )}
@@ -1581,7 +1647,7 @@ const AppContent = ({ session }: { session: UiSession }) => {
                             <Admin onBack={() => handleViewChange('settings')} />
                         )}
                     </Suspense>
-                </div>
+                </main>
 
                 {/* The bottom bar on a phone (components/BottomNav.tsx). Mobile
                     reaches admin from Settings, so there the settings tab is
@@ -1592,7 +1658,29 @@ const AppContent = ({ session }: { session: UiSession }) => {
                     activeTab={currentView === 'admin' ? 'settings' : currentTab}
                     onSelect={id => handleTabSelect(id as ViewKey)}
                     pageKey={currentView}
+                    onQuickLog={openQuickLog}
+                    quickLogLabel={t('quick_log.aria')}
                 />
+                {isQuickLogSheetOpen && (
+                    <QuickLogSheet
+                        onClose={() => setIsQuickLogSheetOpen(false)}
+                        returnFocusTo={quickLogTriggerRef.current}
+                        onSave={async (ev, replacePreviousPatch) => {
+                            if (!hasCurrentRecords()) return false;
+                            return (await addEvents([ev], replacePreviousPatch)) !== null;
+                        }}
+                        templates={doseTemplates}
+                        onSaveTemplate={addTemplate}
+                        onDeleteTemplate={deleteTemplate}
+                        quickDoses={quickDoses}
+                        onAddQuickDose={addQuickDose}
+                        onDeleteQuickDose={deleteQuickDose}
+                        events={events}
+                    >
+                        <StorageStatus />
+                        {shortcutFeedback}
+                    </QuickLogSheet>
+                )}
             </div>
         </div>
     );

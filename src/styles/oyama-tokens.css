@@ -1,94 +1,140 @@
-/* Oyama Tracker design tokens, v3 (1.5.2). v2's colour, type, space and shape
-   scales carry over unchanged; v3 adds the ink tokens (fields are drawn lines,
-   focus is ink rather than a terracotta glow) and the motion tokens the motion
-   system in motion.css is built from. */
+/* Oyama / HRT Tracker design tokens, v4 (Atmospheric Glass).
+   Implements Google's Atmospheric Glass design language adapted for our
+   local-first clinical HRT tracker: luminous Daylight Mist & Twilight Aurora
+   canvases behind multi-tier frosted lenses, WCAG AA contrast floors, full
+   palette harmony (terracotta / plum / teal in palettes.css), and reduced-
+   transparency / forced-colors fallbacks. */
 
 :root {
-    --bg: oklch(100% 0 0);
-    --bg-subtle: oklch(98.7% 0.002 89);
-    --surface: oklch(100% 0 0);
-    --surface-muted: oklch(97.3% 0.004 90);
-    --surface-hover: oklch(94.5% 0.004 88);
-    --surface-pressed: oklch(91% 0.007 89);
-    --surface-glass: rgba(255, 255, 255, 0.72);
-    --control-thumb: oklch(100% 0 0);
-    --field: oklch(100% 0 0);
-    --text: oklch(20.5% 0.006 90);
-    --text-muted: oklch(51.7% 0.013 90);
-    --text-disabled: oklch(72% 0.01 88);
-    --border: oklch(91% 0.007 89);
-    --border-strong: oklch(60% 0.012 89);
-    --accent: oklch(55.5% 0.118 38);
-    --accent-hover: oklch(49% 0.105 37);
-    --on-accent: oklch(100% 0 0);
-    --accent-ink: oklch(55.5% 0.118 38);
-    --accent-subtle: oklch(97.5% 0.012 45);
-    --accent-subtle-hover: oklch(94.5% 0.028 44);
-    --on-accent-subtle: oklch(49% 0.105 37);
-    --focus-ring: oklch(20.5% 0.006 90);
-    --brand: oklch(65.8% 0.1131 39.15);
-    --scrim: rgba(24, 23, 20, 0.32);
-    --status-positive: oklch(52% 0.11 162);
-    --status-info: oklch(52% 0.17 255);
-    --status-violet: oklch(50% 0.2 285);
-    --status-neutral: oklch(51.7% 0.013 90);
-    --warning: oklch(53% 0.13 55);
-    --danger: oklch(53% 0.19 27);
-    --danger-fill: oklch(55% 0.2 27);
-    --danger-fill-hover: oklch(49% 0.18 27);
-    --on-danger: oklch(100% 0 0);
-    --chart-line: oklch(65.8% 0.1131 39.15);
-    --chart-second: oklch(72% 0.01 88);
-    --chart-grid: oklch(94.5% 0.004 88);
-    --chart-axis: oklch(51.7% 0.013 90);
-    --chart-faint: oklch(71.9% 0.0092 84.58);
-    --chart-band: rgba(204, 120, 92, 0.1);
-    --chart-lab: oklch(49% 0.105 37);
-    --chart-dot: oklch(100% 0 0);
-    --heatmap-0: oklch(94.5% 0.004 88);
-    --heatmap-1: oklch(94.5% 0.028 44);
-    --heatmap-2: oklch(80.5% 0.085 40);
-    --heatmap-3: oklch(65.8% 0.1131 39.15);
-    --heatmap-4: oklch(49% 0.105 37);
+    color-scheme: light;
+
+    /* Daylight Frosted Glass ("Daylight Mist") */
+    --bg: #eef2fa;
+    --bg-canvas: #eef2fa;
+    --bg-subtle: rgba(255, 255, 255, 0.78);
+    --surface: #ffffff;
+    --surface-solid: #ffffff;
+    --surface-solid-elevated: #ffffff;
+    --surface-solid-track: #e7ebf2;
+    --surface-muted: rgba(15, 23, 42, 0.055);
+    --surface-hover: rgba(15, 23, 42, 0.06);
+    --surface-pressed: rgba(15, 23, 42, 0.11);
+    --surface-glass: rgba(255, 255, 255, 0.84);
+    --control-thumb: #ffffff;
+    --field: var(--glass-input);
+
+    /* 4-tier glass surfaces */
+    --glass-track: rgba(15, 23, 42, 0.055);
+    --glass-lens: rgba(255, 255, 255, 0.72);
+    --glass-lens-hover: rgba(248, 250, 252, 0.92);
+    --glass-lens-selected: color-mix(in oklab, var(--glass-lens) 86%, var(--accent) 14%);
+    --glass-elevated: rgba(255, 255, 255, 0.9);
+    --glass-header: rgba(240, 244, 252, 0.88);
+    --glass-input: rgba(255, 255, 255, 0.78);
+    --glass-border: rgba(15, 23, 42, 0.11);
+    --glass-border-strong: rgba(15, 23, 42, 0.28);
+    --glass-edge-shine: rgba(255, 255, 255, 0.96);
+
+    /* Typography & Neutrals (WCAG AA >= 4.5:1 on glass-lens) */
+    --text: #0f172a;
+    --text-secondary: #334155;
+    --text-muted: #475569;
+    --text-disabled: #64748b;
+    --border: rgba(15, 23, 42, 0.11);
+    --border-strong: rgba(15, 23, 42, 0.52);
+
+    /* Primary CTA (High-Contrast Ink) & Default Terracotta Accent */
+    --primary: #0f172a;
+    --on-primary: #ffffff;
+    --primary-hover: #1e293b;
+
+    --accent: #a64630;
+    --accent-hover: #8d3724;
+    --on-accent: #ffffff;
+    --accent-ink: #a64630;
+    --accent-subtle: rgba(166, 70, 48, 0.12);
+    --accent-subtle-hover: rgba(166, 70, 48, 0.2);
+    --on-accent-subtle: #85311e;
+
+    --secondary: #1d4ed8;
+    --secondary-subtle: rgba(37, 99, 235, 0.1);
+    --on-secondary-subtle: #1e40af;
+
+    --focus-ring: #0f172a;
+    --focus-ring-halo: rgba(37, 99, 235, 0.28);
+    --brand: #b54d36;
+    --scrim: rgba(15, 23, 42, 0.36);
+
+    /* Semantic clinical states (all >= 4.5:1 on glass-lens) */
+    --status-positive: #047857;
+    --status-positive-tint: rgba(4, 120, 87, 0.11);
+    --status-info: #1d4ed8;
+    --status-info-tint: rgba(29, 78, 216, 0.1);
+    --status-violet: #6d28d9;
+    --status-neutral: #475569;
+    --warning: #92400e;
+    --warning-tint: rgba(180, 83, 9, 0.12);
+    --danger: #be123c;
+    --danger-fill: #be123c;
+    --danger-fill-hover: #9f1239;
+    --danger-tint: rgba(190, 18, 60, 0.11);
+    --on-danger: #ffffff;
+
+    /* Charts & Doodles (Light --chart-line intentionally differs from --accent) */
+    --chart-line: #b54d36;
+    --chart-second: #335c99;
+    --chart-grid: rgba(15, 23, 42, 0.085);
+    --chart-axis: #475569;
+    --chart-faint: #64748b;
+    --chart-band: rgba(181, 77, 54, 0.13);
+    --chart-band-edge: rgba(181, 77, 54, 0.34);
+    --chart-lab: #85311e;
+    --chart-dot: #ffffff;
+
+    /* Heatmap (lightness-monotonic for Mono safety) */
+    --heatmap-0: rgba(15, 23, 42, 0.065);
+    --heatmap-1: #fbd9cc;
+    --heatmap-2: #e8a48c;
+    --heatmap-3: #c4684c;
+    --heatmap-4: #8d3724;
     --heatmap-ring: var(--heatmap-3);
-    --illustration-line: oklch(65.8% 0.1131 39.15);
-    --illustration-wash: oklch(97.5% 0.012 45);
-    /* For a drawing with volume (the injection syringe): the body of what's
-       in it, its side turned from the light, and a glint on the barrel. */
-    --illustration-shade: oklch(93% 0.032 44);
-    --illustration-deep: oklch(85.5% 0.062 41);
-    --illustration-shine: oklch(100% 0 0);
-    --clay-50: oklch(97.5% 0.012 45);
-    --clay-100: oklch(94.5% 0.028 44);
-    --clay-200: oklch(88.5% 0.055 42);
-    --clay-300: oklch(80.5% 0.085 40);
-    --clay-400: oklch(72.5% 0.105 39);
-    --clay-500: oklch(65.8% 0.1131 39.15);
-    --clay-600: oklch(55.5% 0.118 38);
-    --clay-700: oklch(49% 0.105 37);
-    --clay-800: oklch(40.5% 0.085 37);
-    --clay-900: oklch(32% 0.062 38);
-    --clay-950: oklch(24.5% 0.04 40);
-    --neutral-0: oklch(100% 0 0);
-    --neutral-25: oklch(98.7% 0.002 89);
-    --neutral-50: oklch(97.3% 0.004 90);
-    --neutral-100: oklch(94.5% 0.004 88);
-    --neutral-200: oklch(91% 0.007 89);
-    --neutral-300: oklch(85% 0.008 89);
-    --neutral-400: oklch(72% 0.01 88);
-    --neutral-500: oklch(60% 0.012 89);
-    --neutral-600: oklch(51.7% 0.013 90);
-    --neutral-700: oklch(42% 0.011 90);
-    --neutral-800: oklch(33% 0.009 88);
-    --neutral-850: oklch(28.5% 0.008 87);
-    --neutral-900: oklch(25% 0.007 88);
-    --neutral-950: oklch(20.5% 0.006 90);
-    --neutral-1000: oklch(16.5% 0.005 90);
-    /* shade = the tail lying in front; edge = the silhouette outline.
-     Quilt is off the flag palette, picked up from the terracotta so the one
-     thing on the sprite that isn't cat is obviously not cat. The fish is a
-     brighter salmon than the bowl's clay, so nothing on the sprite is a
-     second brown. Sleep marks stay muted: a soft puff, not text. */
+
+    /* Hand-drawn illustrations */
+    --illustration-line: #b54d36;
+    --illustration-wash: rgba(181, 77, 54, 0.14);
+    --illustration-shade: rgba(181, 77, 54, 0.24);
+    --illustration-deep: rgba(181, 77, 54, 0.38);
+    --illustration-shine: #ffffff;
+
+    /* Clay & Neutral ramp compatibility */
+    --clay-50: #fef4f0;
+    --clay-100: #fde4da;
+    --clay-200: #f6c4b2;
+    --clay-300: #e8a48c;
+    --clay-400: #d98268;
+    --clay-500: #b54d36;
+    --clay-600: #a64630;
+    --clay-700: #8d3724;
+    --clay-800: #6d291a;
+    --clay-900: #4d1c11;
+    --clay-950: #31110a;
+    --neutral-0: #ffffff;
+    --neutral-25: #f8fafc;
+    --neutral-50: #f1f5f9;
+    --neutral-100: #e2e8f0;
+    --neutral-200: #cbd5e1;
+    --neutral-300: #94a3b8;
+    --neutral-400: #64748b;
+    --neutral-500: #475569;
+    --neutral-600: #334155;
+    --neutral-700: #1e293b;
+    --neutral-800: #172033;
+    --neutral-850: #131b2e;
+    --neutral-900: #0f172a;
+    --neutral-950: #0b1326;
+    --neutral-1000: #060e20;
+
+    /* PixelCat light palette */
     --pixel-blue: #9fd4ee;
     --pixel-pink: #f6bfce;
     --pixel-white: #ffffff;
@@ -105,8 +151,16 @@
     --pixel-quilt-edge: #b27f68;
     --pixel-fish: #f2a868;
     --pixel-fish-fin: #d4813f;
-    --pixel-zzz: #b7adb0;
+    --pixel-zzz: #64748b;
 
+    /* Daylight Atmosphere Orbs (default: Aurora Mist / Terracotta) */
+    --orb-1: rgba(147, 197, 253, 0.56);
+    --orb-2: rgba(244, 184, 224, 0.52);
+    --orb-3: rgba(253, 214, 186, 0.54);
+    --orb-4: rgba(196, 181, 253, 0.42);
+    --noise-svg: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='120' height='120' filter='url(%23n)' opacity='0.04'/%3E%3C/svg%3E");
+
+    /* Spacing & Shapes */
     --space-0_5: 2px;
     --space-1: 4px;
     --space-1_5: 6px;
@@ -120,28 +174,35 @@
     --space-12: 48px;
     --space-16: 64px;
     --space-32: 128px;
+
     --radius-xs: 6px;
     --radius-sm: 10px;
-    --radius-md: 12px;
-    --radius-lg: 16px;
+    --radius-md: 14px;
+    --radius-lg: 18px;
     --radius-xl: 24px;
     --radius-2xl: 32px;
     --radius-full: 9999px;
+
+    --blur-track: 12px;
     --blur-glass: 20px;
-    --blur-scrim: 6px;
-    --page-column: 42rem;
-    --page-column-wide: 74rem;
-    --sidebar-width: 16.25rem;
-    --modal-width: 26rem;
+    --blur-elevated: 36px;
+    --blur-scrim: 8px;
+    --glass-filter: blur(var(--blur-glass)) saturate(1.6);
+    --lens-filter: blur(var(--blur-glass)) saturate(1.5);
+    --elevated-filter: blur(var(--blur-elevated)) saturate(1.8);
+    --track-filter: blur(var(--blur-track));
+    --scrim-filter: blur(var(--blur-scrim));
+
+    --page-column: 44rem;
+    --page-column-wide: 78rem;
+    --sidebar-width: 15.5rem;
+    --modal-width: 28rem;
     --modal-width-wide: 36rem;
-    --control-height: 40px;
-    --control-height-sm: 32px;
-    --field-height: 44px;
+    --control-height: 44px;
+    --control-height-sm: 36px;
+    --field-height: 48px;
     --row-min-height: 56px;
-    /* What a page leaves free at its foot on a phone: the bottom bar as tall
-       as it really is (--nav-h, measured by BottomNav), the gap under it, and
-       room to breathe above it. Pages keep their own pb-32 for the desktop. */
-    --nav-clearance: calc(var(--nav-h, 70px) + 2.25rem);
+    --nav-clearance: calc(var(--nav-h, 74px) + 6rem);
     --menu-max-height: 320px;
     --z-header: 20;
     --z-nav: 40;
@@ -150,36 +211,44 @@
     --opacity-disabled: 0.45;
     --opacity-asleep: 0.45;
     --opacity-ghost: 0.28;
-    --shadow-xs: 0 1px 2px rgba(24, 23, 20, 0.06);
-    --shadow-sm: 0 1px 2px rgba(24, 23, 20, 0.04), 0 2px 8px rgba(24, 23, 20, 0.06);
-    --shadow-md: 0 2px 4px rgba(24, 23, 20, 0.04), 0 8px 24px rgba(24, 23, 20, 0.08);
-    --shadow-lg: 0 4px 8px rgba(24, 23, 20, 0.04), 0 24px 56px rgba(24, 23, 20, 0.14);
-    /* Latin is SF Pro. --font-cjk is swapped per page language in index.css. */
+
+    /* Diffuse Glass Shadows */
+    --shadow-xs: 0 1px 2px rgba(15, 23, 42, 0.05);
+    --shadow-sm: 0 2px 8px rgba(15, 23, 42, 0.06);
+    --shadow-md: 0 8px 28px rgba(15, 23, 42, 0.07), 0 1px 2px rgba(15, 23, 42, 0.04);
+    --shadow-lg: 0 16px 40px rgba(15, 23, 42, 0.12), 0 2px 6px rgba(15, 23, 42, 0.06);
+    --shadow-lens: 0 8px 28px rgba(15, 23, 42, 0.06), 0 1px 2px rgba(15, 23, 42, 0.04);
+    --shadow-elevated: 0 16px 40px rgba(15, 23, 42, 0.12), 0 2px 6px rgba(15, 23, 42, 0.06);
+    --shadow-text-hero: none;
+
+    /* Typography — Inter / Adwaita Sans + SF Pro + locale CJK, zero external CDN */
     --font-cjk: "PingFang SC", "Hiragino Sans", "Apple SD Gothic Neo";
     --font-sans:
-        -apple-system, BlinkMacSystemFont, "SF Pro Text", ui-sans-serif, system-ui, var(--font-cjk), "Segoe UI",
-        Helvetica, Arial, sans-serif;
+        "Inter", "Adwaita Sans", -apple-system, BlinkMacSystemFont, "SF Pro Text", ui-sans-serif, system-ui,
+        var(--font-cjk), "Segoe UI", Helvetica, Arial, sans-serif;
     --font-display:
-        "SF Pro Display", -apple-system, BlinkMacSystemFont, ui-sans-serif, system-ui, var(--font-cjk), "Segoe UI",
-        Helvetica, Arial, sans-serif;
+        "Inter", "Adwaita Sans", "SF Pro Display", -apple-system, BlinkMacSystemFont, ui-sans-serif, system-ui,
+        var(--font-cjk), "Segoe UI", Helvetica, Arial, sans-serif;
     --font-mono:
-        ui-monospace, "SF Mono", SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
-    --text-reading-size: 64px;
-    --text-reading-leading: 1;
-    --text-reading-weight: 300;
-    --text-reading-tracking: -0.035em;
-    --text-reading-md-size: 52px;
-    --text-reading-md-leading: 1;
-    --text-reading-md-weight: 300;
+        ui-monospace, "SF Mono", "Adwaita Mono", SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono",
+        "Courier New", monospace;
+
+    --text-reading-size: 60px;
+    --text-reading-leading: 1.04;
+    --text-reading-weight: 600;
+    --text-reading-tracking: -0.04em;
+    --text-reading-md-size: 48px;
+    --text-reading-md-leading: 1.05;
+    --text-reading-md-weight: 600;
     --text-reading-md-tracking: -0.035em;
-    --text-reading-sm-size: 40px;
-    --text-reading-sm-leading: 1;
-    --text-reading-sm-weight: 300;
+    --text-reading-sm-size: 38px;
+    --text-reading-sm-leading: 1.06;
+    --text-reading-sm-weight: 600;
     --text-reading-sm-tracking: -0.03em;
-    --text-title-lg-size: 26px;
-    --text-title-lg-leading: 32px;
+    --text-title-lg-size: 28px;
+    --text-title-lg-leading: 34px;
     --text-title-lg-weight: 600;
-    --text-title-lg-tracking: -0.02em;
+    --text-title-lg-tracking: -0.025em;
     --text-title-md-size: 20px;
     --text-title-md-leading: 26px;
     --text-title-md-weight: 600;
@@ -194,146 +263,246 @@
     --text-wordmark-tracking: -0.02em;
     --text-body-lg-size: 15px;
     --text-body-lg-leading: 22px;
-    --text-body-lg-weight: 400;
+    --text-body-lg-weight: 450;
     --text-body-size: 15px;
     --text-body-leading: 22px;
-    --text-body-weight: 400;
+    --text-body-weight: 450;
     --text-body-strong-size: 15px;
     --text-body-strong-leading: 22px;
-    --text-body-strong-weight: 500;
+    --text-body-strong-weight: 600;
     --text-label-size: 13px;
     --text-label-leading: 18px;
-    --text-label-weight: 500;
+    --text-label-weight: 550;
     --text-caption-size: 13px;
     --text-caption-leading: 18px;
     --text-caption-weight: 400;
     --text-footnote-size: 13px;
-    --text-footnote-leading: 16px;
+    --text-footnote-leading: 18px;
     --text-footnote-weight: 400;
     --text-overline-size: 13px;
-    --text-overline-leading: 16px;
+    --text-overline-leading: 18px;
     --text-overline-weight: 600;
-    --text-overline-tracking: 0.06em;
+    --text-overline-tracking: 0.02em;
     --text-nav-label-size: 13px;
-    --text-nav-label-leading: 14px;
+    --text-nav-label-leading: 16px;
     --text-nav-label-weight: 500;
-    --text-nav-label-tracking: 0.01em;
+    --text-nav-label-tracking: 0em;
     --text-micro-size: 13px;
-    --text-micro-leading: 1;
+    --text-micro-leading: 1.2;
     --text-micro-weight: 500;
     --text-mono-size: 15px;
     --text-mono-leading: 22px;
     --text-mono-weight: 500;
-    --text-mono-tracking: 0.08em;
+    --text-mono-tracking: 0.06em;
     --text-mono-small-size: 13px;
     --text-mono-small-leading: 18px;
     --text-mono-small-weight: 400;
 
-    /* Motion (motion.css). Durations, shortest first: a press, a colour, a
-       change of state, something unfolding, a page, a pen stroke, the chart. */
+    /* Motion tokens */
     --ease-standard: cubic-bezier(0.2, 0, 0, 1);
     --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
     --ease-page: cubic-bezier(0.32, 0.72, 0, 1);
     --ease-ink: cubic-bezier(0.55, 0.05, 0.25, 1);
     --duration-instant: 90ms;
-    --duration-quick: 150ms;
+    --duration-quick: 160ms;
     --duration-base: 220ms;
-    --duration-slow: 320ms;
-    --duration-page: 380ms;
-    --duration-ink: 560ms;
-    --duration-sweep: 900ms;
+    --duration-slow: 280ms;
+    --duration-page: 340ms;
+    --duration-ink: 480ms;
+    --duration-sweep: 850ms;
 
-    /* Ink: the straight rule under every field and the slightly heavier
-       stroke that draws over it on focus. The stroke
-       sits in the left half of an image twice the field's width, and is
-       drawn by sliding that image into place (motion.css): resizing an SVG
-       background every frame made the line blink as it was redrawn. Spelled
-       out per theme because an image can't read var(). */
-    --ink-rule: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 320 6' preserveAspectRatio='none'%3E%3Cpath d='M0 3.5H320' fill='none' stroke='%238c8981' stroke-width='1' vector-effect='non-scaling-stroke'/%3E%3C/svg%3E");
-    --ink-run: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 640 6' preserveAspectRatio='none'%3E%3Cpath d='M0 3.25H320' fill='none' stroke='%231a1916' stroke-width='1.5' vector-effect='non-scaling-stroke'/%3E%3C/svg%3E");
-    /* The same two lines as plain colours, for a field the browser has filled
-       in, where it takes background images away (index.css). */
-    --ink-rule-color: #8c8981;
-    --ink-run-color: #1a1916;
+    --ink-rule: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 320 6' preserveAspectRatio='none'%3E%3Cpath d='M0 3.5H320' fill='none' stroke='%2364748b' stroke-width='1' vector-effect='non-scaling-stroke'/%3E%3C/svg%3E");
+    --ink-run: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 640 6' preserveAspectRatio='none'%3E%3Cpath d='M0 3.25H320' fill='none' stroke='%23a64630' stroke-width='1.75' vector-effect='non-scaling-stroke'/%3E%3C/svg%3E");
+    --ink-rule-color: #64748b;
+    --ink-run-color: #0f172a;
 }
 
+/* ==========================================================================
+   DARK ATMOSPHERIC GLASS ("Twilight Aurora")
+   ========================================================================== */
 .dark {
-    --bg: oklch(20.5% 0.006 90);
-    --bg-subtle: oklch(16.5% 0.005 90);
-    --surface: oklch(25% 0.007 88);
-    --surface-muted: oklch(28.5% 0.008 87);
-    --surface-hover: oklch(28.5% 0.008 87);
-    --surface-pressed: oklch(33% 0.009 88);
-    --surface-glass: rgba(35, 33, 30, 0.72);
-    --control-thumb: oklch(33% 0.009 88);
-    --field: oklch(25% 0.007 88);
-    --text: oklch(98.7% 0.002 89);
-    --text-muted: oklch(72% 0.01 88);
-    --text-disabled: oklch(51.7% 0.013 90);
-    --border: oklch(33% 0.009 88);
-    --accent: oklch(72.5% 0.105 39);
-    --accent-hover: oklch(80.5% 0.085 40);
-    --on-accent: oklch(16.5% 0.005 90);
-    --accent-ink: oklch(80.5% 0.085 40);
-    --accent-subtle: oklch(24.5% 0.04 40);
-    --accent-subtle-hover: oklch(32% 0.062 38);
-    --on-accent-subtle: oklch(88.5% 0.055 42);
-    --focus-ring: oklch(98.7% 0.002 89);
-    --brand: oklch(72.5% 0.105 39);
-    --scrim: rgba(0, 0, 0, 0.6);
-    --status-positive: oklch(80% 0.13 162);
-    --status-info: oklch(78% 0.11 250);
-    --status-violet: oklch(78% 0.11 285);
-    --status-neutral: oklch(72% 0.01 88);
-    --warning: oklch(82% 0.13 75);
-    --danger: oklch(74% 0.15 22);
-    --chart-line: oklch(72.5% 0.105 39);
-    --chart-second: oklch(60% 0.012 89);
-    --chart-grid: oklch(28.5% 0.008 87);
-    --chart-axis: oklch(72% 0.01 88);
-    --chart-faint: oklch(51.8% 0.0129 89.8);
-    --chart-band: rgba(223, 143, 116, 0.12);
-    --chart-lab: oklch(88.5% 0.055 42);
-    --chart-dot: oklch(20.5% 0.006 90);
-    --heatmap-0: oklch(28.5% 0.008 87);
-    --heatmap-1: oklch(32% 0.062 38);
-    --heatmap-2: oklch(49% 0.105 37);
-    --heatmap-3: oklch(65.8% 0.1131 39.15);
-    --heatmap-4: oklch(80.5% 0.085 40);
-    --heatmap-ring: oklch(72.5% 0.105 39);
-    --illustration-line: oklch(72.5% 0.105 39);
-    --illustration-wash: oklch(24.5% 0.04 40);
-    --illustration-shade: oklch(31% 0.05 38);
-    --illustration-deep: oklch(23% 0.035 38);
-    --illustration-shine: oklch(45% 0.07 38);
-    /* Pastels this light glare against a dark surface, so knock them back.
-     The fish is dimmed less than the pastels: matching them turns it brown,
-     and brown in a clay bowl is the thing the fish replaced. */
-    --pixel-blue: #7fb3ce;
-    --pixel-pink: #d69faf;
-    --pixel-white: #e4dbde;
-    --pixel-blue-shade: #688fa6;
-    --pixel-pink-shade: #b8848f;
-    --pixel-white-shade: #c3b7bb;
-    --pixel-blue-edge: #547588;
-    --pixel-pink-edge: #966b76;
-    --pixel-white-edge: #a0959a;
-    --pixel-eye: #2b2226;
-    --pixel-nose: #c97488;
+    color-scheme: dark;
+
+    --bg: #0b1326;
+    --bg-canvas: #0b1326;
+    --bg-subtle: rgba(19, 28, 52, 0.72);
+    --surface: #151e34;
+    --surface-solid: #151e34;
+    --surface-solid-elevated: #1c2742;
+    --surface-solid-track: #263047;
+    --surface-muted: rgba(255, 255, 255, 0.07);
+    --surface-hover: rgba(255, 255, 255, 0.11);
+    --surface-pressed: rgba(255, 255, 255, 0.16);
+    --surface-glass: rgba(18, 27, 50, 0.88);
+    --control-thumb: rgba(255, 255, 255, 0.16);
+
+    /* 4-tier glass surfaces */
+    --glass-track: rgba(255, 255, 255, 0.065);
+    --glass-lens: rgba(19, 28, 52, 0.56);
+    --glass-lens-hover: rgba(30, 44, 78, 0.74);
+    --glass-lens-selected: color-mix(in oklab, var(--glass-lens) 84%, var(--accent) 16%);
+    --glass-elevated: rgba(18, 27, 50, 0.88);
+    --glass-header: rgba(11, 19, 38, 0.86);
+    --glass-input: rgba(10, 17, 36, 0.54);
+    --glass-border: rgba(255, 255, 255, 0.17);
+    --glass-border-strong: rgba(255, 255, 255, 0.3);
+    --glass-edge-shine: rgba(255, 255, 255, 0.24);
+
+    /* Typography (all verified >= 4.5:1 on glass-lens) */
+    --text: #f8faff;
+    --text-secondary: #cdd7eb;
+    --text-muted: #9eb0cf;
+    --text-disabled: #7d8eab;
+    --border: rgba(255, 255, 255, 0.13);
+    --border-strong: rgba(255, 255, 255, 0.44);
+
+    /* Primary Luminous White CTA & Warm Rose-Terracotta Accent */
+    --primary: #ffffff;
+    --on-primary: #0f172a;
+    --primary-hover: #e2e8f0;
+
+    --accent: #f0a188;
+    --accent-hover: #f6b5a0;
+    --on-accent: #1d0d09;
+    --accent-ink: #f6b5a0;
+    --accent-subtle: rgba(240, 161, 136, 0.18);
+    --accent-subtle-hover: rgba(240, 161, 136, 0.27);
+    --on-accent-subtle: #fdd9cc;
+
+    --secondary: #adc9eb;
+    --secondary-subtle: rgba(173, 201, 235, 0.16);
+    --on-secondary-subtle: #dceafc;
+
+    --focus-ring: #ffffff;
+    --focus-ring-halo: rgba(173, 201, 235, 0.42);
+    --brand: #f0a188;
+    --scrim: rgba(4, 9, 24, 0.62);
+
+    /* Semantic clinical states */
+    --status-positive: #6ee7b7;
+    --status-positive-tint: rgba(52, 211, 153, 0.16);
+    --status-info: #93c5fd;
+    --status-info-tint: rgba(96, 165, 250, 0.16);
+    --status-violet: #c4b5fd;
+    --status-neutral: #9eb0cf;
+    --warning: #fcd34d;
+    --warning-tint: rgba(251, 191, 36, 0.16);
+    --danger: #fda4af;
+    --danger-fill: #e11d48;
+    --danger-fill-hover: #be123c;
+    --danger-tint: rgba(251, 113, 133, 0.18);
+    --on-danger: #ffffff;
+
+    /* Charts & Doodles (Dark --chart-line matches --accent for palette consistency) */
+    --chart-line: var(--accent);
+    --chart-second: #9fc4f0;
+    --chart-grid: rgba(255, 255, 255, 0.11);
+    --chart-axis: #a8b9d6;
+    --chart-faint: #7d8eab;
+    --chart-band: rgba(240, 161, 136, 0.16);
+    --chart-band-edge: rgba(240, 161, 136, 0.4);
+    --chart-lab: #fde047;
+    --chart-dot: #131c34;
+
+    /* Heatmap */
+    --heatmap-0: rgba(255, 255, 255, 0.08);
+    --heatmap-1: #5a342c;
+    --heatmap-2: #9c5644;
+    --heatmap-3: #d98268;
+    --heatmap-4: #f7bca8;
+    --heatmap-ring: var(--accent);
+
+    --illustration-line: #f0a188;
+    --illustration-wash: rgba(240, 161, 136, 0.22);
+    --illustration-shade: rgba(240, 161, 136, 0.34);
+    --illustration-deep: rgba(240, 161, 136, 0.48);
+    --illustration-shine: rgba(255, 255, 255, 0.72);
+
+    /* PixelCat dark palette */
+    --pixel-blue: #8ec5e6;
+    --pixel-pink: #eca8bc;
+    --pixel-white: #f4eef0;
+    --pixel-blue-shade: #6da3c4;
+    --pixel-pink-shade: #c9869b;
+    --pixel-white-shade: #d4c8cc;
+    --pixel-blue-edge: #537f9c;
+    --pixel-pink-edge: #a3677b;
+    --pixel-white-edge: #ab9ea3;
+    --pixel-eye: #211a1e;
+    --pixel-nose: #e07c98;
     --pixel-quilt: #a9806b;
     --pixel-quilt-shade: #8c6857;
     --pixel-quilt-edge: #6b4e40;
     --pixel-fish: #e39b5c;
     --pixel-fish-fin: #b96f33;
-    --pixel-zzz: #6e656a;
-    --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.5);
-    --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.4), 0 2px 8px rgba(0, 0, 0, 0.3);
-    --shadow-md: 0 2px 4px rgba(0, 0, 0, 0.4), 0 8px 24px rgba(0, 0, 0, 0.45);
-    --shadow-lg: 0 4px 8px rgba(0, 0, 0, 0.45), 0 24px 56px rgba(0, 0, 0, 0.6);
-    --ink-rule: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 320 6' preserveAspectRatio='none'%3E%3Cpath d='M0 3.5H320' fill='none' stroke='%23858279' stroke-width='1' vector-effect='non-scaling-stroke'/%3E%3C/svg%3E");
-    --ink-run: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 640 6' preserveAspectRatio='none'%3E%3Cpath d='M0 3.25H320' fill='none' stroke='%23f9f9f7' stroke-width='1.5' vector-effect='non-scaling-stroke'/%3E%3C/svg%3E");
-    /* The same two lines as plain colours, for a field the browser has filled
-       in, where it takes background images away (index.css). */
-    --ink-rule-color: #858279;
-    --ink-run-color: #f9f9f7;
+    --pixel-zzz: #9eb0cf;
+
+    /* Dark Atmosphere Orbs (default: Twilight Aurora / Terracotta) */
+    --orb-1: rgba(37, 99, 235, 0.42);
+    --orb-2: rgba(126, 34, 206, 0.36);
+    --orb-3: rgba(219, 39, 119, 0.28);
+    --orb-4: rgba(204, 120, 92, 0.22);
+
+    --shadow-xs: 0 1px 2px rgba(2, 6, 18, 0.45);
+    --shadow-sm: 0 2px 10px rgba(2, 6, 18, 0.36);
+    --shadow-md: 0 8px 32px rgba(3, 8, 22, 0.38);
+    --shadow-lg: 0 18px 48px rgba(2, 6, 18, 0.56);
+    --shadow-lens: 0 8px 32px rgba(3, 8, 22, 0.34);
+    --shadow-elevated: 0 18px 48px rgba(2, 6, 18, 0.52);
+    --shadow-text-hero: 0 2px 12px rgba(6, 14, 32, 0.42);
+
+    --ink-rule: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 320 6' preserveAspectRatio='none'%3E%3Cpath d='M0 3.5H320' fill='none' stroke='%239eb0cf' stroke-width='1' vector-effect='non-scaling-stroke'/%3E%3C/svg%3E");
+    --ink-run: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 640 6' preserveAspectRatio='none'%3E%3Cpath d='M0 3.25H320' fill='none' stroke='%23f0a188' stroke-width='1.75' vector-effect='non-scaling-stroke'/%3E%3C/svg%3E");
+    --ink-rule-color: #9eb0cf;
+    --ink-run-color: #f8faff;
+}
+
+/* Reduced transparency & no-backdrop-filter fallbacks */
+:root[data-reduced-transparency="true"] {
+    --glass-track: var(--surface-solid-track);
+    --glass-lens: var(--surface-solid);
+    --glass-lens-hover: var(--surface-solid-track);
+    --glass-lens-selected: color-mix(in oklab, var(--surface-solid) 86%, var(--accent) 14%);
+    --glass-elevated: var(--surface-solid-elevated);
+    --glass-header: var(--surface-solid);
+    --glass-input: var(--surface-solid);
+    --surface-glass: var(--surface-solid-elevated);
+    --glass-filter: none;
+    --lens-filter: none;
+    --elevated-filter: none;
+    --track-filter: none;
+    --scrim-filter: none;
+    --atmosphere-display: none;
+}
+
+@media (prefers-reduced-transparency: reduce), (forced-colors: active) {
+    :root {
+        --glass-track: var(--surface-solid-track);
+        --glass-lens: var(--surface-solid);
+        --glass-lens-hover: var(--surface-solid-track);
+        --glass-lens-selected: color-mix(in oklab, var(--surface-solid) 86%, var(--accent) 14%);
+        --glass-elevated: var(--surface-solid-elevated);
+        --glass-header: var(--surface-solid);
+        --glass-input: var(--surface-solid);
+        --surface-glass: var(--surface-solid-elevated);
+        --glass-filter: none;
+        --lens-filter: none;
+        --elevated-filter: none;
+        --track-filter: none;
+        --scrim-filter: none;
+        --atmosphere-display: none;
+    }
+}
+
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+    :root {
+        --glass-track: var(--surface-solid-track);
+        --glass-lens: var(--surface-solid);
+        --glass-lens-hover: var(--surface-solid-track);
+        --glass-lens-selected: color-mix(in oklab, var(--surface-solid) 86%, var(--accent) 14%);
+        --glass-elevated: var(--surface-solid-elevated);
+        --glass-header: var(--surface-solid);
+        --glass-input: var(--surface-solid);
+        --surface-glass: var(--surface-solid-elevated);
+    }
 }

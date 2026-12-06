@@ -33,40 +33,42 @@ export default function DoseReminderReview({
             ref={review}
             tabIndex={-1}
             aria-label={t('doseReminder.title')}
-            className={`${PAGE_COLUMN} border-b-(length:--hairline) border-[var(--border)] py-4 focus-visible:outline-none!`}
+            className={`${PAGE_COLUMN} py-3 focus-visible:outline-none!`}
         >
-            <p className="text-(length:--text-body-size) leading-(--text-body-leading) text-body">
-                {match
-                    ? fill(t('doseReminder.confirm'), {
-                          name: planItemLabel(match.item, plan, t),
-                          time: match.occurrence.time,
-                      })
-                    : t('doseReminder.stale')}
-            </p>
-            {match && failed && (
-                <p role="alert" className="field-hint is-error mt-1">
-                    {t('storage.save_failed')}
+            <div className="glass-lens p-4">
+                <p className="text-(length:--text-body-size) leading-(--text-body-leading) text-body">
+                    {match
+                        ? fill(t('doseReminder.confirm'), {
+                              name: planItemLabel(match.item, plan, t),
+                              time: match.occurrence.time,
+                          })
+                        : t('doseReminder.stale')}
                 </p>
-            )}
-            <div className="mt-2 flex flex-wrap gap-2">
-                {match && (
+                {match && failed && (
+                    <p role="alert" className="field-hint is-error mt-1">
+                        {t('storage.save_failed')}
+                    </p>
+                )}
+                <div className="mt-3 flex flex-wrap gap-2">
+                    {match && (
+                        <button
+                            type="button"
+                            className="btn-primary btn-sm logging-touch-target h-auto min-h-9 py-1"
+                            onClick={onConfirm}
+                            disabled={saving}
+                        >
+                            {t(failed ? 'storage.retry_save' : `plan.done.${match.item.route}`)}
+                        </button>
+                    )}
                     <button
                         type="button"
-                        className="btn-ghost btn-ghost-accent logging-touch-target h-auto min-h-9 py-1"
-                        onClick={onConfirm}
+                        className="btn-secondary btn-sm logging-touch-target h-auto min-h-9 py-1"
+                        onClick={onClose}
                         disabled={saving}
                     >
-                        {t(failed ? 'storage.retry_save' : `plan.done.${match.item.route}`)}
+                        {t(match ? 'btn.cancel' : 'btn.ok')}
                     </button>
-                )}
-                <button
-                    type="button"
-                    className="btn-ghost logging-touch-target h-auto min-h-9 py-1"
-                    onClick={onClose}
-                    disabled={saving}
-                >
-                    {t(match ? 'btn.cancel' : 'btn.ok')}
-                </button>
+                </div>
             </div>
         </section>
     );

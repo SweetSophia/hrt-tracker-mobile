@@ -4,6 +4,14 @@ import { VitePWA } from 'vite-plugin-pwa';
 import { resolveApiOrigin } from './e2e/apiOrigin.ts';
 import { mobileContentPolicy } from './scripts/mobile/contentPolicy.ts';
 
+const chineseAppNames = { zh: '喵值', 'zh-TW': '喵值', yue: '喵值' };
+const manifestNames = {
+    name: 'MiaoTracker',
+    short_name: 'MiaoTracker',
+    name_localized: chineseAppNames,
+    short_name_localized: chineseAppNames,
+};
+
 export const createAppConfig =
     (target: 'web' | 'mobile'): UserConfigFnObject =>
     ({ mode }) => {
@@ -55,22 +63,21 @@ export const createAppConfig =
                           injectRegister: false,
                           includeAssets: ['favicon.png', 'apple-touch-icon.png', 'pwa-192x192.png', 'pwa-512x512.png'],
                           manifest: {
-                              name: 'HRT Tracker',
-                              short_name: 'HRT Tracker',
+                              ...manifestNames,
                               description: 'Log HRT doses and estimate hormone levels',
-                              theme_color: '#FFFFFF',
-                              background_color: '#FFFFFF',
+                              theme_color: '#0b1326',
+                              background_color: '#0b1326',
                               display: 'standalone',
                               orientation: 'portrait',
                               icons: [
                                   {
-                                      src: 'pwa-192x192.png',
+                                      src: 'pwa-192x192.png?icon-rev=miao',
                                       sizes: '192x192',
                                       type: 'image/png',
                                       purpose: 'any maskable',
                                   },
                                   {
-                                      src: 'pwa-512x512.png',
+                                      src: 'pwa-512x512.png?icon-rev=miao',
                                       sizes: '512x512',
                                       type: 'image/png',
                                       purpose: 'any maskable',
@@ -78,6 +85,8 @@ export const createAppConfig =
                               ],
                           },
                           workbox: {
+                              // Installed apps see the new icon URLs; offline these use the same precached PNGs.
+                              ignoreURLParametersMatching: [/^utm_/, /^fbclid$/, /^icon-rev$/],
                               // Shared pages require the network API and should always load the
                               // current application shell instead of an older precached shell.
                               navigateFallbackDenylist: [/^\/share(?:\/|$)/],

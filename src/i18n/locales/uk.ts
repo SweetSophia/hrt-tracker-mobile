@@ -82,7 +82,7 @@ export const UK = {
     'plan.calendar_title': 'Нагадувати в календарі',
     'plan.calendar_desc':
         'Зберігає план як файл календаря, щоб нагадував ваш застосунок календаря, і нічого нікуди не надсилається',
-    'plan.calendar_note': 'З вашого плану в Oyama Tracker. Позначте дозу в застосунку, коли приймете її.',
+    'plan.calendar_note': 'З вашого плану в MiaoTracker. Позначте дозу в застосунку, коли приймете її.',
     'plan.calendar_download_requested':
         'Запит на завантаження файлу календаря надіслано. Коли завантаження завершиться, відкрийте файл, щоб додати події.',
     'plan.calendar_done':
@@ -183,8 +183,11 @@ export const UK = {
     'settings.pixel_cats_desc': 'Показувати піксельних котиків в огляді та на порожніх сторінках',
     'settings.prediction': 'Крива прогнозу',
     'settings.prediction_desc': 'Продовжувати графік огляду після поточного моменту пунктиром, за вашим планом прийому',
-    'app.title': 'HRT Tracker',
+    'app.title': 'MiaoTracker',
     'nav.home': 'Огляд',
+    'nav.skip_to_main': 'Перейти до основного вмісту',
+    'quick_log.aria': 'Швидко записати дозу',
+    'history.filter_all': 'Усі',
     'notice.dismiss': 'Сховати',
     'update.ready': 'Вийшла нова версія. Оновіть сторінку, щоб почати нею користуватися.',
     'update.refresh': 'Оновити',
@@ -195,7 +198,7 @@ export const UK = {
     'androidUpdate.checking': 'Перевірка оновлень…',
     'androidUpdate.current': 'У вас актуальна версія.',
     'androidUpdate.noRelease': 'Стабільного випуску для Android не знайдено.',
-    'androidUpdate.available': 'Доступний HRT Tracker {version}.',
+    'androidUpdate.available': 'Доступний MiaoTracker {version}.',
     'androidUpdate.checkError': 'Не вдалося перевірити оновлення. Спробуйте ще раз.',
     'androidUpdate.catalogTooLarge': 'Список випусків завеликий. Перевірте наявність оновлень на GitHub.',
     'androidUpdate.preferenceError': 'Не вдалося зберегти налаштування оновлень. Спробуйте ще раз.',
@@ -207,9 +210,9 @@ export const UK = {
     'androidUpdate.view': 'Відкрити реліз',
     'androidUpdate.download': 'Завантажити',
     'androidUpdate.downloadError': 'Не вдалося завантажити оновлення. Спробуйте ще раз.',
-    'androidUpdate.downloading': 'Завантаження HRT Tracker {version}…',
+    'androidUpdate.downloading': 'Завантаження MiaoTracker {version}…',
     'androidUpdate.saved':
-        'Файл HRT Tracker {version} збережено. Щоб установити застосунок, відкрийте APK у файловому менеджері.',
+        'Файл MiaoTracker {version} збережено. Щоб установити застосунок, відкрийте APK у файловому менеджері.',
     'nav.history': 'Історія',
     'nav.lab': 'Аналізи',
     'nav.settings': 'Параметри',

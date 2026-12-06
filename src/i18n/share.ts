@@ -72,7 +72,7 @@ const en: ShareCopy = {
     snapshotNote:
         'Your dosage records, modelled curve, and timezone are encrypted on this device before upload and kept until the link expires. The key is part of the link, so the service cannot read them. Later changes will not appear. Lab results, weight, profile details, and account data are not included.',
     liveSnapshotNote:
-        'While you are signed in with HRT Tracker open, later dosage changes are encrypted and copied to this link. The key is part of the link, so the service cannot read them. Lab results, weight, profile details, and account data are not included.',
+        'While you are signed in with MiaoTracker open, later dosage changes are encrypted and copied to this link. The key is part of the link, so the service cannot read them. Lab results, weight, profile details, and account data are not included.',
     liveToggle: 'Keep this link updated',
     liveBadge: 'Live',
     updatedOn: 'Updated',
@@ -145,7 +145,7 @@ const copy: Record<Lang, ShareCopy> = {
         snapshotNote:
             'Deine Dosiseinträge, die Modellkurve und deine Zeitzone werden auf diesem Gerät verschlüsselt, bevor sie hochgeladen werden. Sie bleiben gespeichert, bis der Link abläuft. Der Schlüssel steckt im Link. Der Dienst kann die Daten daher nicht lesen. Spätere Änderungen erscheinen im Link nicht. Laborwerte, Gewicht, Profil- und Kontodaten werden nicht geteilt.',
         liveSnapshotNote:
-            'Solange du angemeldet bist und HRT Tracker geöffnet ist, werden spätere Änderungen an den Dosiseinträgen verschlüsselt und über diesen Link bereitgestellt. Der Schlüssel steckt im Link. Der Dienst kann die Daten daher nicht lesen. Laborwerte, Gewicht, Profil- und Kontodaten werden nicht geteilt.',
+            'Solange du angemeldet bist und MiaoTracker geöffnet ist, werden spätere Änderungen an den Dosiseinträgen verschlüsselt und über diesen Link bereitgestellt. Der Schlüssel steckt im Link. Der Dienst kann die Daten daher nicht lesen. Laborwerte, Gewicht, Profil- und Kontodaten werden nicht geteilt.',
         liveToggle: 'Link aktuell halten',
         liveBadge: 'Live',
         updatedOn: 'Aktualisiert',
@@ -221,7 +221,7 @@ const copy: Record<Lang, ShareCopy> = {
         snapshotNote:
             '您的用药记录、模型曲线和时区会先在本设备上加密再上传，并保存到链接过期。密钥只在链接里，服务端无法读取。之后的修改不会同步；检查结果、体重、个人资料和账户数据不会被包含。',
         liveSnapshotNote:
-            '登录并打开 HRT Tracker 时，后续用药修改会加密后同步至此链接，密钥只在链接里，服务端无法读取；检查结果、体重、个人资料和账户数据不会被包含。',
+            '登录并打开喵值时，后续用药修改会加密后同步至此链接，密钥只在链接里，服务端无法读取；检查结果、体重、个人资料和账户数据不会被包含。',
         liveToggle: '实时同步',
         liveBadge: '实时',
         updatedOn: '更新于',
@@ -288,7 +288,7 @@ const copy: Record<Lang, ShareCopy> = {
         snapshotNote:
             '您的用藥紀錄、模型曲線與時區會先在本裝置上加密再上傳，並保存到連結到期。金鑰只在連結裡，服務端無法讀取。之後的修改不會同步；檢查結果、體重、個人資料與帳戶資料不會被包含。',
         liveSnapshotNote:
-            '登入並開啟 HRT Tracker 時，之後的用藥修改會加密後同步至此連結，金鑰只在連結裡，服務端無法讀取；檢查結果、體重、個人資料與帳戶資料不會被包含。',
+            '登入並開啟喵值時，之後的用藥修改會加密後同步至此連結，金鑰只在連結裡，服務端無法讀取；檢查結果、體重、個人資料與帳戶資料不會被包含。',
         liveToggle: '即時同步',
         liveBadge: '即時',
         updatedOn: '更新於',
@@ -355,7 +355,7 @@ const copy: Record<Lang, ShareCopy> = {
         snapshotNote:
             '您嘅用藥紀錄、模型曲線同時區會先喺呢部裝置加密先上傳，保存到連結到期。金鑰只喺連結入面，伺服器睇唔到。之後嘅修改唔會同步；檢查結果、體重、個人資料同帳戶資料唔會包括。',
         liveSnapshotNote:
-            '登入並開住 HRT Tracker 時，之後嘅用藥修改會加密後同步到呢條連結，金鑰只喺連結入面，伺服器睇唔到；檢查結果、體重、個人資料同帳戶資料唔會包括。',
+            '登入並開住喵值時，之後嘅用藥修改會加密後同步到呢條連結，金鑰只喺連結入面，伺服器睇唔到；檢查結果、體重、個人資料同帳戶資料唔會包括。',
         liveToggle: '即時同步',
         liveBadge: '即時',
         updatedOn: '更新於',
@@ -422,7 +422,7 @@ const copy: Record<Lang, ShareCopy> = {
         snapshotNote:
             '投与記録、モデル曲線、タイムゾーンはこの端末で暗号化してからアップロードされ、リンクの期限まで保存されます。鍵はリンクの中にだけあり、サービス側は読めません。後の変更は反映されず、検査結果、体重、プロフィール、アカウント情報は含まれません。',
         liveSnapshotNote:
-            'HRT Trackerにログインして開いている間、以後の投与変更は暗号化されてこのリンクへ同期されます。鍵はリンクの中にだけあり、サービス側は読めません。検査結果、体重、プロフィール、アカウント情報は含まれません。',
+            'MiaoTrackerにログインして開いている間、以後の投与変更は暗号化されてこのリンクへ同期されます。鍵はリンクの中にだけあり、サービス側は読めません。検査結果、体重、プロフィール、アカウント情報は含まれません。',
         liveToggle: 'リアルタイム同期',
         liveBadge: 'ライブ',
         updatedOn: '更新',
@@ -493,7 +493,7 @@ const copy: Record<Lang, ShareCopy> = {
         snapshotNote:
             '복용 기록, 모델 곡선 및 시간대는 이 기기에서 암호화된 뒤 업로드되어 링크 만료 시점까지 보관됩니다. 키는 링크 안에만 있어 서비스는 읽을 수 없습니다. 이후 변경 사항은 반영되지 않으며 검사 결과, 체중, 프로필 및 계정 정보는 포함되지 않습니다.',
         liveSnapshotNote:
-            'HRT Tracker에 로그인한 상태로 앱을 열어 두면 이후 복용 변경 사항이 암호화되어 이 링크에 동기화됩니다. 키는 링크 안에만 있어 서비스는 읽을 수 없습니다. 검사 결과, 체중, 프로필 및 계정 정보는 포함되지 않습니다.',
+            'MiaoTracker에 로그인한 상태로 앱을 열어 두면 이후 복용 변경 사항이 암호화되어 이 링크에 동기화됩니다. 키는 링크 안에만 있어 서비스는 읽을 수 없습니다. 검사 결과, 체중, 프로필 및 계정 정보는 포함되지 않습니다.',
         liveToggle: '실시간 동기화',
         liveBadge: '실시간',
         updatedOn: '업데이트',
@@ -565,7 +565,7 @@ const copy: Record<Lang, ShareCopy> = {
         snapshotNote:
             'Doz kayıtlarınız, modellenmiş eğri ve saat dilimi yüklenmeden önce bu cihazda şifrelenir ve bağlantı sona erene kadar saklanır. Anahtar yalnızca bağlantının içindedir, bu yüzden hizmet bunları okuyamaz. Sonraki değişiklikler yansımaz; test sonuçları, kilo, profil ve hesap verileri dahil edilmez.',
         liveSnapshotNote:
-            'HRT Tracker açık ve oturumunuz etkin olduğu sürece sonraki doz değişiklikleri şifrelenerek bu bağlantıya eşitlenir. Anahtar yalnızca bağlantının içindedir, bu yüzden hizmet bunları okuyamaz. Test sonuçları, kilo, profil ve hesap verileri dahil edilmez.',
+            'MiaoTracker açık ve oturumunuz etkin olduğu sürece sonraki doz değişiklikleri şifrelenerek bu bağlantıya eşitlenir. Anahtar yalnızca bağlantının içindedir, bu yüzden hizmet bunları okuyamaz. Test sonuçları, kilo, profil ve hesap verileri dahil edilmez.',
         liveToggle: 'Canlı eşitleme',
         liveBadge: 'Canlı',
         updatedOn: 'Güncellendi',
@@ -639,7 +639,7 @@ const copy: Record<Lang, ShareCopy> = {
         snapshotNote:
             'Ваши записи о дозах, расчётная кривая и часовой пояс шифруются на этом устройстве перед загрузкой и хранятся, пока ссылка не истечёт. Ключ находится в самой ссылке, поэтому сервис не может их прочитать. Более поздние изменения не появятся. Результаты анализов, вес, данные профиля и аккаунта не включаются.',
         liveSnapshotNote:
-            'Пока вы вошли в аккаунт и HRT Tracker открыт, более поздние изменения доз шифруются и копируются в эту ссылку. Ключ находится в самой ссылке, поэтому сервис не может их прочитать. Результаты анализов, вес, данные профиля и аккаунта не включаются.',
+            'Пока вы вошли в аккаунт и MiaoTracker открыт, более поздние изменения доз шифруются и копируются в эту ссылку. Ключ находится в самой ссылке, поэтому сервис не может их прочитать. Результаты анализов, вес, данные профиля и аккаунта не включаются.',
         liveToggle: 'Обновлять эту ссылку',
         liveBadge: 'Live',
         updatedOn: 'Обновлено',
@@ -712,7 +712,7 @@ const copy: Record<Lang, ShareCopy> = {
         snapshotNote:
             'Ваші записи про дози, розрахункова крива і часовий пояс шифруються на цьому пристрої перед завантаженням і зберігаються, доки посилання не мине. Ключ міститься в самому посиланні, тому сервіс не може їх прочитати. Пізніші зміни не з’являться. Результати аналізів, вага, дані профілю й акаунта не включаються.',
         liveSnapshotNote:
-            'Поки ви ввійшли в акаунт і HRT Tracker відкрито, пізніші зміни доз шифруються і копіюються в це посилання. Ключ міститься в самому посиланні, тому сервіс не може їх прочитати. Результати аналізів, вага, дані профілю й акаунта не включаються.',
+            'Поки ви ввійшли в акаунт і MiaoTracker відкрито, пізніші зміни доз шифруються і копіюються в це посилання. Ключ міститься в самому посиланні, тому сервіс не може їх прочитати. Результати аналізів, вага, дані профілю й акаунта не включаються.',
         liveToggle: 'Оновлювати це посилання',
         liveBadge: 'Live',
         updatedOn: 'Оновлено',
