@@ -58,8 +58,8 @@ let overlayBase: NavEntry | null = null;
 let observedLegacyForward = false;
 let pendingOverlayStepBack = false;
 let overlayStepTimer = 0;
-let bounceDestination: number | null = null;
-let bounceEntry: NavEntry | null = null;
+let bounceTarget: TraversalTarget | null = null;
+let stalledOverlayTarget: TraversalTarget | null = null;
 let bounceTimer = 0;
 let queuedStepBack = 0;
 let shownEntry = readNavEntry();
@@ -142,11 +142,14 @@ const pushOverlayFromBase = (base: NavEntry | null) => {
 
 type BrowserNavigation = {
     currentEntry: { index: number } | null;
-    entries(): readonly { sameDocument: boolean; url: string | null }[];
+    entries(): readonly { sameDocument: boolean; url: string | null; key: string }[];
+    traverseTo?: (key: string) => { committed: Promise<unknown>; finished: Promise<unknown> };
 };
 
+const browserNavigation = () => (window as Window & { navigation?: BrowserNavigation }).navigation;
+
 const mayHaveLegacyForward = (entry: NavEntry | null) => {
-    const navigation = (window as Window & { navigation?: BrowserNavigation }).navigation;
+    const navigation = browserNavigation();
     if (!navigation?.currentEntry) return observedLegacyForward || (!!entry && !entry.freshRoot);
     const next = navigation.entries()[navigation.currentEntry.index + 1];
     return next?.sameDocument && next.url === window.location.href;
@@ -178,7 +181,7 @@ const notifyTraversalStalled = (atDestination: boolean, target: TraversalTarget 
     );
 };
 
-const matchesDestination = (entry: NavEntry | null, depth: number, expected: NavEntry | null) =>
+const matchesDestination = (entry: NavEntry | null, { depth, entry: expected }: TraversalTarget) =>
     entry?.depth === depth &&
     (!expected ||
         (entry.view === expected.view &&
@@ -194,39 +197,52 @@ const stepOffOverlay = () => {
         pendingOverlayStepBack = false;
         queuedStepBack = 0;
         syncOverlayGuard();
-        notifyTraversalStalled(matchesDestination(readNavEntry(), 0, null), target);
+        notifyTraversalStalled(readNavEntry()?.depth === 0, target);
     }, 1000);
     window.history.go(-1);
 };
 
-const traverseToDepth = (destination: number, entry: NavEntry | null = null) => {
+const traverseToDepth = (destination: number, entry: NavEntry | null = null, retry = false) => {
     const delta = destination - shownDepth;
-    if (delta === 0) return;
-    bounceDestination = destination;
-    bounceEntry = entry;
+    if (delta === 0 && !retry) return;
+    const target = { depth: destination, entry };
+    bounceTarget = target;
+    stalledOverlayTarget = null;
     window.clearTimeout(bounceTimer);
     bounceTimer = window.setTimeout(() => {
-        bounceDestination = null;
-        bounceEntry = null;
+        bounceTarget = null;
         queuedStepBack = 0;
+        const atDestination = matchesDestination(readNavEntry(), target);
+        // The sheet keeps its underlying screen mounted. Remember the entry
+        // that belongs to it so closing the sheet can restore the cursor.
+        if (activeOverlayHandler && !atDestination) stalledOverlayTarget = target;
         syncOverlayGuard();
-        notifyTraversalStalled(matchesDestination(readNavEntry(), destination, entry), {
-            depth: destination,
-            entry,
-        });
+        notifyTraversalStalled(atDestination, target);
     }, 1000);
+    if (delta === 0) return;
+    const navigation = retry ? browserNavigation() : undefined;
+    if (navigation?.currentEntry && navigation.traverseTo) {
+        const destinationEntry = navigation.entries()[navigation.currentEntry.index + delta];
+        if (destinationEntry?.sameDocument && destinationEntry.url === window.location.href) {
+            // A late first traversal may already be heading to this entry.
+            // Address it by key so a second relative move cannot overshoot it.
+            const { committed, finished } = navigation.traverseTo(destinationEntry.key);
+            void Promise.allSettled([committed, finished]);
+        }
+        return;
+    }
     window.history.go(delta);
 };
 
 export const currentTraversalTarget = (): TraversalTarget | null => {
-    if (bounceDestination !== null) return { depth: bounceDestination, entry: bounceEntry };
+    if (bounceTarget) return bounceTarget;
     if (pendingOverlayStepBack) return { depth: 0, entry: overlayBase };
-    return null;
+    return stalledOverlayTarget;
 };
 
 export const retryOverlayTarget = (target: TraversalTarget | null = null): boolean => {
     if (historyDepth() !== -1) return false;
-    if (bounceDestination === null) {
+    if (!bounceTarget) {
         if (target && target.depth >= 0) traverseToDepth(target.depth, target.entry);
         else traverseToDepth(0);
     }
@@ -235,7 +251,7 @@ export const retryOverlayTarget = (target: TraversalTarget | null = null): boole
 
 export const resumeFromRootBackstop = () => {
     if (historyDepth() !== -1) return false;
-    if (bounceDestination === null) traverseToDepth(0);
+    if (!bounceTarget) traverseToDepth(0);
     return true;
 };
 
@@ -259,7 +275,7 @@ export const depthLeft = () => leftDepth;
  */
 export const isOverlayHistoryEvent = () => overlayHistoryEvent;
 
-export const isOverlayTraversing = () => pendingOverlayStepBack || bounceDestination !== null;
+export const isOverlayTraversing = () => pendingOverlayStepBack || bounceTarget !== null;
 
 // A step back lands a moment later, on popstate, and until it does the
 // current entry still reads as the page being left. A second tap on a back
@@ -288,20 +304,24 @@ window.addEventListener('popstate', () => {
         observedLegacyForward = true;
     }
 
-    // 1) Return leg of bouncing a user Back/Forward straight back to the active entry.
-    if (bounceDestination !== null) {
+    // 1) The correction can still return after its watchdog has fired.
+    const returnTarget = bounceTarget ?? stalledOverlayTarget;
+    if (returnTarget && matchesDestination(current, returnTarget)) {
         overlayHistoryEvent = true;
-        if (matchesDestination(current, bounceDestination, bounceEntry)) {
-            bounceDestination = null;
-            bounceEntry = null;
-            window.clearTimeout(bounceTimer);
-            syncOverlayGuard();
-            replayQueuedBack();
-        } else if (current && shownDepth !== prevDepth) {
+        bounceTarget = null;
+        stalledOverlayTarget = null;
+        window.clearTimeout(bounceTimer);
+        syncOverlayGuard();
+        replayQueuedBack();
+        return;
+    }
+    if (bounceTarget) {
+        overlayHistoryEvent = true;
+        if (current && shownDepth !== prevDepth) {
             // A newer browser move can land before the correction. Reissue
             // the correction relative to the entry the browser really chose.
             syncOverlayGuard();
-            traverseToDepth(bounceDestination, bounceEntry);
+            traverseToDepth(bounceTarget.depth, bounceTarget.entry);
         }
         return;
     }
@@ -326,6 +346,7 @@ window.addEventListener('popstate', () => {
     // behind an open Quick Log sheet): let the underlying page navigate normally
     // without dismissing the modal or discarding its draft.
     if (wasProgrammatic) {
+        stalledOverlayTarget = null;
         if (activeOverlayHandler && current?.overlay !== 'quick-log') {
             overlayBase = current;
             syncOverlayGuard();
@@ -347,8 +368,9 @@ window.addEventListener('popstate', () => {
             return;
         }
         // Quick Log did not push a guard onto this entry.
-        // Bounce straight back to the exact departed entry before/while handling dismissal.
-        traverseToDepth(prevDepth, prevEntry);
+        // Keep the entry behind the sheet even if another pop follows an expired correction.
+        const target = stalledOverlayTarget ?? { depth: prevDepth, entry: prevEntry };
+        traverseToDepth(target.depth, target.entry);
         if (delta > 0) {
             activeOverlayHandler();
         }
@@ -400,12 +422,17 @@ export const acquireOverlayHistory = (
         syncOverlayGuard();
     }
     return () => {
-        if (activeOverlayHandler === onBackPop) {
-            activeOverlayHandler = null;
-            overlayGuardListener = null;
-            overlayBase = null;
-        }
-        if (!isOverlayTraversing() && shownDepth === 1 && shownOverlay === 'quick-log') {
+        if (activeOverlayHandler !== onBackPop) return;
+        activeOverlayHandler = null;
+        overlayGuardListener = null;
+        overlayBase = null;
+        const target = stalledOverlayTarget;
+        stalledOverlayTarget = null;
+
+        if (isOverlayTraversing()) return;
+        if (target && !matchesDestination(readNavEntry(), target)) {
+            traverseToDepth(target.depth, target.entry, true);
+        } else if (shownDepth === 1 && shownOverlay === 'quick-log') {
             stepOffOverlay();
         }
     };

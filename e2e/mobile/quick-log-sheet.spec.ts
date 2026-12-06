@@ -1070,11 +1070,73 @@ test('a stalled Forward correction while Quick Log is open does not render an or
 
     expect(await restore.evaluate(run => run(true))).toBe(true);
     await expect.poll(() => page.evaluate(() => history.state)).toMatchObject({ view: 'history', depth: 0 });
+    await expect(sheet(page)).toBeVisible();
     await page.clock.resume();
 });
 
+for (const timing of ['on close', 'before close'] as const) {
+    test(`a stalled Forward correction that returns ${timing} restores Overview without duplicating Plan`, async ({
+        page,
+    }) => {
+        await page.goto('/');
+        const plan = page.getByRole('button', { name: 'Medication plan', exact: true });
+        const wizard = page.getByRole('region', { name: 'Add a drug', exact: true });
+        const historyEntry = () => page.evaluate(() => history.state);
+        await plan.click();
+        await expect(wizard).toBeVisible();
+        const originalPlan = await historyEntry();
+        expect(originalPlan).toMatchObject({ view: 'plan', depth: 1 });
+        const historyLength = await page.evaluate(() => history.length);
+        await page.goBack();
+        await expect(plan).toBeVisible();
+        const overview = await historyEntry();
+
+        await launcher(page).click();
+        await expect(sheet(page)).toBeVisible();
+        await page.clock.install();
+        await page.clock.pauseAt(new Date(await page.evaluate(() => Date.now() + 1000)));
+        const restore = await page.evaluateHandle(() => {
+            const go = history.go;
+            const held: number[] = [];
+            history.go = delta => {
+                if (delta === -1) held.push(delta);
+                else go.call(history, delta);
+            };
+            return (release: boolean) => {
+                history.go = go;
+                if (release && held.length === 1) go.call(history, held[0]);
+                return held;
+            };
+        });
+
+        await page.goForward();
+        await expect.poll(historyEntry).toEqual(originalPlan);
+        await page.clock.fastForward(1001);
+        await expect(sheet(page)).toBeVisible();
+        await expect(wizard).toHaveCount(0);
+        expect(await restore.evaluate((run, release) => run(release), timing === 'before close')).toEqual([-1]);
+        if (timing === 'before close') {
+            await expect.poll(historyEntry).toEqual(overview);
+            await expect(sheet(page)).toBeVisible();
+        }
+
+        await page.keyboard.press('Escape');
+        await expect(sheet(page)).toHaveCount(0);
+        await expect.poll(historyEntry).toEqual(overview);
+        await plan.click();
+        await expect(wizard).toBeVisible();
+        expect(await historyEntry()).toEqual(originalPlan);
+        expect(await page.evaluate(() => history.length)).toBe(historyLength);
+        await page.getByRole('button', { name: /^Add a drug\s*, Back$/ }).click();
+        await expect(plan).toBeVisible();
+        await expect.poll(historyEntry).toEqual(overview);
+        await page.clock.resume();
+    });
+}
+
 test('a stalled Back consumed by a Quick Log selector on a legacy stack arms the unload guard', async ({ page }) => {
     const previousUrl = 'http://previous.example.test/';
+    await page.addInitScript(() => Object.defineProperty(window, 'navigation', { value: undefined }));
     await page.route(previousUrl, route =>
         route.fulfill({ contentType: 'text/html', body: '<title>Previous document</title><p>Previous document</p>' }),
     );
@@ -1130,11 +1192,15 @@ test('a stalled Back consumed by a Quick Log selector on a legacy stack arms the
     await page.clock.resume();
     await page.keyboard.press('Escape');
     await expect(dialog).toHaveCount(0);
+    await expect.poll(() => page.evaluate(() => history.state)).toEqual({ hrtNav: 1, view: 'plan', depth: 1 });
     let warningAfterClose: string | undefined;
     page.once('dialog', async d => {
         warningAfterClose = d.type();
         await d.accept();
     });
+    await page.goBack();
+    await expect(page.getByRole('button', { name: 'Medication plan', exact: true })).toBeVisible();
+    expect(await page.evaluate(() => history.state)).toEqual({ hrtNav: 1, view: 'home', depth: 0 });
     await page.goBack();
     await expect(page).toHaveURL(previousUrl);
     expect(warningAfterClose).toBeUndefined();

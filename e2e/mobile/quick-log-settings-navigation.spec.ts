@@ -287,11 +287,13 @@ test('a Settings category tap supersedes an earlier Settings tab reselect during
     await page.clock.resume();
 });
 
-test('a stalled correction after a Quick Log selector consumes Back keeps the Weight draft', async ({ page }) => {
+test('closing Quick Log after a stalled Back restores the Weight entry and draft', async ({ page }) => {
     await openGeneral(page);
+    const general = await historyEntry(page);
     await weightLink(page).click();
     const weight = weightInput(page);
     await weight.fill('73.5');
+    const weightEntry = await historyEntry(page);
 
     await page.getByRole('button', { name: 'Quick log dose', exact: true }).click();
     const dialog = page.getByRole('dialog', { name: 'Add dose', exact: true });
@@ -320,11 +322,16 @@ test('a stalled correction after a Quick Log selector consumes Back keeps the We
     await page.clock.fastForward(1001);
 
     await expect(dialog).toBeVisible();
+    expect(await historyEntry(page)).toEqual(general);
     expect(await restore.evaluate(run => run())).toBe(true);
     await page.keyboard.press('Escape');
     await expect(dialog).toHaveCount(0);
     await expect(weight).toBeVisible();
     await expect(weight).toHaveValue('73.5');
+    await expect.poll(() => historyEntry(page)).toEqual(weightEntry);
+    await page.getByRole('button', { name: /^Weight\s*, Back$/ }).click();
+    await expect(generalHeading(page)).toBeVisible();
+    await expect.poll(() => historyEntry(page)).toEqual(general);
     await page.clock.resume();
 });
 
@@ -333,6 +340,8 @@ test('a rejected page Back during an in-flight tab traversal does not discard th
     await weightLink(page).click();
     await expect(weightInput(page)).toBeVisible();
 
+    await page.clock.install();
+    await page.clock.pauseAt(new Date(await page.evaluate(() => Date.now() + 1000)));
     const releaseTabStep = await page.evaluateHandle(() => {
         const go = history.go;
         let heldDelta = 0;
@@ -354,6 +363,7 @@ test('a rejected page Back during an in-flight tab traversal does not discard th
 
     await expect(page.getByRole('heading', { name: 'Dose history', exact: true })).toBeVisible();
     await expect.poll(() => historyEntry(page)).toMatchObject({ view: 'history', depth: 0 });
+    await page.clock.resume();
 });
 
 test('stalling at depth -1 from Supplies opened under Overview reconciles back to Overview', async ({ page }) => {

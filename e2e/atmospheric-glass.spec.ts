@@ -322,17 +322,27 @@ test.describe('enlarged text in Settings on a touch screen', () => {
         const fab = page.locator('.bottom-fab');
         await input.fill('1');
         for (let attempt = 0; attempt < 2; attempt++) {
-            // Scroll to the bottom so the dock is visibly shown while Save is below the error.
+            // Scroll to the end to show the dock, then bring Save above it.
             await main.evaluate(el => {
                 el.scrollTop = el.scrollHeight;
             });
             await expect(dock).not.toHaveAttribute('data-hidden', '');
+            await expect(dock).toHaveCSS('opacity', '1');
+            await expect(fab).toHaveCSS('opacity', '1');
+            await save.evaluate(button => {
+                const pane = button.closest('main')!;
+                const dock = document.querySelector('.bottom-nav')!;
+                pane.scrollTop += button.getBoundingClientRect().bottom - dock.getBoundingClientRect().top + 4;
+            });
             await expect
                 .poll(() =>
-                    dock.evaluate(el => el.checkVisibility({ opacityProperty: true, visibilityProperty: true })),
+                    save.evaluate(button => {
+                        const { x, y, width, height } = button.getBoundingClientRect();
+                        const hit = document.elementFromPoint(x + width / 2, y + height / 2);
+                        return hit !== null && button.contains(hit);
+                    }),
                 )
                 .toBe(true);
-            await save.scrollIntoViewIfNeeded();
             const scrollBefore = await main.evaluate(el => el.scrollTop);
             await save.tap();
             await expect(input).toHaveAttribute('aria-invalid', 'true');
