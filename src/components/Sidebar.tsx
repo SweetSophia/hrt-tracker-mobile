@@ -214,7 +214,7 @@ const Sidebar: React.FC<SidebarProps> = ({
                                 onQuickLog(e.currentTarget);
                             }}
                             aria-label={quickLogLabel ?? 'Quick log'}
-                            className="w-full h-11 flex items-center justify-center gap-2 px-2.5 rounded-full bg-[var(--primary)] text-[var(--on-primary)] font-semibold text-sm shadow-[var(--shadow-sm)] hover:bg-[var(--primary-hover)] active:scale-[0.98] transition-all"
+                            className="w-full h-11 flex items-center justify-center gap-2 px-2.5 rounded-full bg-[var(--accent)] text-[var(--on-accent)] font-semibold text-sm shadow-[var(--shadow-sm)] hover:bg-[var(--accent-hover)] active:scale-[0.98] transition-all forced-colors:border forced-colors:border-[ButtonText]"
                         >
                             <Plus size={18} strokeWidth={2.25} className="shrink-0" />
                             <span className="side-label">{quickLogLabel}</span>

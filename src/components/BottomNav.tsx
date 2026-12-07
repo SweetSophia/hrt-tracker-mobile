@@ -106,7 +106,7 @@ const BottomNav: React.FC<{
                         onClick={e => onQuickLog(e.currentTarget)}
                         aria-label={quickLogLabel ?? 'Quick log'}
                         title={quickLogLabel}
-                        className="grid size-13 place-items-center rounded-full bg-[var(--primary)] text-[var(--on-primary)] shadow-[var(--shadow-elevated)] ring-1 ring-[var(--glass-border-strong)] active:scale-95 transition-transform"
+                        className="grid size-13 place-items-center rounded-full bg-[var(--accent)] text-[var(--on-accent)] shadow-[var(--shadow-elevated)] ring-1 ring-[var(--glass-border-strong)] active:scale-95 transition-transform forced-colors:border forced-colors:border-[ButtonText]"
                     >
                         <Plus size={24} strokeWidth={2.25} />
                     </button>
