@@ -43,16 +43,16 @@ the default; this module only owns the key when a passphrase lock is enabled.
 
 All integers are big-endian. The maximum envelope size is 4096 bytes.
 
-| Field | Size |
-| --- | ---: |
-| magic `HRTVLT1\n` | 8 |
-| version (`1`) | 4 |
-| KDF (`1` = PBKDF2-HMAC-SHA256) | 4 |
-| iterations (100,000..1,000,000; default 600,000) | 4 |
-| salt length (32) + salt | 4 + 32 |
-| nonce length (12) + nonce | 4 + 12 |
-| normal verifier | 16 |
-| duress verifier (all zero when absent) | 16 |
+| Field                                                   |   Size |
+| ------------------------------------------------------- | -----: |
+| magic `HRTVLT1\n`                                       |      8 |
+| version (`1`)                                           |      4 |
+| KDF (`1` = PBKDF2-HMAC-SHA256)                          |      4 |
+| iterations (100,000..1,000,000; default 600,000)        |      4 |
+| salt length (32) + salt                                 | 4 + 32 |
+| nonce length (12) + nonce                               | 4 + 12 |
+| normal verifier                                         |     16 |
+| duress verifier (all zero when absent)                  |     16 |
 | wrapped length (48) + wrapped key (32 key + 16 GCM tag) | 4 + 48 |
 
 Parsing is strict: unknown versions/KDFs, out-of-range iterations, bad lengths, trailing bytes and

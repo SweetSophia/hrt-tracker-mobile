@@ -39,6 +39,7 @@
 ### Task 1: Scaffold the independent module and file store
 
 **Files:**
+
 - Create: `android/passphrase-lock/build.gradle`
 - Modify: `android/settings.gradle`
 - Create: `android/passphrase-lock/src/main/AndroidManifest.xml`
@@ -50,6 +51,7 @@
 - Test: `android/passphrase-lock/src/test/java/org/askarys/hrttracker/lock/VaultIdTest.java`
 
 **Interfaces:**
+
 - Produces:
   - `interface VaultStore { byte[] read() throws IOException; void write(byte[] value) throws IOException; void delete() throws IOException; boolean exists(); }`
   - `final class VaultId { static String validate(String id); }`
@@ -176,6 +178,7 @@ git commit -m "feat(lock): scaffold passphrase vault module"
 ### Task 2: Add PBKDF2 and the versioned envelope
 
 **Files:**
+
 - Create: `android/passphrase-lock/src/main/java/org/askarys/hrttracker/lock/Kdf.java`
 - Create: `android/passphrase-lock/src/main/java/org/askarys/hrttracker/lock/Pbkdf2Sha256.java`
 - Create: `android/passphrase-lock/src/main/java/org/askarys/hrttracker/lock/RandomSource.java`
@@ -188,6 +191,7 @@ git commit -m "feat(lock): scaffold passphrase vault module"
 - Test helper: `android/passphrase-lock/src/test/java/org/askarys/hrttracker/lock/FixedRandom.java`
 
 **Interfaces:**
+
 - Produces:
   - `interface Kdf { byte[] derive(char[] passphrase, byte[] salt, int iterations, int length) throws GeneralSecurityException; }`
   - `final class Pbkdf2Sha256 implements Kdf`
@@ -322,6 +326,7 @@ git commit -m "feat(lock): add PBKDF2 and versioned vault envelope"
 ### Task 3: Implement the vault API, duress flow, and key lifetime
 
 **Files:**
+
 - Create: `android/passphrase-lock/src/main/java/org/askarys/hrttracker/lock/UnlockedKey.java`
 - Create: `android/passphrase-lock/src/main/java/org/askarys/hrttracker/lock/WipeTarget.java`
 - Create: `android/passphrase-lock/src/main/java/org/askarys/hrttracker/lock/KeyConsumer.java`
@@ -331,6 +336,7 @@ git commit -m "feat(lock): add PBKDF2 and versioned vault envelope"
 - Test: `android/passphrase-lock/src/test/java/org/askarys/hrttracker/lock/PassphraseVaultTest.java`
 
 **Interfaces:**
+
 - Produces:
   - `final class UnlockedKey implements AutoCloseable { byte[] copyKey(); boolean isClosed(); void close(); }`
   - `interface WipeTarget { void wipe() throws Exception; }`
@@ -434,12 +440,14 @@ git commit -m "feat(lock): add passphrase vault and duress flow"
 ### Task 4: Add the native-storage key-provider seam and migration helper
 
 **Files:**
+
 - Create: `android/native-storage/src/main/java/org/askarys/hrttracker/storage/RecordKeyProvider.java`
 - Create: `android/native-storage/src/main/java/org/askarys/hrttracker/storage/LegacyKeyConsumer.java`
 - Modify: `android/native-storage/src/main/java/org/askarys/hrttracker/storage/EncryptedRecordStore.java`
 - Test: `android/app/src/storageQualificationTest/java/org/askarys/hrttracker/storage/PassphraseMigrationTest.java`
 
 **Interfaces:**
+
 - Consumes: `PassphraseVault`, `UnlockedKey`, `WipeTarget` from `org.askarys.hrttracker.lock`.
 - Produces:
   - `interface RecordKeyProvider { byte[] key() throws Exception; }`
@@ -573,6 +581,7 @@ git commit -m "feat(storage): support passphrase-wrapped record keys"
 ### Task 5: Document integration and run the full verification
 
 **Files:**
+
 - Create: `android/passphrase-lock/README.md`
 - Modify: `docs/superpowers/specs/2026-12-07-passphrase-duress-vault-design.md` only if implementation changed a decision.
 

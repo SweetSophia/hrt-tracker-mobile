@@ -91,20 +91,20 @@ key-migration operation, not a database rewrite.
 
 Little-endian is avoided; all integers are big-endian. The file is limited to 4096 bytes.
 
-| Field | Size | Notes |
-| --- | --- | --- |
-| magic | 8 | ASCII `HRTVLT1\n` |
-| version | 4 | `1` |
-| kdf | 4 | `1` = PBKDF2-HMAC-SHA256 |
-| iterations | 4 | accepted range `100_000..1_000_000`; production `600_000` |
-| salt length | 4 | `32` |
-| salt | 32 | random per envelope |
-| nonce length | 4 | `12` |
-| nonce | 12 | random per envelope |
-| normal verifier | 16 | HMAC tag |
-| duress verifier | 16 | all zero when no duress passphrase is configured |
-| wrapped length | 4 | `48` |
-| wrapped key | 48 | 32-byte key + 16-byte GCM tag |
+| Field           | Size | Notes                                                     |
+| --------------- | ---- | --------------------------------------------------------- |
+| magic           | 8    | ASCII `HRTVLT1\n`                                         |
+| version         | 4    | `1`                                                       |
+| kdf             | 4    | `1` = PBKDF2-HMAC-SHA256                                  |
+| iterations      | 4    | accepted range `100_000..1_000_000`; production `600_000` |
+| salt length     | 4    | `32`                                                      |
+| salt            | 32   | random per envelope                                       |
+| nonce length    | 4    | `12`                                                      |
+| nonce           | 12   | random per envelope                                       |
+| normal verifier | 16   | HMAC tag                                                  |
+| duress verifier | 16   | all zero when no duress passphrase is configured          |
+| wrapped length  | 4    | `48`                                                      |
+| wrapped key     | 48   | 32-byte key + 16-byte GCM tag                             |
 
 The header is every byte before `wrapped length`. It is the GCM AAD, so changing the KDF
 parameters, salt, nonce, or verifiers makes decryption fail. Parsing is strict: unknown
