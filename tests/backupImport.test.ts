@@ -79,6 +79,55 @@ const seedTombstones = (storage: MemoryStorage, mode: ModeKey, tombstones: Tombs
 };
 
 describe('production import reconciliation', () => {
+    it.each([
+        ['transfem', 'transmasc', event('existing-dose'), lab('existing-lab'), tEvent('imported'), tLab('imported')],
+        ['transmasc', 'transfem', tEvent('existing-dose'), tLab('existing-lab'), event('imported'), lab('imported')],
+    ] as const)(
+        'preserves %s history when a flat backup only contains %s records',
+        (mode, otherMode, currentDose, currentLab, incomingDose, incomingLab) => {
+            const storage = new MemoryStorage();
+            const records = active({ events: [currentDose], labResults: [currentLab] });
+            seedMode(storage, mode, { events: records.events, 'lab-results': records.labResults });
+
+            const result = processImportedDataToStorage(
+                { events: [incomingDose], labResults: [incomingLab] },
+                context(storage, mode, records),
+                { now: NOW },
+            );
+
+            expect(result.events).toBeUndefined();
+            expect(result.labResults).toBeUndefined();
+            expect(readTombstonesFromStorage(storage, OWNER, mode)).toEqual(emptyTombstones());
+            expect(ids(JSON.parse(storage.getItem(key(otherMode, 'events'))!))).toEqual(['imported']);
+            expect(ids(JSON.parse(storage.getItem(key(otherMode, 'lab-results'))!))).toEqual(['imported']);
+        },
+    );
+
+    it.each([
+        ['flat object', { events: [event('valid'), event('invalid', { route: 'unknown' })] }],
+        ['event list', [event('valid'), event('invalid', { route: 'unknown' })]],
+        [
+            'multi-mode object',
+            {
+                modes: {
+                    transfem: { events: [event('valid')] },
+                    transmasc: { labResults: [tLab('invalid', { timeH: 'unknown' })] },
+                },
+            },
+        ],
+    ] as const)('rejects malformed entries before staging replacement writes (%s)', (_format, payload) => {
+        const storage = new MemoryStorage();
+        const records = active({ events: [event('existing-dose')], labResults: [lab('existing-lab')] });
+        seedMode(storage, 'transfem', { events: records.events, 'lab-results': records.labResults });
+        seedMode(storage, 'transmasc', { 'lab-results': [tLab('existing-masc-lab')] });
+        const before = storage.snapshot();
+
+        expect(() =>
+            processImportedDataToStorage(payload, context(storage, 'transfem', records), { now: NOW }),
+        ).toThrow('No valid entries');
+        expect(storage.snapshot()).toEqual(before);
+    });
+
     it('imports a v2 payload: replaces present kinds, preserves absent ones, and tombstones drops', () => {
         const storage = new MemoryStorage();
         seedMode(storage, 'transfem', {

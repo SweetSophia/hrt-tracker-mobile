@@ -214,6 +214,14 @@ export function processImportedDataToStorage(
             const evs = Array.isArray(block.events) ? sanitizeImportedEvents(block.events) : [];
             const ls = Array.isArray(block.labResults) ? sanitizeImportedLabResults(block.labResults) : [];
             const tmps = Array.isArray(block.doseTemplates) ? sanitizeImportedTemplates(block.doseTemplates) : [];
+            // Refuse to replace stored records when sanitization drops an entry.
+            if (
+                (Array.isArray(block.events) && evs.length !== block.events.length) ||
+                (Array.isArray(block.labResults) && ls.length !== block.labResults.length) ||
+                (Array.isArray(block.doseTemplates) && tmps.length !== block.doseTemplates.length)
+            ) {
+                throw new Error('No valid entries');
+            }
             if (m === mode) {
                 if (Array.isArray(block.events)) {
                     newEvents = evs;
@@ -283,20 +291,24 @@ export function processImportedDataToStorage(
         }
     } else if (Array.isArray(parsed)) {
         newEvents = sanitizeImportedEvents(parsed);
+        if (newEvents.length !== parsed.length) throw new Error('No valid entries');
         replaced.events = true;
     } else if (typeof parsed === 'object' && parsed !== null) {
         if (Array.isArray(parsed.events)) {
             newEvents = sanitizeImportedEvents(parsed.events);
+            if (newEvents.length !== parsed.events.length) throw new Error('No valid entries');
             replaced.events = true;
         }
         newWeight = clampImportedWeight(parsed.weight);
         if (isPlausibleBirthYear(parsed.birthYear)) newBirthYear = parsed.birthYear;
         if (Array.isArray(parsed.labResults)) {
             newLabs = sanitizeImportedLabResults(parsed.labResults);
+            if (newLabs.length !== parsed.labResults.length) throw new Error('No valid entries');
             replaced.labResults = true;
         }
         if (Array.isArray(parsed.doseTemplates)) {
             newTemplates = sanitizeImportedTemplates(parsed.doseTemplates);
+            if (newTemplates.length !== parsed.doseTemplates.length) throw new Error('No valid entries');
             replaced.doseTemplates = true;
         }
         if (parsed.pkParams && typeof parsed.pkParams === 'object') {
@@ -319,6 +331,8 @@ export function processImportedDataToStorage(
             });
             importedOtherMode = true;
             newEvents = keepEvs;
+            // A flat file with only other-mode events leaves this mode's events alone.
+            if (!keepEvs.length) replaced.events = false;
         }
         const labBelongs = (l: LabResult) => (mode === 'transmasc' ? isT_LabUnit(l.unit) : !isT_LabUnit(l.unit));
         const keepLs: LabResult[] = [];
@@ -343,6 +357,7 @@ export function processImportedDataToStorage(
             });
             importedOtherMode = true;
             newLabs = keepLs;
+            if (!keepLs.length) replaced.labResults = false;
         }
     }
 
