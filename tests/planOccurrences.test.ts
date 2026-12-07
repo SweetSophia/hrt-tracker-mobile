@@ -215,6 +215,7 @@ describe('timed medication plan', () => {
 
             expect(untimedPlanProgress(item, [carried], logged)).toEqual({
                 status: { kind: 'rest', nextH, yesterday: false },
+                lastDoseH: carried.timeH,
             });
             expect(planStatus(item, [carried], clock('2026-03-30', '00:01'))).toMatchObject({
                 kind: 'rest',
@@ -223,6 +224,8 @@ describe('timed medication plan', () => {
             expect(untimedPlanProgress(item, [carried, earlierUntimed], logged)).toEqual({
                 status: { kind: 'taken' },
                 latestToday: earlierUntimed,
+                lastDoseH: carried.timeH,
+                priorDoseH: earlierUntimed.timeH,
             });
         });
 
@@ -503,6 +506,26 @@ describe('timed medication plan', () => {
             clock('2026-04-03', '08:00'),
         ]);
     });
+
+    it.each([
+        ['08:00', '2026-03-29', '2026-03-29', ['20260331T080000', '20260401T080000']],
+        ['08:00', '2026-03-29', '2026-03-30', ['20260331T080000', '20260401T080000']],
+        ['21:00', '2026-03-30', '2026-03-30', ['20260331T210000', '20260402T080000']],
+    ])(
+        'exports both recurring calendar dates after a %s dose and a dose on %s, from %s',
+        (priorTime, lastDay, from, expected) => {
+            process.env.TZ = 'Europe/Berlin';
+            const item = draftToItem({ ...oral, freq: 'e1.5' }, 'rotation')!;
+            const events = [
+                planEvent(item, 'one', at('2026-03-28', priorTime)),
+                planEvent(item, 'two', at(lastDay, '08:00')),
+            ];
+            const ics = planToCalendar([item], events, { title: () => 'Medicine', note: 'Plan' }, at(from, '12:00'));
+
+            expect(ics.match(/(?<=DTSTART:)\w+/g)).toEqual(expected);
+            expect(ics.match(/RRULE:FREQ=DAILY;INTERVAL=3/g)).toHaveLength(2);
+        },
+    );
 
     it('starts a planned rotation from a future recorded dose when there is no past dose', () => {
         const from = clock('2026-03-30', '04:00');

@@ -388,7 +388,7 @@ export function untimedPlanProgress(
     events: DoseEvent[],
     nowH: number,
     agenda?: ReturnType<typeof planAgenda>,
-): { status: PlanStatus; latestToday?: DoseEvent } {
+): { status: PlanStatus; latestToday?: DoseEvent; lastDoseH?: number; priorDoseH?: number } {
     const nowMs = nowH * 3600000;
     const day = localPlanDay(nowMs);
     const active = planScheduleOn(item.schedule, day);
@@ -417,22 +417,25 @@ export function untimedPlanProgress(
         if (!latestToday || event.timeH > latestToday.timeH) latestToday = event;
     }
 
+    let status: PlanStatus;
     if (rhythm.everyDays <= 1) {
-        const status: PlanStatus =
-            done >= rhythm.timesPerDay ? { kind: 'taken' } : { kind: 'due', done, total: rhythm.timesPerDay };
-        return { status, latestToday };
+        status = done >= rhythm.timesPerDay ? { kind: 'taken' } : { kind: 'due', done, total: rhythm.timesPerDay };
+    } else if (latestToday) {
+        status = { kind: 'taken' };
+    } else if (last) {
+        const nextDayH = dayStartH(nextUntimedPlanDoseH(rhythm.everyDays, last.timeH, prior?.timeH));
+        status =
+            todayH >= nextDayH
+                ? { kind: 'due', done: 0, total: 1 }
+                : {
+                      kind: 'rest',
+                      nextH: nextDayH,
+                      yesterday: localPlanDay(last.timeH * 3600000) === previousPlanDay(day),
+                  };
+    } else {
+        status = { kind: 'due', done: 0, total: 1 };
     }
-    if (latestToday) return { status: { kind: 'taken' }, latestToday };
-    if (!last) return { status: { kind: 'due', done: 0, total: 1 } };
-    const nextDayH = dayStartH(nextUntimedPlanDoseH(rhythm.everyDays, last.timeH, prior?.timeH));
-    if (todayH >= nextDayH) return { status: { kind: 'due', done: 0, total: 1 } };
-    return {
-        status: {
-            kind: 'rest',
-            nextH: nextDayH,
-            yesterday: localPlanDay(last.timeH * 3600000) === previousPlanDay(day),
-        },
-    };
+    return { status, latestToday, lastDoseH: last?.timeH, priorDoseH: prior?.timeH };
 }
 
 /** A patch can be recorded by rate or, for older plans, by total dose. */
