@@ -19,6 +19,7 @@ public final class EncryptedRecordStore implements AutoCloseable {
     private final String identity;
     private final String backend;
     private final RecordKeyProvider keyProvider;
+    private final Object initializationLock = new Object();
     private volatile SQLiteDatabase database;
 
     private static final class LegacyKey {
@@ -149,108 +150,110 @@ public final class EncryptedRecordStore implements AutoCloseable {
         }
     }
 
-    public synchronized void initialize() throws Exception {
-        // close() is synchronized on this instance, so the fast path cannot race a close.
+    public void initialize() throws Exception {
         if (database != null) return;
-        // Resolve the provider before taking the store lock. The provider may unlock the
-        // passphrase vault (expensive KDF) and may trigger a duress wipe, which can remove
-        // the store directory and its .lock file. Holding StoreGuard across that call is both
-        // a lock-order inversion against disable() and unsafe during a wipe.
-        byte[] providerKey = null;
-        if (keyProvider != null) {
-            providerKey = keyProvider.key();
-            if (providerKey == null) throw new IOException("Missing database key");
-            if (providerKey.length != 32) {
-                Arrays.fill(providerKey, (byte) 0);
-                throw new IOException("Invalid database key");
+        synchronized (initializationLock) {
+            if (database != null) return;
+            // Resolve the provider before taking the store lock. The provider may unlock the
+            // passphrase vault (expensive KDF) and may trigger a duress wipe, which can remove
+            // the store directory and its .lock file. Holding StoreGuard across that call is both
+            // a lock-order inversion against disable() and unsafe during a wipe.
+            byte[] providerKey = null;
+            if (keyProvider != null) {
+                providerKey = keyProvider.key();
+                if (providerKey == null) throw new IOException("Missing database key");
+                if (providerKey.length != 32) {
+                    Arrays.fill(providerKey, (byte) 0);
+                    throw new IOException("Invalid database key");
+                }
             }
-        }
-        final byte[] resolvedProviderKey = providerKey;
-        try {
-            StoreGuard.with(root, () -> {
-                if (database != null) return null;
-                File keyFile = new File(root, "key.sealed"), dbFile = new File(root, "records.db"), marker = new File(root, "initialized");
-                String[] artifacts = root.list((dir, name) -> name.startsWith("records.db") || name.endsWith(".sealed") || name.equals("initialized"));
-                if (artifacts == null) throw new IOException("Cannot inspect record storage");
-                List<File> pending = new ArrayList<>();
-                for (String name : artifacts) {
-                    boolean unpublished = name.startsWith(".pending-") && name.endsWith(".sealed");
-                    if (keyProvider != null && name.endsWith(".sealed") && !unpublished) {
-                        throw new IOException("Legacy key still present; complete migrateLegacyKey first");
-                    }
-                    if (keyProvider == null && !keyFile.exists() && !unpublished) throw new IOException("Record key missing; data preserved");
-                    if (!dbFile.exists() && name.startsWith("records.db")) throw new IOException("Database missing with recovery artifacts; evidence preserved");
-                    if (unpublished) pending.add(new File(root, name));
-                }
-                if (marker.exists() && (!dbFile.isFile() || !Arrays.equals(INITIALIZED, DurableFiles.read(marker, 64)))) {
-                    throw new IOException("Established database missing or initialization marker invalid");
-                }
-                KeystoreEnvelope envelope = new KeystoreEnvelope(identity);
-                String keyIdentity = identity + ":" + RecordProtocol.quote(backend);
-                byte[] key = null, rawKey = null;
-                try {
-                    if (keyProvider != null) {
-                        key = resolvedProviderKey;
-                        if (key == null) throw new IOException("Missing database key");
-                    } else {
-                        if (!keyFile.exists()) recoverUnpublishedKey(keyFile, pending, envelope, keyIdentity);
-                        if (keyFile.exists()) key = envelope.open(DurableFiles.read(keyFile, 1024), keyIdentity);
-                        else {
-                            key = new byte[32];
-                            new SecureRandom().nextBytes(key);
-                            DurableFiles.replace(keyFile, envelope.seal(key, keyIdentity, true));
+            final byte[] resolvedProviderKey = providerKey;
+            try {
+                StoreGuard.with(root, () -> {
+                    if (database != null) return null;
+                    File keyFile = new File(root, "key.sealed"), dbFile = new File(root, "records.db"), marker = new File(root, "initialized");
+                    String[] artifacts = root.list((dir, name) -> name.startsWith("records.db") || name.endsWith(".sealed") || name.equals("initialized"));
+                    if (artifacts == null) throw new IOException("Cannot inspect record storage");
+                    List<File> pending = new ArrayList<>();
+                    for (String name : artifacts) {
+                        boolean unpublished = name.startsWith(".pending-") && name.endsWith(".sealed");
+                        if (keyProvider != null && name.endsWith(".sealed") && !unpublished) {
+                            throw new IOException("Legacy key still present; complete migrateLegacyKey first");
                         }
+                        if (keyProvider == null && !keyFile.exists() && !unpublished) throw new IOException("Record key missing; data preserved");
+                        if (!dbFile.exists() && name.startsWith("records.db")) throw new IOException("Database missing with recovery artifacts; evidence preserved");
+                        if (unpublished) pending.add(new File(root, name));
                     }
-                    if (key.length != 32) throw new IOException("Invalid database key");
-                    // Complete an earlier rename whose directory sync may have failed before returning.
-                    DurableFiles.syncDirectory(root);
-                    rawKey = new byte[67]; rawKey[0] = 'x'; rawKey[1] = '\''; rawKey[66] = '\'';
-                    byte[] hex = "0123456789abcdef".getBytes(StandardCharsets.US_ASCII);
-                    for (int i = 0; i < 32; i++) { rawKey[2 + 2 * i] = hex[(key[i] & 255) >>> 4]; rawKey[3 + 2 * i] = hex[key[i] & 15]; }
-                    System.loadLibrary("sqlcipher");
-                    int flags = SQLiteDatabase.OPEN_READWRITE | SQLiteDatabase.NO_LOCALIZED_COLLATORS;
-                    if (!dbFile.exists()) flags |= SQLiteDatabase.CREATE_IF_NECESSARY;
-                    // SQLCipher's default corruption handler can delete files. Always preserve them here.
-                    database = SQLiteDatabase.openDatabase(dbFile.getAbsolutePath(), rawKey, null, flags,
-                        (db, cause) -> { throw new android.database.sqlite.SQLiteException("Encrypted database unavailable; data preserved", cause); }, null);
-                    scalar("SELECT count(*) FROM sqlite_master"); // Authenticate an existing database before changing it.
-                    long version = scalar("PRAGMA user_version");
-                    if (version > 1 || version < 0 || (version == 0 && marker.exists())) throw new IOException("Unsupported record schema");
-                    if (!"4.17.0 community".equals(text("PRAGMA cipher_version"))) throw new IOException("Unqualified SQLCipher version");
-                    if (!"delete".equals(text("PRAGMA journal_mode=DELETE"))) throw new IOException("Unexpected journal mode");
-                    database.execSQL("PRAGMA synchronous=EXTRA");
-                    database.setForeignKeyConstraintsEnabled(true);
-                    if (scalar("PRAGMA synchronous") != 3 || scalar("PRAGMA foreign_keys") != 1) throw new IOException("Unsafe database settings");
-                    if (version == 0) {
-                        if (scalar("SELECT count(*) FROM sqlite_master WHERE name NOT LIKE 'sqlite_%'") != 0) throw new IOException("Unknown initial schema");
-                        database.beginTransaction();
-                        try {
-                            database.execSQL("CREATE TABLE namespaces (name TEXT PRIMARY KEY NOT NULL, revision INTEGER NOT NULL CHECK(revision BETWEEN 0 AND 9007199254740991))");
-                            database.execSQL("CREATE TABLE entries (namespace TEXT NOT NULL REFERENCES namespaces(name), key TEXT NOT NULL, value TEXT NOT NULL, PRIMARY KEY(namespace,key))");
-                            database.execSQL("PRAGMA user_version=1");
-                            database.setTransactionSuccessful();
-                        } finally { database.endTransaction(); }
+                    if (marker.exists() && (!dbFile.isFile() || !Arrays.equals(INITIALIZED, DurableFiles.read(marker, 64)))) {
+                        throw new IOException("Established database missing or initialization marker invalid");
                     }
-                    // Reject missing columns/tables; never recreate an established schema.
-                    try (Cursor ignored = database.rawQuery("SELECT n.name,n.revision,e.key,e.value FROM namespaces n LEFT JOIN entries e ON e.namespace=n.name LIMIT 0", (String[]) null)) {
-                        ignored.getCount();
+                    KeystoreEnvelope envelope = new KeystoreEnvelope(identity);
+                    String keyIdentity = identity + ":" + RecordProtocol.quote(backend);
+                    byte[] key = null, rawKey = null;
+                    try {
+                        if (keyProvider != null) {
+                            key = resolvedProviderKey;
+                            if (key == null) throw new IOException("Missing database key");
+                        } else {
+                            if (!keyFile.exists()) recoverUnpublishedKey(keyFile, pending, envelope, keyIdentity);
+                            if (keyFile.exists()) key = envelope.open(DurableFiles.read(keyFile, 1024), keyIdentity);
+                            else {
+                                key = new byte[32];
+                                new SecureRandom().nextBytes(key);
+                                DurableFiles.replace(keyFile, envelope.seal(key, keyIdentity, true));
+                            }
+                        }
+                        if (key.length != 32) throw new IOException("Invalid database key");
+                        // Complete an earlier rename whose directory sync may have failed before returning.
+                        DurableFiles.syncDirectory(root);
+                        rawKey = new byte[67]; rawKey[0] = 'x'; rawKey[1] = '\''; rawKey[66] = '\'';
+                        byte[] hex = "0123456789abcdef".getBytes(StandardCharsets.US_ASCII);
+                        for (int i = 0; i < 32; i++) { rawKey[2 + 2 * i] = hex[(key[i] & 255) >>> 4]; rawKey[3 + 2 * i] = hex[key[i] & 15]; }
+                        System.loadLibrary("sqlcipher");
+                        int flags = SQLiteDatabase.OPEN_READWRITE | SQLiteDatabase.NO_LOCALIZED_COLLATORS;
+                        if (!dbFile.exists()) flags |= SQLiteDatabase.CREATE_IF_NECESSARY;
+                        // SQLCipher's default corruption handler can delete files. Always preserve them here.
+                        database = SQLiteDatabase.openDatabase(dbFile.getAbsolutePath(), rawKey, null, flags,
+                            (db, cause) -> { throw new android.database.sqlite.SQLiteException("Encrypted database unavailable; data preserved", cause); }, null);
+                        scalar("SELECT count(*) FROM sqlite_master"); // Authenticate an existing database before changing it.
+                        long version = scalar("PRAGMA user_version");
+                        if (version > 1 || version < 0 || (version == 0 && marker.exists())) throw new IOException("Unsupported record schema");
+                        if (!"4.17.0 community".equals(text("PRAGMA cipher_version"))) throw new IOException("Unqualified SQLCipher version");
+                        if (!"delete".equals(text("PRAGMA journal_mode=DELETE"))) throw new IOException("Unexpected journal mode");
+                        database.execSQL("PRAGMA synchronous=EXTRA");
+                        database.setForeignKeyConstraintsEnabled(true);
+                        if (scalar("PRAGMA synchronous") != 3 || scalar("PRAGMA foreign_keys") != 1) throw new IOException("Unsafe database settings");
+                        if (version == 0) {
+                            if (scalar("SELECT count(*) FROM sqlite_master WHERE name NOT LIKE 'sqlite_%'") != 0) throw new IOException("Unknown initial schema");
+                            database.beginTransaction();
+                            try {
+                                database.execSQL("CREATE TABLE namespaces (name TEXT PRIMARY KEY NOT NULL, revision INTEGER NOT NULL CHECK(revision BETWEEN 0 AND 9007199254740991))");
+                                database.execSQL("CREATE TABLE entries (namespace TEXT NOT NULL REFERENCES namespaces(name), key TEXT NOT NULL, value TEXT NOT NULL, PRIMARY KEY(namespace,key))");
+                                database.execSQL("PRAGMA user_version=1");
+                                database.setTransactionSuccessful();
+                            } finally { database.endTransaction(); }
+                        }
+                        // Reject missing columns/tables; never recreate an established schema.
+                        try (Cursor ignored = database.rawQuery("SELECT n.name,n.revision,e.key,e.value FROM namespaces n LEFT JOIN entries e ON e.namespace=n.name LIMIT 0", (String[]) null)) {
+                            ignored.getCount();
+                        }
+                        if (!marker.exists()) DurableFiles.replace(marker, INITIALIZED);
+                        DurableFiles.cleanupPending(root);
+                        return null;
+                    } catch (Exception | LinkageError failure) {
+                        if (database != null) {
+                            try { database.close(); } catch (Exception closeFailure) { failure.addSuppressed(closeFailure); }
+                            database = null;
+                        }
+                        throw failure;
+                    } finally {
+                        if (key != null) Arrays.fill(key, (byte) 0);
+                        if (rawKey != null) Arrays.fill(rawKey, (byte) 0);
                     }
-                    if (!marker.exists()) DurableFiles.replace(marker, INITIALIZED);
-                    DurableFiles.cleanupPending(root);
-                    return null;
-                } catch (Exception | LinkageError failure) {
-                    if (database != null) {
-                        try { database.close(); } catch (Exception closeFailure) { failure.addSuppressed(closeFailure); }
-                        database = null;
-                    }
-                    throw failure;
-                } finally {
-                    if (key != null) Arrays.fill(key, (byte) 0);
-                    if (rawKey != null) Arrays.fill(rawKey, (byte) 0);
-                }
-            });
-        } finally {
-            if (providerKey != null) Arrays.fill(providerKey, (byte) 0);
+                });
+            } finally {
+                if (providerKey != null) Arrays.fill(providerKey, (byte) 0);
+            }
         }
     }
 
@@ -345,7 +348,7 @@ public final class EncryptedRecordStore implements AutoCloseable {
         });
     }
 
-    @Override public synchronized void close() throws Exception {
+    @Override public void close() throws Exception {
         StoreGuard.with(root, () -> {
             if (database != null) { database.close(); database = null; }
             return null;
