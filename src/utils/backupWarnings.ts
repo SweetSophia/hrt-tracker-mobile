@@ -152,15 +152,14 @@ const describeAgeSettings = (
     birthYear: number | null | undefined,
     ageBeta: boolean | undefined,
     t: Translate,
+    lang: Lang,
 ): string[] => {
     const changes: string[] = [];
-    if (birthYear !== undefined)
-        changes.push(t('age.birth_year') + ' → ' + (birthYear ?? t('settings.age_unset')) + '.');
+    if (birthYear !== undefined) changes.push(t('age.birth_year') + ' → ' + (birthYear ?? t('settings.age_unset')));
     if (ageBeta !== undefined)
-        changes.push(
-            t('settings.age_beta') + ' → ' + t(ageBeta ? 'account.2fa_enabled' : 'account.2fa_disabled') + '.',
-        );
-    return changes;
+        changes.push(t('settings.age_beta') + ' → ' + t(ageBeta ? 'account.2fa_enabled' : 'account.2fa_disabled'));
+    const fullStop = /^(zh|ja)-/.test(LOCALE_MAP[lang]) ? '。' : '.';
+    return changes.map(change => (/[.!?。！？]$/.test(change) ? change : change + fullStop));
 };
 
 /**
@@ -185,6 +184,7 @@ export function describeCompleteBackupPreview(
             appliesBackupScalar(birthYear) ? birthYear?.incoming : undefined,
             appliesBackupScalar(modelSettings) ? modelSettings?.incoming.ageBeta : undefined,
             t,
+            lang,
         ),
     );
     if (preview.blocked.length) sentences.push(describeBlockedParts(preview.blocked, t));
@@ -218,7 +218,7 @@ export function describeCompleteBackupReplace(
             preview.createdAt ? formatBackupDate(preview.createdAt, lang) : '',
         ),
         t('import.replace_complete_message'),
-        ...describeAgeSettings(preview.birthYear, preview.modelSettings?.ageBeta, t),
+        ...describeAgeSettings(preview.birthYear, preview.modelSettings?.ageBeta, t, lang),
         accountLine(resolveCompleteBackupTarget(user), preview.account, 'replace', t),
     ]);
 }

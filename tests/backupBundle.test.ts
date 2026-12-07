@@ -382,15 +382,49 @@ describe('complete backup bundle data layer', () => {
             if (action === 'updated') {
                 expect(result.birthYear).toBeNull();
                 expect(build(target)).toMatchObject({ birthYear: null, birthYearUpdatedAt: incomingAt });
+            } else if (action === 'skipped') {
+                expect(result.skipped).toEqual(expect.arrayContaining(['birthYear', 'modelSettings', 'calibration']));
+                expect(result.calibration).toBeUndefined();
             }
         },
     );
 
-    it('keeps an unstamped explicit birth-year clear distinct from omission', () => {
+    it.each([undefined, null])('keeps an explicit birth-year clear with stamp %s distinct from omission', stamp => {
         const target = new MemoryStorage();
         expect(build(target)).not.toHaveProperty('birthYear');
-        mergeCompleteBackupBundleToStorage({ ...build(target), birthYear: null }, context(target));
+        mergeCompleteBackupBundleToStorage(
+            { ...build(target), birthYear: null, birthYearUpdatedAt: stamp },
+            context(target),
+        );
         expect(build(target)).toMatchObject({ birthYear: null, birthYearUpdatedAt: 1 });
+    });
+
+    it('blocks an orphan birth-year timestamp in merge and refuses replace', () => {
+        const target = new MemoryStorage();
+        target.setItem('hrt-birth-year', '1984');
+        target.setItem('hrt-birth-year-at', '2345');
+        const raw = {
+            ...build(new MemoryStorage()),
+            birthYearUpdatedAt: NOW - 1_000,
+            weight: 65,
+        };
+        expect(raw).not.toHaveProperty('birthYear');
+        const preview = inspectCompleteBackupBundle(raw, context(target));
+        expect(preview.ok).toBe(true);
+        expect(preview.blocked).toContain('birthYear');
+        expect(preview.issues).toContain('birthYearUpdatedAt requires birthYear');
+
+        const before = new Map(target.map);
+        expect(() => replaceCompleteBackupBundleToStorage(raw, context(target))).toThrow(
+            /Invalid complete backup for replace: birthYear: birthYearUpdatedAt requires birthYear/,
+        );
+        expect(target.map).toEqual(before);
+
+        const merged = mergeCompleteBackupBundleToStorage(raw, context(target));
+        expect(merged.blocked).toContain('birthYear');
+        expect(merged.applied).toContain('weight');
+        expect(target.getItem('hrt-birth-year')).toBe('1984');
+        expect(target.getItem('hrt-birth-year-at')).toBe('2345');
     });
 
     it.each([

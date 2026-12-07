@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { TRANSLATIONS } from '../src/i18n/translations';
+import { TRANSLATIONS, type Lang } from '../src/i18n/translations';
 import {
     PARTIAL_WRITE_MESSAGE,
     type BundleCounts,
@@ -23,9 +23,14 @@ import {
 
 /** Read the shipped copy so the test checks real warning text, not a stub. */
 const translate =
-    (lang: 'en' | 'zh') =>
-    (key: string): string =>
-        (TRANSLATIONS[lang] as Record<string, string>)[key] ?? key;
+    (...langs: Lang[]) =>
+    (key: string): string => {
+        for (const lang of langs) {
+            const value = (TRANSLATIONS[lang] as Record<string, string>)[key];
+            if (value !== undefined) return value;
+        }
+        return key;
+    };
 
 const counts = (overrides: Partial<BundleCounts> = {}): BundleCounts => ({
     events: 0,
@@ -220,6 +225,31 @@ describe('complete-backup preview copy', () => {
         // Replace explicitly applies the supplied values even if merge would skip them.
         expect(describeCompleteBackupReplace(pending, options)).toContain('Year of birth → Not set');
         expect(describeCompleteBackupReplace(pending, options)).toContain('Age adjustment (beta) → Enabled');
+    });
+
+    it.each([
+        { langs: ['ru'], birth: 'Не указан. ', age: 'Выкл. ' },
+        { langs: ['uk'], birth: 'Не вказано. ', age: 'Вимк. ' },
+        { langs: ['zh'], birth: '未设置。', age: '未启用。' },
+        { langs: ['zh-TW', 'zh'], birth: '未設定。', age: '未啟用。' },
+        { langs: ['yue', 'zh-TW', 'zh'], birth: '未設定。', age: '未啟用。' },
+        { langs: ['ja', 'en'], birth: '未設定。', age: '無効。' },
+    ] as const)('uses the localized sentence endings in age confirmations ($langs)', ({ langs, birth, age }) => {
+        const [lang] = langs;
+        const t = translate(...langs);
+        const modelSettings = { calibrationMethod: 'ekf', calibrationHistoryMode: 'forward', ageBeta: false } as const;
+        const pending = preview({
+            birthYear: null,
+            modelSettings,
+            scalars: {
+                birthYear: { action: 'updated', current: 1984, incoming: null },
+                modelSettings: { action: 'added', incoming: modelSettings },
+            },
+        });
+        const summary = `${t('age.birth_year')} → ${birth}${t('settings.age_beta')} → ${age}${t('import.bundle_yours')}`;
+        for (const describe of [describeCompleteBackupPreview, describeCompleteBackupReplace]) {
+            expect(describe(pending, { t, lang, user: null })).toContain(summary);
+        }
     });
 
     it('reads right for one record and for nothing new', () => {

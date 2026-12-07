@@ -264,6 +264,7 @@ export interface CompleteBackupPreview extends CompleteBackupModelFields {
 export interface CompleteBackupMergeResult {
     applied: string[];
     blocked: string[];
+    /** Scalars skipped by timestamp precedence, plus blocked calibration decisions. */
     skipped: string[];
     added: number;
     updated: number;
@@ -1351,6 +1352,8 @@ const parseBundle = (raw: unknown, now: number): ParsedBundle => {
         categoryErrors.birthYear = ['birthYear must be null or a plausible year'];
     const birthYearStamp = readStamp(raw.birthYearUpdatedAt, now);
     if (birthYearStamp.error) (categoryErrors.birthYear ??= []).push('birthYearUpdatedAt: ' + birthYearStamp.error);
+    else if (birthYearStamp.value !== undefined && rawBirthYear === undefined)
+        categoryErrors.birthYear = ['birthYearUpdatedAt requires birthYear'];
 
     const modelSettings = sanitizeModelSettings(raw.modelSettings) ?? undefined;
     if (raw.modelSettings !== undefined && !modelSettings) categoryErrors.modelSettings = ['modelSettings is invalid'];
@@ -2328,7 +2331,7 @@ export function mergeCompleteBackupBundleToStorage(
         if (!parsed.modelSettings) writes.push(...legacyCalibrationWrites(context, parsed.calibration, now));
         result.calibration = parsed.calibration;
         result.applied.push('calibration');
-    } else if (scalars.calibration?.action === 'blocked') {
+    } else if (scalars.calibration?.action === 'blocked' || scalars.calibration?.action === 'skipped') {
         result.skipped.push('calibration');
     }
 
