@@ -78,13 +78,18 @@ final class Pbkdf2Sha256 implements Kdf {
         CharsetEncoder encoder = StandardCharsets.UTF_8.newEncoder()
                 .onMalformedInput(CodingErrorAction.REPORT)
                 .onUnmappableCharacter(CodingErrorAction.REPORT);
+        ByteBuffer encoded = null;
         try {
-            ByteBuffer encoded = encoder.encode(CharBuffer.wrap(passphrase));
+            encoded = encoder.encode(CharBuffer.wrap(passphrase));
             byte[] bytes = new byte[encoded.remaining()];
             encoded.get(bytes);
             return bytes;
         } catch (CharacterCodingException error) {
             throw new GeneralSecurityException("Passphrase is not valid Unicode", error);
+        } finally {
+            if (encoded != null && encoded.hasArray()) {
+                Arrays.fill(encoded.array(), (byte) 0);
+            }
         }
     }
 }

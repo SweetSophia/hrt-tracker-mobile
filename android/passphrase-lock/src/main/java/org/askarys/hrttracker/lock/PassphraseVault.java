@@ -4,9 +4,10 @@ import android.content.Context;
 
 import java.io.IOException;
 import java.security.GeneralSecurityException;
+import java.security.MessageDigest;
 import java.util.Arrays;
 
-public final class PassphraseVault {
+public final class PassphraseVault implements AutoCloseable {
     private final VaultStore store;
     private final Kdf kdf;
     private final RandomSource random;
@@ -105,6 +106,24 @@ public final class PassphraseVault {
         }
     }
 
+    /**
+     * Verifies that the passphrase unlocks the same 32-byte database key. Useful when a migration
+     * finds an existing vault and must not remove the legacy key on a mismatch.
+     */
+    public synchronized boolean verifyKey(char[] passphrase, byte[] databaseKey) throws VaultException {
+        if (databaseKey == null || databaseKey.length != VaultEnvelope.KEY_LENGTH) {
+            throw new VaultException("Database key must be 32 bytes");
+        }
+        try (UnlockedKey unlocked = unlock(passphrase)) {
+            byte[] copy = unlocked.copyKey();
+            try {
+                return MessageDigest.isEqual(copy, databaseKey);
+            } finally {
+                zero(copy);
+            }
+        }
+    }
+
     public synchronized void changePassphrase(char[] current, char[] next) throws VaultException {
         ensureOpen();
         byte[] envelope = null;
@@ -124,11 +143,31 @@ public final class PassphraseVault {
         changePassphrase(current, next, null);
     }
 
+    /**
+     * Changes both passphrases. If the vault already has a duress passphrase, {@code duress}
+     * must be non-empty; this method refuses to remove duress implicitly.
+     */
     public synchronized void changePassphrase(char[] current, char[] next, char[] duress)
             throws VaultException {
         ensureOpen();
         requirePassphrase(current);
         requirePassphrase(next);
+
+        byte[] existing = null;
+        try {
+            existing = store.read();
+            if (existing == null) {
+                throw new VaultException("Vault is not configured");
+            }
+            if (VaultEnvelope.hasDuress(existing) && (duress == null || duress.length == 0)) {
+                throw new VaultException(
+                        "Duress passphrase cannot be removed by changePassphrase; disable and recreate the vault");
+            }
+        } catch (IOException error) {
+            throw new VaultException("Unable to read vault", error);
+        } finally {
+            zero(existing);
+        }
         requireWipeTargetForDuress(duress);
 
         UnlockedKey unlocked = null;
@@ -154,6 +193,10 @@ public final class PassphraseVault {
         }
     }
 
+    /**
+     * Hands a copy of the database key to {@code consumer}, then deletes the vault. The consumer
+     * must durably persist the key before returning; the vault is kept if it throws.
+     */
     public synchronized void disable(char[] current, KeyConsumer consumer) throws VaultException {
         ensureOpen();
         requirePassphrase(current);
@@ -193,6 +236,7 @@ public final class PassphraseVault {
         }
     }
 
+    @Override
     public synchronized void close() {
         closed = true;
         wipeTarget = null;

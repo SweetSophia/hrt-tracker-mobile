@@ -72,12 +72,17 @@ vault.setWipeTarget(() -> {
 
 vault.create(passphrase, duressPassphrase);
 
-try (UnlockedKey unlocked = vault.unlock(passphrase)) {
-    RecordKeyProvider provider = unlocked::copyKey;
-    EncryptedRecordStore store = new EncryptedRecordStore(context, id, backend, provider);
-    store.initialize(); // provider is only read during initialization
-    // keep the store open while the UI needs it; close it when locking
+UnlockedKey unlocked = vault.unlock(passphrase);
+byte[] key = unlocked.copyKey();
+EncryptedRecordStore store;
+try {
+    store = new EncryptedRecordStore(context, id, backend, () -> key);
+    store.initialize(); // the provider is read once, during initialization
+} finally {
+    Arrays.fill(key, (byte) 0);
+    unlocked.close();
 }
+// Keep the store open while the UI needs it; close it when locking.
 ```
 
 `UnlockedKey` owns a native `byte[]`. `copyKey()` returns a copy; `close()` zeroes the owned array and
@@ -85,10 +90,11 @@ rejects later copies. The key must never be placed in React state, JavaScript st
 `PassphraseVault` never retains an unlocked key.
 
 `changePassphrase(current, next)` refuses to change a vault that has a duress verifier. Use
-`changePassphrase(current, next, duress)` to preserve it, or pass an empty/`null` duress value only when
-the host deliberately removes duress. `disable(current, consumer)` hands a key copy to the consumer and
-deletes the vault only after the consumer succeeds. A consumer can restore the default Keystore
-ownership with `EncryptedRecordStore.restoreLegacyKey(...)`. If the consumer fails, the vault is kept.
+`changePassphrase(current, next, duress)` to change both. The three-argument overload refuses to remove an
+existing duress passphrase: disable the passphrase lock and recreate the vault if removal is intended.
+`disable(current, consumer)` hands a key copy to the consumer and deletes the vault only after the
+consumer succeeds. A consumer can restore the default Keystore ownership with
+`EncryptedRecordStore.restoreLegacyKey(...)`. If the consumer fails, the vault is kept.
 `destroy()` deletes the vault without invoking the wipe target; the database remains encrypted but
 becomes unreadable unless a copy of its key is held elsewhere.
 
@@ -96,7 +102,8 @@ becomes unreadable unless a copy of its key is held elsewhere.
 
 - A non-empty duress passphrase requires a `WipeTarget` at creation.
 - On a duress unlock, the vault is deleted and the directory is synced first, then the wipe target is
-  called exactly once, then `DuressException` is thrown.
+  called once for that unlock attempt, then `DuressException` is thrown. If vault deletion fails, the
+  target is still called; a retry can call it again.
 - The host must delete the SQLCipher database, backups, exports, widget/reminder caches and any copies it
   owns. Recreate an empty database only after the old files are gone.
 - The host must not silently retry the duress passphrase as a normal passphrase. Close any open store and
@@ -120,15 +127,31 @@ present.
 EncryptedRecordStore.migrateLegacyKey(context, id, backend, key -> {
     if (vault.isConfigured()) {
         // Interrupted migration: verify that the vault wraps this same key, then return.
+        if (!vault.verifyKey(passphrase, key)) {
+            throw new IOException("Vault key does not match the legacy key");
+        }
         return;
     }
     vault.createWithKey(passphrase, duressPassphrase, key);
 });
 ```
 
-The legacy `key.sealed` file is removed only after the consumer returns. If the process dies after the
-vault write but before the key removal, retry the migration with an idempotent consumer. If the legacy
-key is gone and no vault exists, fail closed; do not create a new identity to bypass the error.
+The consumer must durably persist the key before returning; the legacy `key.sealed` file is removed only
+after that. If the process dies after the vault write but before the key removal, retry the migration with
+an idempotent consumer. If the legacy key is gone and no vault exists, fail closed; do not create a new
+identity to bypass the error.
+
+At startup, prefer the vault whenever it exists and never let a published legacy key bypass it:
+
+```java
+if (vault.isConfigured() && EncryptedRecordStore.hasLegacyKey(context, id)) {
+    migrateLegacyKey(...); // the verifying consumer above
+}
+```
+
+If both artifacts remain after an interrupted `disable()`, the app must complete this migration before
+opening the store. The default constructor intentionally remains Keystore-only; the app chooses the
+provider constructor only after the guard above succeeds.
 
 `EncryptedRecordStore` still validates the database, marker, schema, SQLCipher version and pragmas. The
 provider path does not create or recover Keystore key files, and it zeroes its key copy after
@@ -153,6 +176,7 @@ initialization.
 cd android
 ./gradlew :passphrase-lock:testDebugUnitTest
 ./gradlew :passphrase-lock:connectedDebugAndroidTest   # requires a device/emulator
+./gradlew -PstorageQualification :app:connectedStorageQualificationAndroidTest
 ```
 
 JVM tests cover PBKDF2 vectors, strict envelope parsing, tampering, passphrase changes and the duress

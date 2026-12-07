@@ -37,9 +37,7 @@ final class AtomicFiles {
         if (parent == null) {
             throw new IOException("Vault path has no parent");
         }
-        if (!parent.isDirectory() && !parent.mkdirs() && !parent.isDirectory()) {
-            throw new IOException("Cannot create vault directory");
-        }
+        directory(parent);
         File temporary = File.createTempFile(".pending-", ".vault", parent);
         try {
             try (FileOutputStream output = new FileOutputStream(temporary)) {
@@ -67,6 +65,20 @@ final class AtomicFiles {
         if (parent != null && parent.isDirectory()) {
             syncDirectory(parent);
         }
+    }
+
+    /** Creates and durably anchors every missing ancestor before a file is written below it. */
+    static void directory(File directory) throws IOException {
+        if (!directory.isDirectory()) {
+            File parent = directory.getParentFile();
+            if (parent == null) throw new IOException("Vault path has no parent");
+            directory(parent);
+            if (!directory.mkdir() && !directory.isDirectory()) {
+                throw new IOException("Cannot create vault directory");
+            }
+            syncDirectory(parent);
+        }
+        if (directory.getParentFile() != null) syncDirectory(directory.getParentFile());
     }
 
     static void syncDirectory(File directory) throws IOException {

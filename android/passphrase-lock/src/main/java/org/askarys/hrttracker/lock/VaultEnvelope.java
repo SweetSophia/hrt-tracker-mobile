@@ -28,7 +28,6 @@ final class VaultEnvelope {
     static final int HEADER_BASE_LENGTH = 72;
     static final int AAD_LENGTH = 104;
     static final int ENVELOPE_LENGTH = 156;
-    static final int MAX_ENVELOPE_BYTES = 4096;
 
     private static final String NORMAL_LABEL = "hrt-vault-auth-v1";
     private static final String DURESS_LABEL = "hrt-vault-duress-v1";
@@ -71,7 +70,7 @@ final class VaultEnvelope {
             normalVerifier = verifier(kek, NORMAL_LABEL, headerBase);
 
             if (duress != null && duress.length > 0) {
-                if (Arrays.equals(passphrase, duress)) {
+                if (equal(passphrase, duress)) {
                     throw new GeneralSecurityException("Normal and duress passphrases must differ");
                 }
                 duressKek = kdf.derive(duress, salt, iterations, KEY_LENGTH);
@@ -194,7 +193,6 @@ final class VaultEnvelope {
         byte[] aad = null;
         byte[] kek = null;
         byte[] calculated = null;
-        byte[] duressKek = null;
         byte[] duressCalculated = null;
         try {
             headerBase = headerBase(salt, nonce, iterations);
@@ -232,8 +230,7 @@ final class VaultEnvelope {
                 }
             }
             if (hasDuress) {
-                duressKek = kdf.derive(passphrase, salt, iterations, KEY_LENGTH);
-                duressCalculated = verifier(duressKek, DURESS_LABEL, headerBase);
+                duressCalculated = verifier(kek, DURESS_LABEL, headerBase);
                 if (MessageDigest.isEqual(duressVerifier, duressCalculated)) {
                     return new OpenResult(null, true, iterations);
                 }
@@ -249,7 +246,6 @@ final class VaultEnvelope {
             zero(aad);
             zero(kek);
             zero(calculated);
-            zero(duressKek);
             zero(duressCalculated);
         }
     }
@@ -266,6 +262,15 @@ final class VaultEnvelope {
             }
         }
         return false;
+    }
+
+    private static boolean equal(char[] left, char[] right) {
+        int difference = left.length ^ right.length;
+        int length = Math.min(left.length, right.length);
+        for (int index = 0; index < length; index++) {
+            difference |= left[index] ^ right[index];
+        }
+        return difference == 0;
     }
 
     private static byte[] headerBase(byte[] salt, byte[] nonce, int iterations) {

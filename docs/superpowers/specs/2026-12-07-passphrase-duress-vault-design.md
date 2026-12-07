@@ -1,6 +1,6 @@
 # Passphrase Lock and Duress Vault Design
 
-**Status:** proposed, not implemented
+**Status:** implemented on `feat/passphrase-duress-vault`; device verification remains blocked (issue #62)
 **Date:** 2026-12-07
 **Scope:** independent Android library module, plus an optional key-provider seam in `native-storage`
 

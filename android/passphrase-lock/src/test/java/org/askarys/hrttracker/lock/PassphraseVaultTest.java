@@ -235,6 +235,72 @@ public class PassphraseVaultTest {
         assertThrows(IllegalStateException.class, () -> vault.create(PASSPHRASE, null));
     }
 
+    @Test
+    public void changePassphraseKeepsOldEnvelopeOnWriteFailure() throws Exception {
+        vault.create(PASSPHRASE, null);
+        store.failWrite = true;
+        assertThrows(VaultException.class, () -> vault.changePassphrase(PASSPHRASE, NEXT_PASSPHRASE));
+        store.failWrite = false;
+
+        try (UnlockedKey unlocked = vault.unlock(PASSPHRASE)) {
+            assertEquals(32, unlocked.copyKey().length);
+        }
+        assertThrows(InvalidPassphraseException.class, () -> vault.unlock(NEXT_PASSPHRASE));
+    }
+
+    @Test
+    public void changePassphraseWithNullDuressDoesNotRemoveDuress() throws Exception {
+        vault.setWipeTarget(() -> {});
+        vault.create(PASSPHRASE, DURESS);
+
+        assertThrows(VaultException.class, () -> vault.changePassphrase(PASSPHRASE, NEXT_PASSPHRASE, null));
+        assertTrue(vault.isConfigured());
+        assertTrue(VaultEnvelope.hasDuress(store.read()));
+        try (UnlockedKey unlocked = vault.unlock(PASSPHRASE)) {
+            assertEquals(32, unlocked.copyKey().length);
+        }
+    }
+
+    @Test
+    public void disableKeepsVaultWhenDeleteFails() throws Exception {
+        vault.create(PASSPHRASE, null);
+        store.failDelete = true;
+
+        assertThrows(VaultException.class, () -> vault.disable(PASSPHRASE, key -> {}));
+        assertTrue(vault.isConfigured());
+        try (UnlockedKey unlocked = vault.unlock(PASSPHRASE)) {
+            assertEquals(32, unlocked.copyKey().length);
+        }
+    }
+
+    @Test
+    public void createWithKeyFailsCleanlyWhenWriteFails() throws Exception {
+        store.failWrite = true;
+        assertThrows(VaultException.class, () -> vault.createWithKey(PASSPHRASE, null, key(1)));
+        assertFalse(vault.isConfigured());
+
+        store.failWrite = false;
+        vault.createWithKey(PASSPHRASE, null, key(1));
+        assertTrue(vault.isConfigured());
+    }
+
+    @Test
+    public void destroyFailsWhenDeleteFails() throws Exception {
+        vault.create(PASSPHRASE, null);
+        store.failDelete = true;
+
+        assertThrows(VaultException.class, vault::destroy);
+        assertTrue(vault.isConfigured());
+    }
+
+    @Test
+    public void verifyKeyComparesTheUnwrappedKey() throws Exception {
+        vault.createWithKey(PASSPHRASE, null, key(0x42));
+
+        assertTrue(vault.verifyKey(PASSPHRASE, key(0x42)));
+        assertFalse(vault.verifyKey(PASSPHRASE, key(0x43)));
+    }
+
     private static byte[] key(int value) {
         byte[] key = new byte[32];
         Arrays.fill(key, (byte) value);

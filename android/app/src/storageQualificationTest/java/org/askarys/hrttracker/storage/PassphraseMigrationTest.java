@@ -79,6 +79,14 @@ public final class PassphraseMigrationTest {
         return candidate;
     }
 
+    @Test public void hasLegacyKeyReflectsTheKeyFile() throws Exception {
+        assertFalse(EncryptedRecordStore.hasLegacyKey(context, id));
+        writeLegacy("synthetic-has-legacy");
+        assertTrue(EncryptedRecordStore.hasLegacyKey(context, id));
+        migrate();
+        assertFalse(EncryptedRecordStore.hasLegacyKey(context, id));
+    }
+
     @Test public void upgradeMovesLegacyKeyAndPreservesRecords() throws Exception {
         writeLegacy("synthetic-upgrade");
         migrate();
@@ -129,6 +137,40 @@ public final class PassphraseMigrationTest {
         assertEquals("synthetic-crash", store.read(LOCAL).entries.get("hrt-events"));
     }
 
+    @Test public void providerKeyIsZeroedAfterInitialization() throws Exception {
+        byte[] key = new byte[32];
+        Arrays.fill(key, (byte) 0x5a);
+        EncryptedRecordStore candidate =
+                new EncryptedRecordStore(context, id, "offline", () -> key);
+        try {
+            candidate.initialize();
+            assertArrayEquals(new byte[32], key);
+        } finally {
+            candidate.close();
+        }
+    }
+
+    @Test public void dualArtifactStateCanBeRecovered() throws Exception {
+        writeLegacy("synthetic-dual");
+        migrate();
+        byte[] key = unlockKey();
+        try {
+            EncryptedRecordStore.restoreLegacyKey(context, id, "offline", key);
+        } finally {
+            Arrays.fill(key, (byte) 0);
+        }
+        assertTrue(new File(root, "key.sealed").isFile());
+
+        EncryptedRecordStore.migrateLegacyKey(context, id, "offline", candidate -> {
+            if (!vault.verifyKey(passphrase(), candidate)) {
+                throw new IOException("synthetic vault mismatch");
+            }
+        });
+        assertFalse(new File(root, "key.sealed").exists());
+        store = providerStore();
+        assertEquals("synthetic-dual", store.read(LOCAL).entries.get("hrt-events"));
+    }
+
     @Test public void providerRefusesLegacyKeyBeforeMigration() throws Exception {
         writeLegacy("synthetic-legacy");
         assertThrows(IOException.class, this::providerStore);
@@ -136,6 +178,32 @@ public final class PassphraseMigrationTest {
         store = new EncryptedRecordStore(context, id, "offline");
         store.initialize();
         assertEquals("synthetic-legacy", store.read(LOCAL).entries.get("hrt-events"));
+    }
+
+    @Test public void wrongVaultKeyPreservesDatabase() throws Exception {
+        writeLegacy("synthetic-wrong-vault");
+        migrate();
+        byte[] correct = unlockKey();
+        try {
+            vault.destroy();
+            vault.createWithKey(passphrase(), duress(), new byte[32]);
+
+            assertThrows(Exception.class, this::providerStore);
+            assertTrue(new File(root, "records.db").isFile());
+
+            vault.destroy();
+            vault.createWithKey(passphrase(), duress(), correct);
+        } finally {
+            Arrays.fill(correct, (byte) 0);
+        }
+        store = providerStore();
+        assertEquals("synthetic-wrong-vault", store.read(LOCAL).entries.get("hrt-events"));
+    }
+
+    @Test public void restoreLegacyKeyRefusesAnExistingKeyFile() throws Exception {
+        writeLegacy("synthetic-existing-key");
+        assertThrows(IOException.class,
+                () -> EncryptedRecordStore.restoreLegacyKey(context, id, "offline", new byte[32]));
     }
 
     @Test public void duressWipesDatabaseAndRecreatesEmpty() throws Exception {

@@ -1,5 +1,7 @@
 # Passphrase Lock and Duress Vault Implementation Plan
 
+**Status (2026-12-07):** implemented and committed; JVM, lint, build and qualification APK checks pass. Android instrumentation is compiled but not run because no device/emulator is available; see issue #62. The checkboxes below are the original execution checklist and are left for the device-verification follow-up.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Add an optional passphrase lock that wraps the existing SQLCipher database key, plus a duress passphrase that crypto-shreds local data, as an independent Android module with a tested migration seam.
@@ -28,7 +30,7 @@
 
 ## Review Focus
 
-- **Wrong passphrase vs duress passphrase:** a normal typo must throw `InvalidPassphraseException` without deleting anything; the duress passphrase must delete the vault and call `WipeTarget` exactly once. Tests: `wrongPassphraseDoesNotWipe`, `duressDeletesVaultAndCallsWipe`.
+- **Wrong passphrase vs duress passphrase:** a normal typo must throw `InvalidPassphraseException` without deleting anything; the duress passphrase must delete the vault and call `WipeTarget` once for that attempt (a retry after a failed vault delete may call it again). Tests: `wrongPassphraseDoesNotWipe`, `duressDeletesVaultAndCallsWipe`.
 - **Tampered envelope:** flipping any header byte, ciphertext byte, verifier byte, length, or version must fail closed. Tests: `tamperedHeaderRejected`, `tamperedCiphertextRejected`, `truncatedEnvelopeRejected`, `unknownVersionRejected`.
 - **Upgrade data loss:** an existing database must survive migration to a provider key byte-for-byte, and a failed consumer must leave `key.sealed` in place. Tests: `upgradePreservesRecords`, `migrationFailureKeepsLegacyKey`.
 - **Crash between vault write and key deletion:** rerunning migration must verify the existing vault and remove `key.sealed` without creating a second key. Test: `crashWindowRetryDeletesLegacyKey`.
