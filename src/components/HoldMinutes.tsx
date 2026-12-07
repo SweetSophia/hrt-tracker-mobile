@@ -32,6 +32,7 @@ const HoldMinutes: React.FC<{
                 step={() => 1}
                 inputStep="any"
                 decimalLocale={locale}
+                announceBounds
                 descriptionId={hintId}
                 invalid={invalid}
                 onChange={next => {

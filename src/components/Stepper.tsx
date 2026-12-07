@@ -18,6 +18,8 @@ const Stepper: React.FC<{
     step: (current: number, dir: 1 | -1) => number;
     inputStep: string;
     decimalLocale?: string;
+    /** Expose the step-button bounds when they also constrain typed input. */
+    announceBounds?: boolean;
     descriptionId?: string;
     invalid?: boolean;
     error?: string | null;
@@ -31,6 +33,7 @@ const Stepper: React.FC<{
     step,
     inputStep,
     decimalLocale,
+    announceBounds = false,
     descriptionId,
     invalid,
     error,
@@ -39,7 +42,8 @@ const Stepper: React.FC<{
     const errorId = React.useId();
     const n = decimalLocale ? recordDecimalValue(value, decimalLocale) : parseFloat(value);
     const hasNumber = Number.isFinite(n);
-    const inBounds = hasNumber && n >= min && n <= max;
+    const showBounds = Boolean(decimalLocale) && announceBounds;
+    const exposeNumber = hasNumber && (!showBounds || (n >= min && n <= max));
     const current = hasNumber || decimalLocale ? n : min;
     const canNudge = Number.isFinite(current);
     const nudge = (dir: 1 | -1) => {
@@ -73,10 +77,10 @@ const Stepper: React.FC<{
                     max={!decimalLocale && Number.isFinite(max) ? max : undefined}
                     step={decimalLocale ? undefined : inputStep}
                     role={decimalLocale ? 'spinbutton' : undefined}
-                    aria-valuemin={decimalLocale ? min : undefined}
-                    aria-valuemax={decimalLocale && Number.isFinite(max) ? max : undefined}
-                    aria-valuenow={decimalLocale && inBounds ? n : undefined}
-                    aria-valuetext={decimalLocale && !inBounds && value ? value : undefined}
+                    aria-valuemin={showBounds ? min : undefined}
+                    aria-valuemax={showBounds && Number.isFinite(max) ? max : undefined}
+                    aria-valuenow={decimalLocale && exposeNumber ? n : undefined}
+                    aria-valuetext={decimalLocale && !exposeNumber && value ? value : undefined}
                     aria-invalid={invalid || error ? true : undefined}
                     aria-describedby={
                         [descriptionId, error ? errorId : undefined].filter(Boolean).join(' ') || undefined

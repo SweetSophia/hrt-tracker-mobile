@@ -89,6 +89,7 @@ const CustomRhythm: React.FC<{
                 }}
                 inputStep={String(increment)}
                 decimalLocale={locale}
+                announceBounds
                 descriptionId={hintId}
                 invalid={invalid}
                 onChange={value => changeRhythm(kind, value)}
