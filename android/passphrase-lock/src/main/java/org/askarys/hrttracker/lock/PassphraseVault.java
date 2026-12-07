@@ -108,7 +108,8 @@ public final class PassphraseVault implements AutoCloseable {
 
     /**
      * Verifies that the passphrase unlocks the same 32-byte database key. Useful when a migration
-     * finds an existing vault and must not remove the legacy key on a mismatch.
+     * finds an existing vault and must not remove the legacy key on a mismatch. Like {@link
+     * #unlock(char[])}, a duress passphrase performs the wipe and throws {@link DuressException}.
      */
     public synchronized boolean verifyKey(char[] passphrase, byte[] databaseKey) throws VaultException {
         if (databaseKey == null || databaseKey.length != VaultEnvelope.KEY_LENGTH) {
@@ -125,27 +126,13 @@ public final class PassphraseVault implements AutoCloseable {
     }
 
     public synchronized void changePassphrase(char[] current, char[] next) throws VaultException {
-        ensureOpen();
-        byte[] envelope = null;
-        try {
-            envelope = store.read();
-            if (envelope == null) {
-                throw new VaultException("Vault is not configured");
-            }
-            if (VaultEnvelope.hasDuress(envelope)) {
-                throw new VaultException("Duress passphrase must be supplied to change the passphrase");
-            }
-        } catch (IOException error) {
-            throw new VaultException("Unable to read vault", error);
-        } finally {
-            zero(envelope);
-        }
         changePassphrase(current, next, null);
     }
 
     /**
      * Changes both passphrases. If the vault already has a duress passphrase, {@code duress}
-     * must be non-empty; this method refuses to remove duress implicitly.
+     * must be non-empty; this method refuses to remove duress implicitly. {@code current} is
+     * always unlocked first, so entering the duress passphrase still performs the wipe.
      */
     public synchronized void changePassphrase(char[] current, char[] next, char[] duress)
             throws VaultException {
@@ -153,8 +140,13 @@ public final class PassphraseVault implements AutoCloseable {
         requirePassphrase(current);
         requirePassphrase(next);
 
+        UnlockedKey unlocked = null;
+        byte[] key = null;
         byte[] existing = null;
+        byte[] envelope = null;
         try {
+            unlocked = unlock(current);
+            key = unlocked.copyKey();
             existing = store.read();
             if (existing == null) {
                 throw new VaultException("Vault is not configured");
@@ -163,19 +155,7 @@ public final class PassphraseVault implements AutoCloseable {
                 throw new VaultException(
                         "Duress passphrase cannot be removed by changePassphrase; disable and recreate the vault");
             }
-        } catch (IOException error) {
-            throw new VaultException("Unable to read vault", error);
-        } finally {
-            zero(existing);
-        }
-        requireWipeTargetForDuress(duress);
-
-        UnlockedKey unlocked = null;
-        byte[] key = null;
-        byte[] envelope = null;
-        try {
-            unlocked = unlock(current);
-            key = unlocked.copyKey();
+            requireWipeTargetForDuress(duress);
             envelope = VaultEnvelope.seal(next, duress, key, kdf, random, iterations);
             store.write(envelope);
         } catch (InvalidPassphraseException error) {
@@ -186,6 +166,7 @@ public final class PassphraseVault implements AutoCloseable {
             throw new VaultException("Unable to store vault", error);
         } finally {
             zero(key);
+            zero(existing);
             zero(envelope);
             if (unlocked != null) {
                 unlocked.close();

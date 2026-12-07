@@ -89,9 +89,11 @@ try {
 rejects later copies. The key must never be placed in React state, JavaScript strings, logs or files.
 `PassphraseVault` never retains an unlocked key.
 
-`changePassphrase(current, next)` refuses to change a vault that has a duress verifier. Use
-`changePassphrase(current, next, duress)` to change both. The three-argument overload refuses to remove an
-existing duress passphrase: disable the passphrase lock and recreate the vault if removal is intended.
+`changePassphrase(current, next)` refuses to change a vault that has a duress verifier, unless `current` is
+the duress passphrase: like every unlock path, that performs the duress wipe before the change is rejected.
+Use `changePassphrase(current, next, duress)` to change both. The three-argument overload refuses to remove
+an existing duress passphrase: disable the passphrase lock and recreate the vault if removal is intended.
+`verifyKey` also unlocks; passing the duress passphrase performs the wipe and throws `DuressException`.
 `disable(current, consumer)` hands a key copy to the consumer and deletes the vault only after the
 consumer succeeds. A consumer can restore the default Keystore ownership with
 `EncryptedRecordStore.restoreLegacyKey(...)`. If the consumer fails, the vault is kept.

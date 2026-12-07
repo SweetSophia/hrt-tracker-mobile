@@ -11,6 +11,7 @@ import java.io.IOException;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.askarys.hrttracker.lock.DuressException;
 import org.askarys.hrttracker.lock.PassphraseVault;
 import org.askarys.hrttracker.lock.UnlockedKey;
@@ -105,6 +106,19 @@ public final class PassphraseMigrationTest {
         store = providerStore();
         assertFalse(pending.exists());
         assertEquals("synthetic-pending", store.read(LOCAL).entries.get("hrt-events"));
+    }
+
+    @Test public void repeatedInitializeDoesNotReinvokeProvider() throws Exception {
+        AtomicInteger calls = new AtomicInteger();
+        store = new EncryptedRecordStore(context, id, "offline", () -> {
+            if (calls.incrementAndGet() != 1) throw new IOException("provider called twice");
+            byte[] key = new byte[32];
+            Arrays.fill(key, (byte) 7);
+            return key;
+        });
+        store.initialize();
+        store.initialize();
+        assertEquals(1, calls.get());
     }
 
     @Test public void migrationFailureKeepsLegacyKey() throws Exception {

@@ -149,7 +149,8 @@ public final class EncryptedRecordStore implements AutoCloseable {
         }
     }
 
-    public void initialize() throws Exception {
+    public synchronized void initialize() throws Exception {
+        if (database != null) return;
         // Resolve the provider before taking the store lock. The provider may unlock the
         // passphrase vault (expensive KDF) and may trigger a duress wipe, which can remove
         // the store directory and its .lock file. Holding StoreGuard across that call is both
