@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
+import { sublingualThetaFromHold } from '../../src/domain/engine';
 import { baseStorage, gotoApp, nowHours, seedStorage, type DoseEventFixture, type TemplateFixture } from '../helpers';
 
 const storedEvents = (page: Page) =>
@@ -109,6 +110,95 @@ test('saving an edited dose preserves a previously stored amount beyond three de
     await form.getByRole('button', { name: 'Save', exact: true }).click();
     await expect(form).toHaveCount(0);
     expect(await storedEvents(page)).toMatchObject([{ id: 'fractional-dose', doseMG: 0.0375, timeH: priorDose.timeH }]);
+});
+
+test('History preserves stored custom sublingual absorption until the hold time changes', async ({ page, context }) => {
+    const priorDose: DoseEventFixture = {
+        id: 'custom-hold-dose',
+        route: 'sublingual',
+        ester: 'EV',
+        doseMG: 1,
+        timeH: nowHours() - 1,
+        extras: { sublingualTheta: 0.81 },
+    };
+    await seedStorage(context, baseStorage({ 'hrt-events': JSON.stringify([priorDose]) }));
+    await gotoApp(page);
+    await page.getByRole('button', { name: 'History', exact: true }).click();
+    const row = page.locator('[data-event-id="custom-hold-dose"]');
+    const edit = row.getByRole('button', { name: /Estradiol valerate/ });
+    const form = row.locator('form');
+    const hold = form.getByRole('textbox', { name: 'Hold time (min)', exact: true });
+
+    await edit.click();
+    await expect(hold).toHaveValue('60');
+    await form.getByLabel('Dose (mg)', { exact: true }).fill('1.25');
+    await form.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(form).toHaveCount(0);
+    expect(await storedEvents(page)).toMatchObject([
+        { id: priorDose.id, doseMG: 1.25, extras: { sublingualTheta: priorDose.extras.sublingualTheta } },
+    ]);
+
+    await edit.click();
+    await hold.fill('8.5');
+    await form.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(form).toHaveCount(0);
+    expect(await storedEvents(page)).toMatchObject([
+        { id: priorDose.id, doseMG: 1.25, extras: { sublingualTheta: sublingualThetaFromHold(8.5) } },
+    ]);
+});
+
+test.describe('choosing a dose date', () => {
+    test.use({ timezoneId: 'Europe/Berlin' });
+
+    test('reselecting the same History date preserves the later instant during the DST fold', async ({
+        page,
+        context,
+    }) => {
+        const priorDose: DoseEventFixture = {
+            id: 'later-fold-dose',
+            route: 'sublingual',
+            ester: 'EV',
+            doseMG: 1,
+            timeH: Date.parse('2026-10-25T01:30:19.584Z') / 3_600_000,
+            extras: {},
+        };
+        await page.clock.setFixedTime(new Date('2026-10-25T10:00:00Z'));
+        await seedStorage(context, baseStorage({ 'hrt-events': JSON.stringify([priorDose]) }));
+        await gotoApp(page);
+        await page.getByRole('button', { name: 'History', exact: true }).click();
+        const row = page.locator('[data-event-id="later-fold-dose"]');
+        await row.getByRole('button', { name: /Estradiol valerate/ }).click();
+        const form = row.locator('form');
+        const time = form.getByRole('button', { name: /^Time / });
+
+        await time.click();
+        const day = form.getByRole('button', { name: /October 25, 2026/ });
+        await expect(day).toHaveAttribute('aria-pressed', 'true');
+        await day.click();
+        await expect(time).toContainText('02:30');
+        await form.getByRole('button', { name: 'Save', exact: true }).click();
+        await expect(form).toHaveCount(0);
+        expect(await storedEvents(page)).toMatchObject([{ id: priorDose.id, timeH: priorDose.timeH }]);
+    });
+
+    test('choosing today and editing minutes keeps the chosen time for a new dose', async ({ page, context }) => {
+        await page.clock.setFixedTime(new Date('2026-10-25T10:07:45Z'));
+        await seedStorage(context, baseStorage());
+        await gotoApp(page);
+        const form = await openAddDose(page);
+        await form.getByLabel('Dose (mg)', { exact: true }).fill('0.5');
+        const time = form.getByRole('button', { name: 'Time Now' });
+        await time.click();
+        await form.getByRole('button', { name: /October 25, 2026/ }).click();
+        await expect(form.getByRole('button', { name: /^Time / })).toContainText('11:07');
+        await form.getByRole('textbox', { name: 'Min', exact: true }).fill('19');
+        await page.clock.setFixedTime(new Date('2026-10-25T10:22:23Z'));
+        await form.getByRole('button', { name: 'Save', exact: true }).click();
+
+        await expect
+            .poll(() => storedEvents(page))
+            .toMatchObject([{ timeH: Date.parse('2026-10-25T10:19:00Z') / 3_600_000 }]);
+    });
 });
 
 for (const [source, label, input, storedAmount] of [

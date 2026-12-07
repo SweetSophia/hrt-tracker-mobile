@@ -1,5 +1,5 @@
 import { useNativeBackOwner } from '../hooks/useNativeBackOwner';
-import React, { useState, useEffect, useLayoutEffect, useRef, useMemo } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useRef, useMemo, useCallback } from 'react';
 import { v4 as uuidv4 } from 'uuid';
 import { useTranslation } from '../contexts/LanguageContext';
 import { useDialog } from '../contexts/DialogContext';
@@ -216,19 +216,25 @@ const DoseForm: React.FC<DoseFormProps> = ({
     const [useCustomTheta, setUseCustomTheta] = useState(false);
     const [customHoldInput, setCustomHoldInput] = useState<string>('10');
     const [customHoldValue, setCustomHoldValue] = useState<number>(10);
+    const [savedCustomHold, setSavedCustomHold] = useState<{ minutes: number; theta: number } | null>(null);
     const [lastEditedField, setLastEditedField] = useState<'raw' | 'bio'>('bio');
     const [draftInitialization, setDraftInitialization] = useState(0);
     const [hasPendingTimeDraft, setHasPendingTimeDraft] = useState(false);
     const initialDraft = useRef<{ initialization: number; values: string } | null>(null);
 
+    // The displayed hold can be rounded or capped, so keep its stored fraction while it is unchanged.
+    const thetaForCustomHold = useCallback(
+        (minutes: number) => (savedCustomHold?.minutes === minutes ? savedCustomHold.theta : thetaFromHold(minutes)),
+        [savedCustomHold],
+    );
+
     const slExtras = useMemo(() => {
         if (route !== Route.sublingual) return null;
         if (useCustomTheta) {
-            const theta = thetaFromHold(customHoldValue);
-            return { [ExtraKey.sublingualTheta]: theta };
+            return { [ExtraKey.sublingualTheta]: thetaForCustomHold(customHoldValue) };
         }
         return { [ExtraKey.sublingualTier]: slTier };
-    }, [route, useCustomTheta, customHoldValue, slTier]);
+    }, [route, useCustomTheta, customHoldValue, slTier, thetaForCustomHold]);
 
     const bioMultiplier = useMemo(() => {
         const extrasForCalc: Record<string, unknown> = slExtras ?? {};
@@ -308,6 +314,7 @@ const DoseForm: React.FC<DoseFormProps> = ({
     // Prefill when the edited record changes and keep an open draft through language changes.
     useEffect(() => {
         isInitializingRef.current = true;
+        setSavedCustomHold(null);
         if (eventToEdit) {
             setSelectedTimeH(eventToEdit.timeH);
             setRoute(eventToEdit.route);
@@ -332,18 +339,20 @@ const DoseForm: React.FC<DoseFormProps> = ({
             }
 
             if (eventToEdit.route === Route.sublingual) {
-                if (eventToEdit.extras[ExtraKey.sublingualTier] !== undefined) {
-                    setSlTier(eventToEdit.extras[ExtraKey.sublingualTier]);
-                    setUseCustomTheta(false);
-                    const tierKey = SL_TIER_ORDER[eventToEdit.extras[ExtraKey.sublingualTier]] || 'standard';
-                    const hold = SublingualTierParams[tierKey]?.hold ?? 10;
+                const tier = eventToEdit.extras[ExtraKey.sublingualTier];
+                const theta = eventToEdit.extras[ExtraKey.sublingualTheta];
+                const hasStoredTheta = typeof theta === 'number' && Number.isFinite(theta);
+                if (tier !== undefined) setSlTier(tier);
+                if (hasStoredTheta || (theta !== undefined && tier === undefined)) {
+                    const hold = Math.max(1, Math.min(60, holdFromTheta(hasStoredTheta ? theta : 0.11)));
+                    setSavedCustomHold(hasStoredTheta ? { minutes: hold, theta } : null);
+                    setUseCustomTheta(true);
                     setCustomHoldValue(hold);
                     setCustomHoldInput(formatAmount(hold));
-                } else if (eventToEdit.extras[ExtraKey.sublingualTheta] !== undefined) {
-                    const thetaVal = eventToEdit.extras[ExtraKey.sublingualTheta];
-                    setUseCustomTheta(true);
-                    const safeTheta = typeof thetaVal === 'number' && Number.isFinite(thetaVal) ? thetaVal : 0.11;
-                    const hold = Math.max(1, Math.min(60, holdFromTheta(safeTheta)));
+                } else if (tier !== undefined) {
+                    setUseCustomTheta(false);
+                    const tierKey = SL_TIER_ORDER[tier] || 'standard';
+                    const hold = SublingualTierParams[tierKey]?.hold ?? 10;
                     setCustomHoldValue(hold);
                     setCustomHoldInput(formatAmount(hold));
                 } else {
@@ -1101,7 +1110,7 @@ const DoseForm: React.FC<DoseFormProps> = ({
                                     setCustomHoldInput={setCustomHoldInput}
                                     customHoldValue={customHoldValue}
                                     setCustomHoldValue={setCustomHoldValue}
-                                    thetaFromHold={thetaFromHold}
+                                    thetaFromHold={thetaForCustomHold}
                                     route={route}
                                     errorField={shownIssue?.field}
                                     errorId={doseErrorId}
