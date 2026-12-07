@@ -8,9 +8,7 @@
 
 ## 界面预览
 
-<img src="./docs/releases/images/android-2.0.0/overview-zh-cn.png" width="235" alt="喵值概览和示例激素水平估算曲线">
-<img src="./docs/releases/images/android-2.0.0/quick-log-zh-cn.png" width="235" alt="新版界面里的快速记录用药表单">
-<img src="./docs/releases/images/android-2.0.0/widgets-zh-cn.png" width="235" alt="Android 桌面上的用药和激素水平小组件">
+![喵值简体中文界面预览，展示深浅两种主题下的概览、用药记录、检查记录和 Android 桌面小组件](./docs/images/miaotracker-preview-zh-cn.png)
 
 ## Android 版功能
 

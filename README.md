@@ -8,9 +8,7 @@ English · [简体中文](./README.zh-CN.md)
 
 ## App preview
 
-<img src="./docs/releases/images/android-2.0.0/overview-en.png" width="235" alt="MiaoTracker Overview with a sample hormone estimate chart">
-<img src="./docs/releases/images/android-2.0.0/quick-log-en.png" width="235" alt="Quick Log dose form in the redesigned app">
-<img src="./docs/releases/images/android-2.0.0/widgets-en.png" width="235" alt="MiaoTracker dose and hormone widgets on the Android home screen">
+![MiaoTracker in English, showing Overview and dose history in light and dark themes, plus Android home-screen widgets](./docs/images/miaotracker-preview-en.png)
 
 ## Android features
 
