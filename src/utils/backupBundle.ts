@@ -1339,11 +1339,14 @@ const parseBundle = (raw: unknown, now: number): ParsedBundle => {
         else pkParamsUpdatedAt = stamp.value;
     }
 
+    const rawBirthYear = raw.birthYear;
     const birthYear =
-        raw.birthYear === null || isPlausibleBirthYear(raw.birthYear, new Date(now).getFullYear())
-            ? raw.birthYear
-            : undefined;
-    if (raw.birthYear !== undefined && birthYear === undefined)
+        rawBirthYear === null
+            ? null
+            : isPlausibleBirthYear(rawBirthYear, new Date(now).getFullYear())
+              ? rawBirthYear
+              : undefined;
+    if (rawBirthYear !== undefined && birthYear === undefined)
         categoryErrors.birthYear = ['birthYear must be null or a plausible year'];
     const birthYearStamp = readStamp(raw.birthYearUpdatedAt, now);
     if (birthYearStamp.error) (categoryErrors.birthYear ??= []).push('birthYearUpdatedAt: ' + birthYearStamp.error);
