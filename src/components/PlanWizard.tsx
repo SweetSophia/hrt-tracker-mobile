@@ -1,7 +1,15 @@
 import { useNativeBackOwner } from '../hooks/useNativeBackOwner';
 import React, { useEffect, useRef, useState } from 'react';
 import { v4 as uuidv4 } from 'uuid';
-import { Ester, GEL_SITE_ORDER, GNRH_AGONISTS, Route, SL_TIER_ORDER, SublingualTierParams } from '../../logic';
+import {
+    Ester,
+    ExtraKey,
+    GEL_SITE_ORDER,
+    GNRH_AGONISTS,
+    Route,
+    SL_TIER_ORDER,
+    SublingualTierParams,
+} from '../../logic';
 import Tick from './Tick';
 import Doodle from './Doodle';
 import DoseRings from './DoseRings';
@@ -20,6 +28,7 @@ import {
     customSeed,
     draftDoseOk,
     draftHoldOk,
+    draftSublingualExtras,
     draftToItem,
     freshDraft,
     patchPlanDraft,
@@ -105,6 +114,7 @@ const PlanWizard: React.FC<PlanWizardProps> = ({ plan, nowMs, onAdd, onCancel, a
     const [draft, setDraft] = useState<PlanDraft | null>(null);
     const [at, setAt] = useState(0);
     const [direction, setDirection] = useState<'forward' | 'backward'>('forward');
+    const [announcement, setAnnouncement] = useState('');
     // "Another rhythm" chosen on the last step: the rows above lose their
     // tick and the custom fields unfold under it.
     const [custom, setCustom] = useState(false);
@@ -150,6 +160,7 @@ const PlanWizard: React.FC<PlanWizardProps> = ({ plan, nowMs, onAdd, onCancel, a
     const go = (next: number) => {
         setDirection(next > at ? 'forward' : 'backward');
         setAt(next);
+        setAnnouncement('');
     };
     const saving = useRef(false);
     useNativeBackOwner(() => {
@@ -219,6 +230,9 @@ const PlanWizard: React.FC<PlanWizardProps> = ({ plan, nowMs, onAdd, onCancel, a
 
     return (
         <section aria-label={t('plan.add')} className="flex flex-1 select-none flex-col">
+            <span className="sr-only" role="status">
+                {announcement}
+            </span>
             {/* Top-aligned, unlike the intro: these steps differ in height, and
                 centring each one would move the heading from step to step. */}
             <div ref={scroller} className="flex flex-1 items-start px-6">
@@ -328,7 +342,10 @@ const PlanWizard: React.FC<PlanWizardProps> = ({ plan, nowMs, onAdd, onCancel, a
                                 <Row
                                     key={tier}
                                     on={draft.slHold === null && draft.slTier === i}
-                                    onClick={() => patch({ slTier: i, slHold: null })}
+                                    onClick={() => {
+                                        setAnnouncement('');
+                                        patch({ slTier: i, slHold: null });
+                                    }}
                                     title={`${SublingualTierParams[tier].hold} min`}
                                     desc={t(`sl.tier.${tier}`)}
                                 />
@@ -347,7 +364,12 @@ const PlanWizard: React.FC<PlanWizardProps> = ({ plan, nowMs, onAdd, onCancel, a
                             />
                             {draft.slHold !== null && (
                                 <div className="mt-4">
-                                    <HoldMinutes value={draft.slHold} onChange={slHold => patch({ slHold })} />
+                                    <HoldMinutes
+                                        value={draft.slHold}
+                                        theta={draftSublingualExtras(draft)[ExtraKey.sublingualTheta]}
+                                        onChange={slHold => patch({ slHold })}
+                                        announceError={setAnnouncement}
+                                    />
                                 </div>
                             )}
                         </div>
@@ -361,6 +383,7 @@ const PlanWizard: React.FC<PlanWizardProps> = ({ plan, nowMs, onAdd, onCancel, a
                                     on={!custom && draft.freq === f.key}
                                     onClick={() => {
                                         setCustom(false);
+                                        setAnnouncement('');
                                         patch({ freq: f.key });
                                     }}
                                     title={asTitle(frequencyLabel(f, t))}
@@ -380,7 +403,12 @@ const PlanWizard: React.FC<PlanWizardProps> = ({ plan, nowMs, onAdd, onCancel, a
                                 <div className="disclosure-inner">
                                     {custom && (
                                         <div ref={customRef} className="pt-2 pb-4 scroll-mb-28">
-                                            <CustomRhythm freq={draft.freq} onChange={freq => patch({ freq })} t={t} />
+                                            <CustomRhythm
+                                                freq={draft.freq}
+                                                onChange={freq => patch({ freq })}
+                                                announceError={setAnnouncement}
+                                                t={t}
+                                            />
                                         </div>
                                     )}
                                 </div>

@@ -11,6 +11,7 @@ const Stepper: React.FC<{
     label: string;
     value: string;
     onChange: (v: string) => void;
+    onBlur?: React.FocusEventHandler<HTMLInputElement>;
     min: number;
     max?: number;
     /** Size of one step for a given value and direction. */
@@ -18,12 +19,27 @@ const Stepper: React.FC<{
     inputStep: string;
     decimalLocale?: string;
     descriptionId?: string;
+    invalid?: boolean;
     error?: string | null;
-}> = ({ label, value, onChange, min, max = Infinity, step, inputStep, decimalLocale, descriptionId, error }) => {
+}> = ({
+    label,
+    value,
+    onChange,
+    onBlur,
+    min,
+    max = Infinity,
+    step,
+    inputStep,
+    decimalLocale,
+    descriptionId,
+    invalid,
+    error,
+}) => {
     const id = React.useId();
     const errorId = React.useId();
     const n = decimalLocale ? recordDecimalValue(value, decimalLocale) : parseFloat(value);
     const hasNumber = Number.isFinite(n);
+    const inBounds = hasNumber && n >= min && n <= max;
     const current = hasNumber || decimalLocale ? n : min;
     const canNudge = Number.isFinite(current);
     const nudge = (dir: 1 | -1) => {
@@ -57,14 +73,17 @@ const Stepper: React.FC<{
                     max={!decimalLocale && Number.isFinite(max) ? max : undefined}
                     step={decimalLocale ? undefined : inputStep}
                     role={decimalLocale ? 'spinbutton' : undefined}
-                    aria-valuenow={decimalLocale && hasNumber ? n : undefined}
-                    aria-valuetext={decimalLocale && !hasNumber && value ? value : undefined}
-                    aria-invalid={error ? true : undefined}
+                    aria-valuemin={decimalLocale ? min : undefined}
+                    aria-valuemax={decimalLocale && Number.isFinite(max) ? max : undefined}
+                    aria-valuenow={decimalLocale && inBounds ? n : undefined}
+                    aria-valuetext={decimalLocale && !inBounds && value ? value : undefined}
+                    aria-invalid={invalid || error ? true : undefined}
                     aria-describedby={
                         [descriptionId, error ? errorId : undefined].filter(Boolean).join(' ') || undefined
                     }
                     value={value}
                     onChange={e => onChange(e.target.value)}
+                    onBlur={onBlur}
                     onKeyDown={
                         decimalLocale
                             ? e => {

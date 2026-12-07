@@ -217,7 +217,7 @@ export const draftHoldOk = (d: Pick<PlanDraft, 'route' | 'slHold'>) =>
     d.slHold === null ||
     (Number.isFinite(d.slHold) && d.slHold >= SL_HOLD_MIN && d.slHold <= SL_HOLD_MAX);
 
-function draftSublingualExtras(d: PlanDraft, original?: PlanItem): PlanItem['extras'] {
+export function draftSublingualExtras(d: PlanDraft, original?: PlanItem): PlanItem['extras'] {
     if (d.slHold === null) return { [ExtraKey.sublingualTier]: d.slTier };
     const stored = original?.extras[ExtraKey.sublingualTheta];
     if (stored !== undefined && Number.isFinite(stored) && d.initialSlHold === d.slHold)

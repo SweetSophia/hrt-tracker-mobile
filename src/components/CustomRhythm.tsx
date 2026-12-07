@@ -5,6 +5,7 @@ import { MAX_EVERY_DAYS, MAX_TIMES_PER_DAY, parseFrequency } from '../utils/plan
 import { useTranslation } from '../contexts/LanguageContext';
 import { LOCALE_MAP } from '../utils/helpers';
 import { formatRecordDecimal, recordDecimalValue } from '../utils/recordDecimal';
+import { Warning } from './icons';
 
 type Kind = 'every' | 'daily';
 
@@ -22,8 +23,9 @@ export const UNSET_RHYTHM = 'custom';
 const CustomRhythm: React.FC<{
     freq: string;
     onChange: (key: string) => void;
+    announceError: (message: string) => void;
     t: (key: string) => string;
-}> = ({ freq, onChange, t }) => {
+}> = ({ freq, onChange, announceError, t }) => {
     const hintId = useId();
     const { lang } = useTranslation();
     const locale = LOCALE_MAP[lang];
@@ -34,6 +36,7 @@ const CustomRhythm: React.FC<{
     const [text, setText] = useState(() =>
         start ? formatRecordDecimal(start.timesPerDay > 1 ? start.timesPerDay : start.everyDays, locale) : '',
     );
+    const [invalidAfterBlur, setInvalidAfterBlur] = useState(false);
 
     const max = kind === 'daily' ? MAX_TIMES_PER_DAY : MAX_EVERY_DAYS;
     const min = kind === 'daily' ? 2 : 1.5;
@@ -43,6 +46,15 @@ const CustomRhythm: React.FC<{
         const top = k === 'daily' ? MAX_TIMES_PER_DAY : MAX_EVERY_DAYS;
         const valid = k === 'daily' ? Number.isInteger(n) && n >= 2 : Number.isInteger(n * 2) && n >= 1.5;
         return valid && n <= top ? `${k === 'daily' ? 'd' : 'e'}${n}` : UNSET_RHYTHM;
+    };
+    const hint = t(kind === 'daily' ? 'plan.freq_range_daily' : 'plan.freq_range_every').replace('{max}', String(max));
+    const invalid = invalidAfterBlur && freq === UNSET_RHYTHM;
+    const changeRhythm = (k: Kind, value: string) => {
+        const key = keyFor(k, value);
+        setText(value);
+        onChange(key);
+        if (key !== UNSET_RHYTHM) setInvalidAfterBlur(false);
+        announceError('');
     };
 
     return (
@@ -61,8 +73,7 @@ const CustomRhythm: React.FC<{
                     const top = next === 'daily' ? MAX_TIMES_PER_DAY : MAX_EVERY_DAYS;
                     const n = Math.min(top, Math.max(2, Math.round(recordDecimalValue(text, locale)) || 2));
                     setKind(next);
-                    setText(String(n));
-                    onChange(keyFor(next, String(n)));
+                    changeRhythm(next, String(n));
                 }}
             />
             <Stepper
@@ -70,17 +81,27 @@ const CustomRhythm: React.FC<{
                 value={text}
                 min={min}
                 max={max}
-                step={() => increment}
+                step={(current, dir) => {
+                    const units = current / increment;
+                    if (Number.isInteger(units)) return increment;
+                    const target = (dir === 1 ? Math.ceil(units) : Math.floor(units)) * increment;
+                    return Math.abs(target - current);
+                }}
                 inputStep={String(increment)}
                 decimalLocale={locale}
                 descriptionId={hintId}
-                onChange={v => {
-                    setText(v);
-                    onChange(keyFor(kind, v));
+                invalid={invalid}
+                onChange={value => changeRhythm(kind, value)}
+                onBlur={() => {
+                    // Legacy rhythms still have a valid key until the user edits them.
+                    const showError = freq === UNSET_RHYTHM;
+                    setInvalidAfterBlur(showError);
+                    announceError(showError ? hint : '');
                 }}
             />
-            <p id={hintId} className="field-hint">
-                {t(kind === 'daily' ? 'plan.freq_range_daily' : 'plan.freq_range_every').replace('{max}', String(max))}
+            <p id={hintId} className={invalid ? 'field-hint is-error' : 'field-hint'}>
+                {invalid && <Warning size={13} className="me-1 inline-block align-text-bottom" />}
+                {hint}
             </p>
         </div>
     );
