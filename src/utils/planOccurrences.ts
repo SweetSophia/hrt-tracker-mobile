@@ -18,6 +18,31 @@ export const shiftPlanDay = (day: string, days: number): string => dayString(day
 export const followingPlanDay = (day: string): string => shiftPlanDay(day, 1);
 export const previousPlanDay = (day: string): string => shiftPlanDay(day, -1);
 
+/** Advance a day-based plan in local time. Two compatible logs anchor an alternating half-day rhythm. */
+export function nextUntimedPlanDoseH(everyDays: number, lastH: number, priorH?: number): number {
+    const pairDays = everyDays * 2;
+    if (!Number.isInteger(pairDays)) return lastH + everyDays * 24;
+    const wholeDays = Math.floor(everyDays);
+    const halfDay = !Number.isInteger(everyDays);
+    const lastDay = localPlanDay(lastH * HOUR_MS);
+    const priorDay = halfDay && priorH !== undefined ? localPlanDay(priorH * HOUR_MS) : null;
+    const paired =
+        priorDay !== null &&
+        (shiftPlanDay(priorDay, wholeDays) === lastDay || shiftPlanDay(priorDay, wholeDays + 1) === lastDay);
+    const anchor = new Date((paired ? (priorH ?? lastH) : lastH) * HOUR_MS);
+    return (
+        new Date(
+            anchor.getFullYear(),
+            anchor.getMonth(),
+            anchor.getDate() + (paired ? pairDays : wholeDays),
+            anchor.getHours() + (halfDay && !paired ? 12 : 0),
+            anchor.getMinutes(),
+            anchor.getSeconds(),
+            anchor.getMilliseconds(),
+        ).getTime() / HOUR_MS
+    );
+}
+
 const isPlanDay = (value: unknown): value is string => {
     if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
     const day = dayNumber(value);

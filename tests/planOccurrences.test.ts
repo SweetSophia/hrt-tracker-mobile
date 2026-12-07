@@ -486,6 +486,33 @@ describe('timed medication plan', () => {
         ]);
     });
 
+    it('projects an untimed half-day plan on the same local dose days as Overview and Quick Log', () => {
+        process.env.TZ = 'Europe/Berlin';
+        const from = clock('2026-03-30', '12:00');
+        const item = draftToItem({ ...oral, freq: 'e1.5' }, 'rotation')!;
+        const events = [
+            planEvent(item, 'one', at('2026-03-28', '08:00')),
+            planEvent(item, 'two', at('2026-03-29', '08:00')),
+        ];
+        const regimens = regimensFromPlan([item], events, from);
+        expect(dosesAhead(regimens, from, clock('2026-03-30', '23:59'))).toEqual([]);
+        expect(regimens[0].nextH).toBe(clock('2026-03-31', '08:00'));
+        expect(dosesAhead(regimens, from, clock('2026-04-03', '12:00')).map(dose => dose.timeH)).toEqual([
+            clock('2026-03-31', '08:00'),
+            clock('2026-04-01', '08:00'),
+            clock('2026-04-03', '08:00'),
+        ]);
+    });
+
+    it('starts a planned rotation from a future recorded dose when there is no past dose', () => {
+        const from = clock('2026-03-30', '04:00');
+        const item = draftToItem({ ...oral, freq: 'e1.5' }, 'rotation')!;
+        const regimen = regimensFromPlan([item], [planEvent(item, 'future', at('2026-03-30', '08:00'))], from);
+        expect(dosesAhead(regimen, from, clock('2026-04-01', '12:00')).map(dose => dose.timeH)).toEqual([
+            clock('2026-03-31', '20:00'),
+        ]);
+    });
+
     it('measures on-time adherence against uneven clock slots', () => {
         const item = draftToItem(
             { ...oral, freq: 'd2', clockTimes: ['08:00', '10:00'] },

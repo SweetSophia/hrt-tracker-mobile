@@ -16,6 +16,7 @@ import {
     handledPlanSlots,
     localPlanDay,
     nextPlanOccurrence,
+    nextUntimedPlanDoseH,
     planAgenda,
     planClockCount,
     planScheduleOn,
@@ -24,7 +25,6 @@ import {
     readPlanSchedule,
     readWidgetUndoReceipt,
     revisePlanSchedule,
-    shiftPlanDay,
     type PlanOccurrenceOutcome,
     type PlanScheduleRevision,
     type WidgetUndoReceipt,
@@ -370,29 +370,6 @@ const dayStartH = (h: number) => {
     return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime() / 3600000;
 };
 
-function nextUntimedDoseDayH(everyDays: number, last: DoseEvent, prior?: DoseEvent): number {
-    const pairDays = everyDays * 2;
-    if (!Number.isInteger(pairDays)) return dayStartH(last.timeH + everyDays * 24);
-    const lastMs = last.timeH * 3600000;
-    const lastDay = localPlanDay(lastMs);
-    const wholeDays = Math.floor(everyDays);
-    let next = shiftPlanDay(lastDay, wholeDays);
-    if (!Number.isInteger(everyDays)) {
-        const priorDay = prior && localPlanDay(prior.timeH * 3600000);
-        // Two half-day intervals add up to a whole number of civil days.
-        // Use the pair only when both logs fit the current cadence.
-        if (
-            priorDay &&
-            (shiftPlanDay(priorDay, wholeDays) === lastDay || shiftPlanDay(priorDay, wholeDays + 1) === lastDay)
-        ) {
-            next = shiftPlanDay(priorDay, pairDays);
-        } else if (new Date(lastMs).getHours() >= 12) {
-            next = followingPlanDay(next);
-        }
-    }
-    return new Date(`${next}T00:00:00`).getTime() / 3600000;
-}
-
 /**
  * Today's day-based status for an untimed plan, in the device's timezone.
  * Use planAgenda for the individual slots in a timed plan.
@@ -443,7 +420,7 @@ export function untimedPlanProgress(
     }
     if (latestToday) return { status: { kind: 'taken' }, latestToday };
     if (!last) return { status: { kind: 'due', done: 0, total: 1 } };
-    const nextDayH = nextUntimedDoseDayH(rhythm.everyDays, last, prior);
+    const nextDayH = dayStartH(nextUntimedPlanDoseH(rhythm.everyDays, last.timeH, prior?.timeH));
     if (todayH >= nextDayH) return { status: { kind: 'due', done: 0, total: 1 } };
     return {
         status: {
@@ -552,6 +529,7 @@ export function regimensFromPlan(plan: PlanItem[], events: DoseEvent[], nowH: nu
             const past = all.filter(t => t <= nowH);
             const scheduledH = all.filter(t => t > nowH);
             const lastH = past.length ? past[past.length - 1] : nowH - intervalH;
+            const priorH = past.at(-2);
             let sinceH = past.length ? lastH : nowH;
             for (let i = past.length - 2; i >= 0; i--) {
                 if (past[i + 1] - past[i] > lapseH(intervalH)) break;
@@ -576,6 +554,10 @@ export function regimensFromPlan(plan: PlanItem[], events: DoseEvent[], nowH: nu
                 (agenda.today.find(row => row.status === 'pending') ??
                     agenda.next ??
                     nextPlanOccurrence(item, followingPlanDay(today)));
+            const nextUntimedH =
+                past.length && rhythm.everyDays > 1
+                    ? nextUntimedPlanDoseH(rhythm.everyDays, lastH, priorH)
+                    : lastH + intervalH;
             return {
                 key: `plan|${item.id}`,
                 loose: true,
@@ -586,10 +568,11 @@ export function regimensFromPlan(plan: PlanItem[], events: DoseEvent[], nowH: nu
                 hormone: hormoneOf(item.ester),
                 intervalH,
                 lastH,
+                ...(priorH !== undefined ? { priorH } : {}),
                 sinceH,
                 scheduledH,
                 ...(planSchedule ? { planSchedule } : {}),
-                nextH: scheduledH[0] ?? (next ? next.ms / 3600000 : Math.max(nowH, lastH + intervalH)),
+                nextH: scheduledH[0] ?? (next ? next.ms / 3600000 : Math.max(nowH, nextUntimedH)),
             };
         })
         .sort((a, b) => a.nextH - b.nextH);
