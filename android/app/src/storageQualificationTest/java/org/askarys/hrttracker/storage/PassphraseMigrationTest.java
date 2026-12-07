@@ -11,6 +11,12 @@ import java.io.IOException;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.askarys.hrttracker.lock.DuressException;
 import org.askarys.hrttracker.lock.PassphraseVault;
@@ -133,6 +139,49 @@ public final class PassphraseMigrationTest {
         store.close();
         store.initialize();
         assertEquals(2, calls.get());
+    }
+
+    @Test public void concurrentInitializeWaitsForValidation() throws Exception {
+        CountDownLatch opened = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        AtomicInteger calls = new AtomicInteger();
+        store = new EncryptedRecordStore(context, id, "offline", () -> {
+            calls.incrementAndGet();
+            byte[] key = new byte[32];
+            Arrays.fill(key, (byte) 7);
+            return key;
+        }, () -> {
+            opened.countDown();
+            try {
+                if (!release.await(20, TimeUnit.SECONDS)) throw new IllegalStateException("timed out");
+            } catch (InterruptedException error) {
+                Thread.currentThread().interrupt();
+                throw new IllegalStateException(error);
+            }
+        });
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        try {
+            Future<?> first = executor.submit(() -> {
+                store.initialize();
+                return null;
+            });
+            assertTrue(opened.await(10, TimeUnit.SECONDS));
+            CountDownLatch secondStarted = new CountDownLatch(1);
+            Future<?> second = executor.submit(() -> {
+                secondStarted.countDown();
+                store.initialize();
+                return null;
+            });
+            assertTrue(secondStarted.await(10, TimeUnit.SECONDS));
+            assertThrows(TimeoutException.class, () -> second.get(200, TimeUnit.MILLISECONDS));
+            release.countDown();
+            first.get(20, TimeUnit.SECONDS);
+            second.get(20, TimeUnit.SECONDS);
+            assertEquals(1, calls.get());
+        } finally {
+            release.countDown();
+            executor.shutdownNow();
+        }
     }
 
     @Test public void migrationFailureKeepsLegacyKey() throws Exception {

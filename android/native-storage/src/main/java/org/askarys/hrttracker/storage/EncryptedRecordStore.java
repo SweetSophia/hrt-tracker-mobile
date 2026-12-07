@@ -19,6 +19,7 @@ public final class EncryptedRecordStore implements AutoCloseable {
     private final String identity;
     private final String backend;
     private final RecordKeyProvider keyProvider;
+    private final Runnable afterOpen;
     private final Object initializationLock = new Object();
     private volatile SQLiteDatabase database;
 
@@ -33,9 +34,15 @@ public final class EncryptedRecordStore implements AutoCloseable {
     }
 
     public EncryptedRecordStore(Context context, String id, String backend, RecordKeyProvider keyProvider) {
+        this(context, id, backend, keyProvider, null);
+    }
+
+    /** Package-private seam for qualification tests that must pause after the database opens. */
+    EncryptedRecordStore(Context context, String id, String backend, RecordKeyProvider keyProvider, Runnable afterOpen) {
         if (backend == null || backend.isEmpty()) throw new IllegalArgumentException("Missing backend identity");
         this.backend = backend;
         this.keyProvider = keyProvider;
+        this.afterOpen = afterOpen;
         String storeId = StoreGuard.id(id);
         identity = context.getPackageName() + ".native-records." + storeId;
         root = new File(context.getNoBackupFilesDir(), "native-records/" + storeId);
@@ -151,8 +158,10 @@ public final class EncryptedRecordStore implements AutoCloseable {
     }
 
     public void initialize() throws Exception {
-        if (database != null) return;
         synchronized (initializationLock) {
+            // Keep the fast path inside the lock. database becomes visible when it is assigned,
+            // before authentication/schema validation finishes; an unlocked fast path could
+            // report success while another initialize() is still validating and may fail.
             if (database != null) return;
             // Resolve the provider before taking the store lock. The provider may unlock the
             // passphrase vault (expensive KDF) and may trigger a duress wipe, which can remove
@@ -215,6 +224,7 @@ public final class EncryptedRecordStore implements AutoCloseable {
                         // SQLCipher's default corruption handler can delete files. Always preserve them here.
                         database = SQLiteDatabase.openDatabase(dbFile.getAbsolutePath(), rawKey, null, flags,
                             (db, cause) -> { throw new android.database.sqlite.SQLiteException("Encrypted database unavailable; data preserved", cause); }, null);
+                        if (afterOpen != null) afterOpen.run();
                         scalar("SELECT count(*) FROM sqlite_master"); // Authenticate an existing database before changing it.
                         long version = scalar("PRAGMA user_version");
                         if (version > 1 || version < 0 || (version == 0 && marker.exists())) throw new IOException("Unsupported record schema");
