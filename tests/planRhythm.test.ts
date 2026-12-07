@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { Ester, ExtraKey, Route, sublingualThetaFromHold, type DoseEvent } from '../logic';
+import {
+    DEFAULT_PK_PARAMS,
+    Ester,
+    ExtraKey,
+    Route,
+    applyPKOverrides,
+    sublingualThetaFromHold,
+    type DoseEvent,
+} from '../logic';
 import {
     adjustedPlanEvent,
     customSeed,
@@ -101,6 +109,30 @@ describe('custom plan rhythms', () => {
         const edited = draftToItem({ ...itemToDraft(original), dose: '1.5' }, original.id, original)!;
         expect(edited.extras).toEqual(original.extras);
         expect(planEvent(edited, 'logged', 0).extras[ExtraKey.sublingualTheta]).toBe(theta);
+    });
+
+    it('preserves the stored absorption fraction if PK parameters change while a plan draft is open', () => {
+        const original = item({
+            route: Route.sublingual,
+            ester: Ester.E2,
+            extras: { [ExtraKey.sublingualTheta]: DEFAULT_PK_PARAMS.e2_sl_standard },
+        });
+        const draft = itemToDraft(original);
+        expect(draft.slHold).toBe(10);
+
+        try {
+            applyPKOverrides({ ...DEFAULT_PK_PARAMS, e2_sl_standard: 0.15 });
+            expect(itemToDraft(original).slHold).toBe(8.18);
+            expect(draftToItem({ ...draft, dose: '1.5' }, original.id, original)).toMatchObject({
+                doseMG: 1.5,
+                extras: original.extras,
+            });
+
+            const changed = draftToItem({ ...draft, slHold: 8.5 }, original.id, original);
+            expect(changed?.extras[ExtraKey.sublingualTheta]).toBe(sublingualThetaFromHold(8.5));
+        } finally {
+            applyPKOverrides(null);
+        }
     });
 
     it('accepts a custom hold in minutes and stores the dose model fraction', () => {

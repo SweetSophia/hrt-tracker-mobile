@@ -177,6 +177,8 @@ export interface PlanDraft {
     slTier: number;
     /** A custom sublingual hold in minutes, or null for a preset tier. */
     slHold: number | null;
+    /** The hold shown when an existing custom plan was opened. */
+    initialSlHold?: number;
     /** Index into GEL_SITE_ORDER. */
     gelSite: number;
     clockTimes?: string[];
@@ -218,7 +220,7 @@ export const draftHoldOk = (d: Pick<PlanDraft, 'route' | 'slHold'>) =>
 function draftSublingualExtras(d: PlanDraft, original?: PlanItem): PlanItem['extras'] {
     if (d.slHold === null) return { [ExtraKey.sublingualTier]: d.slTier };
     const stored = original?.extras[ExtraKey.sublingualTheta];
-    if (stored !== undefined && sublingualHoldFromTheta(stored) === d.slHold)
+    if (stored !== undefined && Number.isFinite(stored) && d.initialSlHold === d.slHold)
         return { [ExtraKey.sublingualTheta]: stored };
     return { [ExtraKey.sublingualTheta]: sublingualThetaFromHold(d.slHold) };
 }
@@ -276,6 +278,10 @@ export const draftToItem = (d: PlanDraft, id: string, original?: PlanItem, nowMs
 export const itemToDraft = (i: PlanItem): PlanDraft => {
     const latest = i.schedule?.[i.schedule.length - 1];
     const theta = i.extras[ExtraKey.sublingualTheta];
+    const slHold =
+        i.route === Route.sublingual && theta !== undefined && Number.isFinite(theta)
+            ? sublingualHoldFromTheta(theta)
+            : null;
     return {
         route: i.route,
         ester: i.ester,
@@ -284,10 +290,8 @@ export const itemToDraft = (i: PlanItem): PlanDraft => {
         ),
         freq: frequencyKey(i),
         slTier: i.extras[ExtraKey.sublingualTier] ?? 2,
-        slHold:
-            i.route === Route.sublingual && theta !== undefined && Number.isFinite(theta)
-                ? sublingualHoldFromTheta(theta)
-                : null,
+        slHold,
+        ...(slHold !== null ? { initialSlHold: slHold } : {}),
         gelSite: i.extras[ExtraKey.gelSite] ?? 0,
         ...(latest?.clockTimes.length ? { clockTimes: [...latest.clockTimes] } : {}),
         ...(i.replacePreviousPatch === true ? { replacePreviousPatch: true } : {}),
