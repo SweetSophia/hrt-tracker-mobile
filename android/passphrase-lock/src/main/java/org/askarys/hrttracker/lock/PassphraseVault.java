@@ -138,15 +138,17 @@ public final class PassphraseVault implements AutoCloseable {
             throws VaultException {
         ensureOpen();
         requirePassphrase(current);
-        requirePassphrase(next);
 
         UnlockedKey unlocked = null;
         byte[] key = null;
         byte[] existing = null;
         byte[] envelope = null;
         try {
+            // Unlock first: if current is the duress passphrase, the wipe must happen even
+            // when the replacement passphrase is invalid.
             unlocked = unlock(current);
             key = unlocked.copyKey();
+            requirePassphrase(next);
             existing = store.read();
             if (existing == null) {
                 throw new VaultException("Vault is not configured");

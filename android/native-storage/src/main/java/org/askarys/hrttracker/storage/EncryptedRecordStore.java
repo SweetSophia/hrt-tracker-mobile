@@ -19,7 +19,7 @@ public final class EncryptedRecordStore implements AutoCloseable {
     private final String identity;
     private final String backend;
     private final RecordKeyProvider keyProvider;
-    private SQLiteDatabase database;
+    private volatile SQLiteDatabase database;
 
     private static final class LegacyKey {
         final byte[] key;
@@ -150,6 +150,7 @@ public final class EncryptedRecordStore implements AutoCloseable {
     }
 
     public synchronized void initialize() throws Exception {
+        // close() is synchronized on this instance, so the fast path cannot race a close.
         if (database != null) return;
         // Resolve the provider before taking the store lock. The provider may unlock the
         // passphrase vault (expensive KDF) and may trigger a duress wipe, which can remove
@@ -344,7 +345,7 @@ public final class EncryptedRecordStore implements AutoCloseable {
         });
     }
 
-    @Override public void close() throws Exception {
+    @Override public synchronized void close() throws Exception {
         StoreGuard.with(root, () -> {
             if (database != null) { database.close(); database = null; }
             return null;

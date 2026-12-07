@@ -164,6 +164,17 @@ public class PassphraseVaultTest {
     }
 
     @Test
+    public void changePassphraseWithDuressCurrentAndEmptyNextStillWipes() throws Exception {
+        AtomicInteger wipes = new AtomicInteger();
+        vault.setWipeTarget(wipes::incrementAndGet);
+        vault.create(PASSPHRASE, DURESS);
+
+        assertThrows(DuressException.class, () -> vault.changePassphrase(DURESS, new char[0]));
+        assertEquals(1, wipes.get());
+        assertFalse(vault.isConfigured());
+    }
+
+    @Test
     public void verifyKeyWithDuressWipes() throws Exception {
         AtomicInteger wipes = new AtomicInteger();
         vault.setWipeTarget(wipes::incrementAndGet);

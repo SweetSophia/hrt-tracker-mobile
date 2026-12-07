@@ -121,6 +121,20 @@ public final class PassphraseMigrationTest {
         assertEquals(1, calls.get());
     }
 
+    @Test public void closeThenInitializeInvokesProviderAgain() throws Exception {
+        AtomicInteger calls = new AtomicInteger();
+        store = new EncryptedRecordStore(context, id, "offline", () -> {
+            calls.incrementAndGet();
+            byte[] key = new byte[32];
+            Arrays.fill(key, (byte) 7);
+            return key;
+        });
+        store.initialize();
+        store.close();
+        store.initialize();
+        assertEquals(2, calls.get());
+    }
+
     @Test public void migrationFailureKeepsLegacyKey() throws Exception {
         writeLegacy("synthetic-failure");
         assertThrows(IOException.class, () -> EncryptedRecordStore.migrateLegacyKey(context, id, "offline",
