@@ -81,6 +81,9 @@ public final class PassphraseVault {
             if (envelope == null) {
                 throw new VaultException("Vault is not configured");
             }
+            if (VaultEnvelope.hasDuress(envelope) && wipeTarget == null) {
+                throw new VaultException("Duress wipe target not configured");
+            }
             VaultEnvelope.OpenResult result = VaultEnvelope.open(passphrase, envelope, kdf);
             if (result.duress) {
                 throw wipeForDuress();

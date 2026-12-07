@@ -1,0 +1,160 @@
+# Passphrase vault and duress wipe
+
+This is an optional, app-independent Android library. It wraps the random 32-byte key already used by
+SQLCipher. It does not create or re-encrypt the database, and it is not wired into the production app or
+Settings in this change. Maintainers can adopt the module without changing the record-store schema.
+
+## Threat model
+
+The vault is designed for:
+
+- a parent, partner or guardian who takes an unlocked phone and demands that the app be opened;
+- someone who copies the app's private files and attacks them offline;
+- a lost or stolen phone.
+
+It does not defend against malware, root, an unlocked or instrumented process, a known or observed
+passphrase, screenshots, notifications, or an attacker who can restore an older database/vault copy.
+The APK is public; only the data and key material are protected.
+
+Duress is a **panic wipe**, not a decoy vault. It deletes the vault and calls the host's `WipeTarget` so
+the host can delete the database, backups, exports, widget caches and other local copies, then recreate
+an empty database. Crypto-shredding the key is the reliable operation. The library makes no claim that
+flash storage is physically overwritten.
+
+## Key hierarchy
+
+```
+K_db    random 32-byte SQLCipher key
+K_kek   PBKDF2-HMAC-SHA256(passphrase, salt, 600_000 iterations, 32 bytes)
+wrapped AES-256-GCM(K_kek, nonce, K_db, AAD = envelope header)
+V_auth  HMAC-SHA256(K_kek, "hrt-vault-auth-v1"   || header)[0..15]
+V_duress HMAC-SHA256(K_duress, "hrt-vault-duress-v1" || header)[0..15]
+```
+
+Changing a passphrase rewraps the same `K_db` with a fresh salt and nonce. There is no database
+re-encryption and no data migration for a passphrase change. The passphrase is never used directly as
+the SQLCipher key.
+
+The v1 vault deliberately does **not** use Android Keystore. A lost Keystore alias therefore does not
+make passphrase-protected data unrecoverable. The existing `EncryptedRecordStore` Keystore path remains
+the default; this module only owns the key when a passphrase lock is enabled.
+
+## Envelope
+
+All integers are big-endian. The maximum envelope size is 4096 bytes.
+
+| Field | Size |
+| --- | ---: |
+| magic `HRTVLT1\n` | 8 |
+| version (`1`) | 4 |
+| KDF (`1` = PBKDF2-HMAC-SHA256) | 4 |
+| iterations (100,000..1,000,000; default 600,000) | 4 |
+| salt length (32) + salt | 4 + 32 |
+| nonce length (12) + nonce | 4 + 12 |
+| normal verifier | 16 |
+| duress verifier (all zero when absent) | 16 |
+| wrapped length (48) + wrapped key (32 key + 16 GCM tag) | 4 + 48 |
+
+Parsing is strict: unknown versions/KDFs, out-of-range iterations, bad lengths, trailing bytes and
+oversized inputs fail closed. The normal and duress verifiers are compared in constant time.
+
+## API
+
+```java
+PassphraseVault vault = new PassphraseVault(context, "records");
+
+// Required before creating a duress passphrase, and on every instance that may unlock
+// a duress-configured vault.
+vault.setWipeTarget(() -> {
+    // Delete the SQLCipher database and every local copy the host owns.
+    // Then arrange for an empty database to be created on the next open.
+});
+
+vault.create(passphrase, duressPassphrase);
+
+try (UnlockedKey unlocked = vault.unlock(passphrase)) {
+    RecordKeyProvider provider = unlocked::copyKey;
+    EncryptedRecordStore store = new EncryptedRecordStore(context, id, backend, provider);
+    store.initialize(); // provider is only read during initialization
+    // keep the store open while the UI needs it; close it when locking
+}
+```
+
+`UnlockedKey` owns a native `byte[]`. `copyKey()` returns a copy; `close()` zeroes the owned array and
+rejects later copies. The key must never be placed in React state, JavaScript strings, logs or files.
+`PassphraseVault` never retains an unlocked key.
+
+`changePassphrase(current, next)` refuses to change a vault that has a duress verifier. Use
+`changePassphrase(current, next, duress)` to preserve it, or pass an empty/`null` duress value only when
+the host deliberately removes duress. `disable(current, consumer)` hands a key copy to the consumer and
+deletes the vault only after the consumer succeeds. A consumer can restore the default Keystore
+ownership with `EncryptedRecordStore.restoreLegacyKey(...)`. If the consumer fails, the vault is kept.
+`destroy()` deletes the vault without invoking the wipe target; the database remains encrypted but
+becomes unreadable unless a copy of its key is held elsewhere.
+
+## Duress contract
+
+- A non-empty duress passphrase requires a `WipeTarget` at creation.
+- On a duress unlock, the vault is deleted and the directory is synced first, then the wipe target is
+  called exactly once, then `DuressException` is thrown.
+- The host must delete the SQLCipher database, backups, exports, widget/reminder caches and any copies it
+  owns. Recreate an empty database only after the old files are gone.
+- The host must not silently retry the duress passphrase as a normal passphrase. Close any open store and
+  return the UI to a fresh, empty state.
+- If the wipe target throws, the exception is attached to `DuressException`; the vault deletion still
+  happened, but the host must treat the wipe as incomplete and surface/recover it carefully.
+- Do not clear the wipe target while a duress verifier is configured. `close()` clears the target and
+  makes the vault instance unusable.
+
+Android has no reliable "app is closing" callback. The host chooses the lock point: background, screen
+off, task removal or process death. Widgets and reminders cannot decrypt while the key is gone; disable
+or degrade them, or give them a separate low-sensitivity cache that never contains the database key.
+
+## Native-storage migration seam
+
+The default `EncryptedRecordStore(context, id, backend)` behavior is unchanged. The optional provider
+constructor is for a passphrase-owned key. It fails closed if any legacy `.sealed` key file is still
+present.
+
+```java
+EncryptedRecordStore.migrateLegacyKey(context, id, backend, key -> {
+    if (vault.isConfigured()) {
+        // Interrupted migration: verify that the vault wraps this same key, then return.
+        return;
+    }
+    vault.createWithKey(passphrase, duressPassphrase, key);
+});
+```
+
+The legacy `key.sealed` file is removed only after the consumer returns. If the process dies after the
+vault write but before the key removal, retry the migration with an idempotent consumer. If the legacy
+key is gone and no vault exists, fail closed; do not create a new identity to bypass the error.
+
+`EncryptedRecordStore` still validates the database, marker, schema, SQLCipher version and pragmas. The
+provider path does not create or recover Keystore key files, and it zeroes its key copy after
+initialization.
+
+## Limitations
+
+- PBKDF2 cost helps, but a short numeric PIN remains weak against offline guessing. Prefer a long
+  passphrase.
+- The vault has no rollback counter. An attacker who can restore an older database and vault copy may
+  roll data back.
+- There is no hardware binding or attestation in v1. A copied vault can be attacked offline.
+- Java GC, SQLCipher and the Android runtime may retain copies that cannot be reliably zeroed. The
+  module minimizes copies and zeroes the buffers it owns, but makes no perfect-erasure claim.
+- AES-256-GCM confidentiality is already about 128-bit against Grover's algorithm; this module does not
+  add ML-KEM or make the local database "post-quantum" beyond that symmetric margin. Upstream ML-DSA
+  work is device-authentication signing, not local record encryption.
+
+## Tests
+
+```sh
+cd android
+./gradlew :passphrase-lock:testDebugUnitTest
+./gradlew :passphrase-lock:connectedDebugAndroidTest   # requires a device/emulator
+```
+
+JVM tests cover PBKDF2 vectors, strict envelope parsing, tampering, passphrase changes and the duress
+flow. Instrumentation covers the real file store. The storage-qualification migration tests live in
+`android/app/src/storageQualificationTest` and require the dedicated qualification build/device.

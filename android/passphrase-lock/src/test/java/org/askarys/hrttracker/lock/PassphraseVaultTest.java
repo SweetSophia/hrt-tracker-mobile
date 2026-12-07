@@ -89,6 +89,16 @@ public class PassphraseVaultTest {
     }
 
     @Test
+    public void duressVaultRefusesUnlockWithoutWipeTarget() throws Exception {
+        vault.setWipeTarget(() -> {});
+        vault.create(PASSPHRASE, DURESS);
+        vault.setWipeTarget(null);
+
+        assertThrows(VaultException.class, () -> vault.unlock(PASSPHRASE));
+        assertTrue(vault.isConfigured());
+    }
+
+    @Test
     public void rejectsEqualNormalAndDuressPassphrases() {
         vault.setWipeTarget(() -> {});
         assertThrows(VaultException.class, () -> vault.create(PASSPHRASE, PASSPHRASE.clone()));
