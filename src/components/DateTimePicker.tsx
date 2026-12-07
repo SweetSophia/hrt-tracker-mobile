@@ -76,7 +76,8 @@ const NumberPart: React.FC<NumberPartProps> = ({
     };
     const commit = (text: string) => {
         const n = parseInt(text, 10);
-        if (!Number.isNaN(n)) onChange(Math.max(min, Math.min(max, n)));
+        const next = Math.max(min, Math.min(max, n));
+        if (Number.isFinite(next) && next !== value) onChange(next);
         updateDraft(null);
     };
     // Left half typed: an hour or a minute is a number already ("5"), but a
