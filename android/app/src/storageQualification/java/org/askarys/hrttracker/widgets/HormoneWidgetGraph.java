@@ -30,12 +30,21 @@ final class HormoneWidgetGraph {
         return true;
     }
 
+    // Normalized vertical changes below ~4% of plot height (~5.6 px on 140 px) read as visually flat.
+    private static final double FLAT_DELTA = 0.04;
+
+    static int trend(double start, double end) {
+        if (end - start >= FLAT_DELTA) return 1;
+        if (start - end >= FLAT_DELTA) return -1;
+        return 0;
+    }
+
     // Called with the points accepted by draw().
     static int description(JSONArray series) {
-        double start = series.optJSONArray(0).optDouble(1);
-        double end = series.optJSONArray(series.length() - 1).optDouble(1);
-        if (end > start) return R.string.hormone_widget_history_higher;
-        if (end < start) return R.string.hormone_widget_history_lower;
+        int direction = trend(series.optJSONArray(0).optDouble(1),
+            series.optJSONArray(series.length() - 1).optDouble(1));
+        if (direction > 0) return R.string.hormone_widget_history_higher;
+        if (direction < 0) return R.string.hormone_widget_history_lower;
         return R.string.hormone_widget_history_same;
     }
 

@@ -20,6 +20,17 @@ public final class HormoneWidgetTest {
         assertTrue(HormoneWidgetGraph.fits(200, 226));
     }
 
+    @Test public void graphTrendTreatsVisuallyFlatDriftAsUnchanged() {
+        assertEquals(0, HormoneWidgetGraph.trend(0.5, 0.5));
+        assertEquals(0, HormoneWidgetGraph.trend(0.505, 0.495));
+        assertEquals(0, HormoneWidgetGraph.trend(0.495, 0.505));
+        assertEquals(0, HormoneWidgetGraph.trend(0.519, 0.481));
+        assertEquals(1, HormoneWidgetGraph.trend(0.0, 1.0));
+        assertEquals(-1, HormoneWidgetGraph.trend(1.0, 0.0));
+        assertEquals(1, HormoneWidgetGraph.trend(0.45, 0.55));
+        assertEquals(-1, HormoneWidgetGraph.trend(0.55, 0.45));
+    }
+
     @Test public void onlyFreshModelReadingsScheduleARefresh() {
         long readingTime = 12 * 60 * 60_000L;
         long expiresAt = readingTime + 60 * 60_000L;
