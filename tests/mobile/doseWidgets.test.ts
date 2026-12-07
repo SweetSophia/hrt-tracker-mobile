@@ -58,18 +58,18 @@ function quickLog(before: RecordContext, item: PlanItem, now: number): WidgetMut
 }
 
 describe('untimed Quick Log widgets', () => {
-    it('projects both prior doses when determining the next half-day rhythm boundary', () => {
+    it('projects both prior doses when a half-day log is slightly early', () => {
         const time = (local: string) => new Date(local).getTime();
         const item = draftToItem({ ...freshDraft(Route.oral, Ester.E2), freq: 'e1.5' }, 'rotation')!;
         const events = [
-            planEvent(item, 'one', time('2026-03-28T08:00')),
+            planEvent(item, 'one', time('2026-03-28T08:00:20')),
             planEvent(item, 'two', time('2026-03-29T08:00')),
         ];
         const now = time('2026-03-30T08:00');
         const nextAt = time('2026-03-31T00:00');
         expect(quickLogProgress(item, events, now)).toEqual({ state: 'rest', nextAt });
         expect(quickLogProjection(item, events, now, 7)).toMatchObject({
-            version: 2,
+            version: 3,
             revision: 7,
             states: [
                 { at: time('2026-03-30T00:00'), state: 'rest' },
@@ -86,7 +86,7 @@ describe('untimed Quick Log widgets', () => {
         expect(tile).toMatchObject({
             key: widgetKey('transfem', item),
             times: [],
-            quickLog: { version: 2, revision: 1, states: [{ at: at('00:00'), state: 'ready' }] },
+            quickLog: { version: 3, revision: 1, states: [{ at: at('00:00'), state: 'ready' }] },
         });
 
         const tap = quickLog(before, item, now);

@@ -3,7 +3,7 @@ import { untimedPlanProgress, type PlanItem } from './plan';
 import { followingPlanDay, localPlanDay, planOccurrencesOn, planScheduleOn, previousPlanDay } from './planOccurrences';
 
 // Bump with QuickDoseWidgetAgenda.PROJECTION_VERSION when cached frames change meaning.
-const QUICK_LOG_PROJECTION_VERSION = 2;
+const QUICK_LOG_PROJECTION_VERSION = 3;
 
 const HOUR_MS = 3_600_000;
 const DAY_MS = 24 * HOUR_MS;

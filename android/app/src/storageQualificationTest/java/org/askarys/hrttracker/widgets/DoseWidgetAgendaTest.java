@@ -43,7 +43,7 @@ public class DoseWidgetAgendaTest {
         Intent tap = new Intent().putExtra("kind", "log").putExtra("generation", "same-binding")
             .putExtra("slot", "quick:20540:6");
 
-        for (Object version : new Object[] {null, JSONObject.NULL, 1, 3, "2", 2.5}) {
+        for (Object version : new Object[] {null, JSONObject.NULL, 1, 2, 4, "3", 3.5}) {
             quickLog.put("version", version);
             assertTrue(DoseWidgetState.hasQuickLog(item));
             JSONObject row = DoseWidgetState.row(item, DoseWidgetState.QUICK_LOG, now);
@@ -51,7 +51,7 @@ public class DoseWidgetAgendaTest {
             assertNull(DoseWidgetState.requestedAction(tap, binding, row, now));
         }
 
-        quickLog.put("version", 2);
+        quickLog.put("version", 3);
         JSONObject current = at(item, DoseWidgetState.QUICK_LOG, now);
         assertEquals("log", DoseWidgetState.requestedAction(tap, binding, current, now));
     }
@@ -75,7 +75,7 @@ public class DoseWidgetAgendaTest {
         int day = 20540;
         long start = day * DAY;
         long logged = start + 8 * 60 * MINUTE;
-        JSONObject item = new JSONObject().put("quickLog", new JSONObject().put("version", 2)
+        JSONObject item = new JSONObject().put("quickLog", new JSONObject().put("version", 3)
             .put("revision", 6).put("timeZone", "Etc/UTC")
             .put("states", new JSONArray()
                 .put(new JSONObject().put("at", start).put("state", "ready"))
@@ -105,7 +105,7 @@ public class DoseWidgetAgendaTest {
     @Test public void quickTilesAcceptAMatchingFixedOffsetAndRejectADifferentOne() throws Exception {
         TimeZone.setDefault(TimeZone.getTimeZone("GMT+02:00"));
         long now = 20540 * DAY;
-        JSONObject quickLog = new JSONObject().put("version", 2).put("revision", 6).put("timeZone", "GMT+02:00")
+        JSONObject quickLog = new JSONObject().put("version", 3).put("revision", 6).put("timeZone", "GMT+02:00")
             .put("states", new JSONArray().put(new JSONObject().put("at", now).put("state", "ready")));
         JSONObject item = new JSONObject().put("quickLog", quickLog);
         assertEquals("log", DoseWidgetState.primary(at(item, "quick-log", now), now));

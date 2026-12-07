@@ -3,6 +3,7 @@ import type { PlanItem } from './plan';
 
 const DAY_MS = 86_400_000;
 const HOUR_MS = 3_600_000;
+const HALF_DAY_PAIR_TOLERANCE_MS = 4 * HOUR_MS;
 const doseTimeMs = (event: DoseEvent): number => Math.round(event.timeH * HOUR_MS);
 const pad = (n: number) => String(n).padStart(2, '0');
 
@@ -28,10 +29,18 @@ export function nextUntimedPlanDoseH(everyDays: number, lastH: number, priorH?: 
     let paired: Date | null = null;
     if (halfDay && priorH !== undefined) {
         const prior = new Date(Math.round(priorH * HOUR_MS));
-        // Compare wall-clock spacing so DST does not disqualify a short or long leg.
+        const daysApart = dayNumber(localPlanDay(last.getTime())) - dayNumber(localPlanDay(prior.getTime()));
+        const longLeg = wholeDays + 1;
+        // Check the dates as well as the wall-clock gap so the next phase stays on a later day.
         const offsetChange = (prior.getTimezoneOffset() - last.getTimezoneOffset()) * 60_000;
-        const gapDays = (last.getTime() - prior.getTime() + offsetChange) / DAY_MS;
-        if (gapDays >= wholeDays && gapDays <= wholeDays + 1) paired = prior;
+        const gapMs = last.getTime() - prior.getTime() + offsetChange;
+        if (
+            (daysApart === wholeDays || daysApart === longLeg) &&
+            gapMs >= wholeDays * DAY_MS - HALF_DAY_PAIR_TOLERANCE_MS &&
+            gapMs <= longLeg * DAY_MS + HALF_DAY_PAIR_TOLERANCE_MS
+        ) {
+            paired = prior;
+        }
     }
     const anchor = paired ?? last;
     return (

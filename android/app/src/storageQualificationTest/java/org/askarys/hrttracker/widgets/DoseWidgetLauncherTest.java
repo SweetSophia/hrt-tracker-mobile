@@ -218,7 +218,7 @@ public class DoseWidgetLauncherTest {
     }
 
     private static JSONObject quickSnapshot(long now, String projectedState, boolean undoable) throws JSONException {
-        JSONObject quick = new JSONObject().put("version", 2).put("revision", 6).put("timeZone", TimeZone.getDefault().getID())
+        JSONObject quick = new JSONObject().put("version", 3).put("revision", 6).put("timeZone", TimeZone.getDefault().getID())
             .put("states", new JSONArray().put(new JSONObject().put("at", now).put("state", projectedState)));
         if (undoable)
             quick.put("undo", new JSONObject().put("eventId", "widget-dose").put("eventAt", now));
@@ -529,7 +529,7 @@ public class DoseWidgetLauncherTest {
             long now = System.currentTimeMillis();
             JSONObject cached = quickSnapshot(now, "rest", false);
             cached.getJSONObject("labels").put("quickRest", "No dose today");
-            cached.getJSONArray("items").getJSONObject(0).getJSONObject("quickLog").put("version", 1);
+            cached.getJSONArray("items").getJSONObject(0).getJSONObject("quickLog").put("version", 2);
             tile.publish(cached);
 
             // Package replacement uses the same persisted snapshot render path.
