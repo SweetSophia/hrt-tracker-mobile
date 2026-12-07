@@ -82,6 +82,7 @@ public final class EncryptedRecordStore implements AutoCloseable {
                     Arrays.fill(current, (byte) 0);
                 }
                 DurableFiles.remove(keyFile);
+                DurableFiles.cleanupPending(root);
                 return null;
             });
         } finally {
@@ -150,7 +151,7 @@ public final class EncryptedRecordStore implements AutoCloseable {
             List<File> pending = new ArrayList<>();
             for (String name : artifacts) {
                 boolean unpublished = name.startsWith(".pending-") && name.endsWith(".sealed");
-                if (keyProvider != null && name.endsWith(".sealed")) {
+                if (keyProvider != null && name.endsWith(".sealed") && !unpublished) {
                     throw new IOException("Legacy key still present; complete migrateLegacyKey first");
                 }
                 if (keyProvider == null && !keyFile.exists() && !unpublished) throw new IOException("Record key missing; data preserved");

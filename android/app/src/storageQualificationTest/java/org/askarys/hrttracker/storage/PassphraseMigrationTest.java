@@ -6,6 +6,7 @@ import android.content.Context;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
 import java.io.File;
+import java.io.FileOutputStream;
 import java.io.IOException;
 import java.util.Arrays;
 import java.util.Collections;
@@ -84,6 +85,18 @@ public final class PassphraseMigrationTest {
         assertFalse(new File(root, "key.sealed").exists());
         store = providerStore();
         assertEquals("synthetic-upgrade", store.read(LOCAL).entries.get("hrt-events"));
+    }
+
+    @Test public void stalePendingLegacyKeyDoesNotBlockProvider() throws Exception {
+        writeLegacy("synthetic-pending");
+        migrate();
+        File pending = new File(root, ".pending-stale.sealed");
+        try (FileOutputStream output = new FileOutputStream(pending)) {
+            output.write(new byte[] {1, 2, 3});
+        }
+        store = providerStore();
+        assertFalse(pending.exists());
+        assertEquals("synthetic-pending", store.read(LOCAL).entries.get("hrt-events"));
     }
 
     @Test public void migrationFailureKeepsLegacyKey() throws Exception {
