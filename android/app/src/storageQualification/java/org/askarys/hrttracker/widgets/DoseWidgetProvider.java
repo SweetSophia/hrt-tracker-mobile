@@ -129,10 +129,14 @@ public final class DoseWidgetProvider extends AppWidgetProvider {
         JSONObject item, String time, boolean configured, JSONObject row, JSONObject snap, long now,
         DoseWidgetAppearance.Style style) {
         Function<DoseWidgetAppearance.LayoutMode, RemoteViews> viewFor = mode ->
-            render(context, id, binding, item, time, configured, row, snap, now, style, mode);
+            render(context, id, binding, item, time, configured, row, snap, now, style, mode,
+                DoseWidgetAppearance.layoutResource(mode));
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            RemoteViews wideTall = render(context, id, binding, item, time, configured, row, snap, now, style,
+                DoseWidgetAppearance.LayoutMode.TALL, R.layout.dose_widget_wide_tall);
             manager.updateAppWidget(id, responsiveLayouts(viewFor.apply(DoseWidgetAppearance.LayoutMode.COMPACT),
-                viewFor.apply(DoseWidgetAppearance.LayoutMode.WIDE), viewFor.apply(DoseWidgetAppearance.LayoutMode.TALL)));
+                viewFor.apply(DoseWidgetAppearance.LayoutMode.WIDE), viewFor.apply(DoseWidgetAppearance.LayoutMode.TALL),
+                wideTall));
         } else {
             manager.updateAppWidget(id, legacyLayouts(manager.getAppWidgetOptions(id), viewFor));
         }
@@ -152,21 +156,19 @@ public final class DoseWidgetProvider extends AppWidgetProvider {
     }
 
     @android.annotation.TargetApi(Build.VERSION_CODES.S)
-    static RemoteViews responsiveLayouts(RemoteViews compact, RemoteViews wide, RemoteViews tall) {
+    static RemoteViews responsiveLayouts(RemoteViews compact, RemoteViews wide, RemoteViews tall, RemoteViews wideTall) {
         Map<SizeF, RemoteViews> layouts = new LinkedHashMap<>();
         layouts.put(new SizeF(110f, 56f), compact);
         layouts.put(new SizeF(DoseWidgetAppearance.WIDE_MIN_WIDTH_DP, 56f), wide);
         layouts.put(new SizeF(110f, DoseWidgetAppearance.TALL_MIN_HEIGHT_DP), tall);
-        // Android stores each map key on the RemoteViews instance during construction.
-        layouts.put(new SizeF(DoseWidgetAppearance.WIDE_MIN_WIDTH_DP, DoseWidgetAppearance.TALL_MIN_HEIGHT_DP),
-            new RemoteViews(tall));
+        layouts.put(new SizeF(DoseWidgetAppearance.WIDE_MIN_WIDTH_DP, DoseWidgetAppearance.TALL_MIN_HEIGHT_DP), wideTall);
         return new RemoteViews(layouts);
     }
 
     private static RemoteViews render(Context context, int id, JSONObject binding, JSONObject item, String time,
         boolean configured, JSONObject row, JSONObject snap, long now, DoseWidgetAppearance.Style style,
-        DoseWidgetAppearance.LayoutMode mode) {
-        RemoteViews view = new RemoteViews(context.getPackageName(), DoseWidgetAppearance.layoutResource(mode));
+        DoseWidgetAppearance.LayoutMode mode, int layoutId) {
+        RemoteViews view = new RemoteViews(context.getPackageName(), layoutId);
         view.setInt(R.id.widget_root, "setBackgroundResource", style.backgroundRes);
 
         String name = configured ? item.optString("label") : context.getString(R.string.widget_name);

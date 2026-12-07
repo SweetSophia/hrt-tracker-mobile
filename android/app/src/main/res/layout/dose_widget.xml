@@ -5,9 +5,9 @@
     android:background="@drawable/dose_widget_bg_light"
     android:orientation="vertical"
     android:paddingStart="10dp"
-    android:paddingTop="10dp"
+    android:paddingTop="8dp"
     android:paddingEnd="10dp"
-    android:paddingBottom="10dp">
+    android:paddingBottom="8dp">
 
     <LinearLayout
         android:id="@+id/widget_header"
@@ -23,6 +23,7 @@
             android:layout_weight="1"
             android:ellipsize="end"
             android:fontFamily="sans-serif-medium"
+            android:includeFontPadding="false"
             android:singleLine="true"
             android:text="@string/widget_name"
             android:textColor="@color/dose_widget_light_name"
@@ -36,6 +37,7 @@
             android:background="@drawable/dose_widget_status_muted_light"
             android:fontFamily="sans-serif-medium"
             android:fontFeatureSettings="tnum"
+            android:includeFontPadding="false"
             android:maxLines="1"
             android:paddingStart="9dp"
             android:paddingTop="3dp"
@@ -45,84 +47,64 @@
             android:textSize="13sp" />
     </LinearLayout>
 
-    <FrameLayout
-        android:layout_width="match_parent"
-        android:layout_height="0dp"
-        android:layout_weight="1"
-        android:minHeight="8dp" />
-
     <TextView
         android:id="@+id/widget_status_inline"
+        style="@style/DoseWidgetFittedLabel"
         android:layout_width="wrap_content"
         android:layout_height="26dp"
-        android:layout_marginBottom="8dp"
+        android:layout_marginBottom="4dp"
         android:background="@drawable/dose_widget_status_logged_light"
-        android:ellipsize="end"
-        android:fontFamily="sans-serif-medium"
         android:gravity="center_vertical"
         android:maxLines="1"
         android:paddingStart="10dp"
         android:paddingEnd="10dp"
         android:textColor="@color/dose_widget_light_logged"
-        android:textSize="12sp"
         android:visibility="gone" />
 
-    <TextView
-        android:id="@+id/widget_primary"
+    <FrameLayout
         android:layout_width="match_parent"
-        android:layout_height="42dp"
-        android:background="@drawable/dose_widget_cta_light"
-        android:ellipsize="end"
-        android:fontFamily="sans-serif-medium"
-        android:gravity="center"
-        android:maxLines="1"
-        android:paddingStart="14dp"
-        android:paddingEnd="14dp"
-        android:text="@string/widget_choose"
-        android:textColor="@color/dose_widget_cta_text"
-        android:textSize="14sp" />
-
-    <LinearLayout
-        android:id="@+id/widget_actions"
-        android:layout_width="match_parent"
-        android:layout_height="36dp"
-        android:gravity="center_vertical"
-        android:orientation="horizontal"
-        android:visibility="gone">
+        android:layout_height="0dp"
+        android:layout_weight="1">
 
         <TextView
-            android:id="@+id/widget_undo"
-            android:layout_width="0dp"
-            android:layout_height="match_parent"
-            android:layout_marginEnd="4dp"
-            android:layout_weight="1"
-            android:background="@drawable/dose_widget_secondary_light"
+            android:id="@+id/widget_primary"
+            android:layout_width="match_parent"
+            android:layout_height="42dp"
+            android:layout_gravity="bottom"
+            android:background="@drawable/dose_widget_cta_light"
             android:ellipsize="end"
             android:fontFamily="sans-serif-medium"
             android:gravity="center"
-            android:includeFontPadding="false"
-            android:maxLines="2"
-            android:paddingStart="3dp"
-            android:paddingEnd="3dp"
-            android:textColor="@color/dose_widget_light_secondary"
-            android:textSize="12sp"
-            android:visibility="gone" />
+            android:maxLines="1"
+            android:paddingStart="14dp"
+            android:paddingEnd="14dp"
+            android:text="@string/widget_choose"
+            android:textColor="@color/dose_widget_cta_text"
+            android:textSize="14sp" />
 
-        <TextView
-            android:id="@+id/widget_edit"
-            android:layout_width="0dp"
-            android:layout_height="match_parent"
-            android:layout_weight="1"
-            android:background="@drawable/dose_widget_secondary_light"
-            android:ellipsize="end"
-            android:fontFamily="sans-serif-medium"
-            android:gravity="center"
-            android:includeFontPadding="false"
-            android:maxLines="2"
-            android:paddingStart="3dp"
-            android:paddingEnd="3dp"
-            android:textColor="@color/dose_widget_light_secondary"
-            android:textSize="12sp"
-            android:visibility="gone" />
-    </LinearLayout>
+        <LinearLayout
+            android:id="@+id/widget_actions"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_gravity="bottom"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:visibility="gone">
+
+            <TextView
+                android:id="@+id/widget_undo"
+                style="@style/DoseWidgetFittedLabel.Action"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_marginEnd="4dp"
+                android:layout_weight="1" />
+
+            <TextView
+                android:id="@+id/widget_edit"
+                style="@style/DoseWidgetFittedLabel.Action"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1" />
+        </LinearLayout>
+    </FrameLayout>
 </LinearLayout>

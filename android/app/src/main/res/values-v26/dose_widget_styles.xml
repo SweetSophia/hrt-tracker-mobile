@@ -1,0 +1,20 @@
+<resources>
+    <!-- A fitted label can use up to 12sp at the host's font scale. The dp
+         presets keep wrapped labels legible at the widget's minimum size. -->
+    <array name="dose_widget_label_sizes">
+        <item>11dp</item>
+        <item>12dp</item>
+        <item>7sp</item>
+        <item>8sp</item>
+        <item>9sp</item>
+        <item>10sp</item>
+        <item>11sp</item>
+        <item>12sp</item>
+    </array>
+
+    <style name="DoseWidgetFittedLabel" parent="DoseWidgetLabel">
+        <item name="android:textSize">12sp</item>
+        <item name="android:autoSizeTextType">uniform</item>
+        <item name="android:autoSizePresetSizes">@array/dose_widget_label_sizes</item>
+    </style>
+</resources>

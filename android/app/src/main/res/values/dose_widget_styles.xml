@@ -1,0 +1,27 @@
+<resources>
+    <!-- Separate resource ID so the host inflates the shared tall XML when
+         switching from the narrow tall size to the wide tall size. -->
+    <item type="layout" name="dose_widget_wide_tall">@layout/dose_widget</item>
+
+    <style name="DoseWidgetLabel">
+        <item name="android:includeFontPadding">false</item>
+        <item name="android:fontFamily">sans-serif-medium</item>
+        <item name="android:ellipsize">end</item>
+    </style>
+
+    <!-- Android 7.0 and 7.1 use the fixed size before host TextView autosizing. -->
+    <style name="DoseWidgetFittedLabel" parent="DoseWidgetLabel">
+        <item name="android:textSize">12dp</item>
+    </style>
+
+    <style name="DoseWidgetFittedLabel.Action">
+        <item name="android:background">@drawable/dose_widget_secondary_light</item>
+        <item name="android:gravity">center</item>
+        <item name="android:maxLines">2</item>
+        <item name="android:minHeight">34dp</item>
+        <item name="android:paddingStart">3dp</item>
+        <item name="android:paddingEnd">3dp</item>
+        <item name="android:textColor">@color/dose_widget_light_secondary</item>
+        <item name="android:visibility">gone</item>
+    </style>
+</resources>
