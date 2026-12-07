@@ -117,8 +117,9 @@ function untimedSeries(item: PlanItem, events: DoseEvent[], nowMs: number): { st
     }
     if (halfDay) {
         const rule = `FREQ=DAILY;INTERVAL=${item.everyDays * 2}`;
-        // Advance from the first reminder as if it were the newest dose in the rotation.
-        const secondH = nextUntimedPlanDoseH(item.everyDays, first.getTime() / HOUR_MS, lastDoseH);
+        // Moving an overdue reminder to today starts a fresh rotation.
+        const priorH = due && firstDay === localPlanDay(due.getTime()) ? lastDoseH : undefined;
+        const secondH = nextUntimedPlanDoseH(item.everyDays, first.getTime() / HOUR_MS, priorH);
         return [
             { start: first, rule },
             { start: new Date(secondH * HOUR_MS), rule },

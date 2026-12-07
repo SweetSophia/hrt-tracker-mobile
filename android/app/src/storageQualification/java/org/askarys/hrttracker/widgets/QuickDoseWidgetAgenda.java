@@ -9,7 +9,7 @@ import org.json.JSONObject;
 /** Renders the day-based states calculated by the shared medication plan. */
 final class QuickDoseWidgetAgenda {
     // Keep in sync with QUICK_LOG_PROJECTION_VERSION in quickDoseWidget.ts.
-    private static final int PROJECTION_VERSION = 1;
+    private static final int PROJECTION_VERSION = 2;
 
     private QuickDoseWidgetAgenda() {}
 

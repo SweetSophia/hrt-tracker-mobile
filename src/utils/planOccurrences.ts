@@ -24,12 +24,16 @@ export function nextUntimedPlanDoseH(everyDays: number, lastH: number, priorH?: 
     if (!Number.isInteger(pairDays)) return lastH + everyDays * 24;
     const wholeDays = Math.floor(everyDays);
     const halfDay = !Number.isInteger(everyDays);
-    const lastDay = localPlanDay(lastH * HOUR_MS);
-    const priorDay = halfDay && priorH !== undefined ? localPlanDay(priorH * HOUR_MS) : null;
-    const paired =
-        priorDay !== null &&
-        (shiftPlanDay(priorDay, wholeDays) === lastDay || shiftPlanDay(priorDay, wholeDays + 1) === lastDay);
-    const anchor = new Date((paired ? (priorH ?? lastH) : lastH) * HOUR_MS);
+    const last = new Date(Math.round(lastH * HOUR_MS));
+    let paired: Date | null = null;
+    if (halfDay && priorH !== undefined) {
+        const prior = new Date(Math.round(priorH * HOUR_MS));
+        // Compare wall-clock spacing so DST does not disqualify a short or long leg.
+        const offsetChange = (prior.getTimezoneOffset() - last.getTimezoneOffset()) * 60_000;
+        const gapDays = (last.getTime() - prior.getTime() + offsetChange) / DAY_MS;
+        if (gapDays >= wholeDays && gapDays <= wholeDays + 1) paired = prior;
+    }
+    const anchor = paired ?? last;
     return (
         new Date(
             anchor.getFullYear(),

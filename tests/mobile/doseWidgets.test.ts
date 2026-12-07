@@ -69,7 +69,7 @@ describe('untimed Quick Log widgets', () => {
         const nextAt = time('2026-03-31T00:00');
         expect(quickLogProgress(item, events, now)).toEqual({ state: 'rest', nextAt });
         expect(quickLogProjection(item, events, now, 7)).toMatchObject({
-            version: 1,
+            version: 2,
             revision: 7,
             states: [
                 { at: time('2026-03-30T00:00'), state: 'rest' },
@@ -86,7 +86,7 @@ describe('untimed Quick Log widgets', () => {
         expect(tile).toMatchObject({
             key: widgetKey('transfem', item),
             times: [],
-            quickLog: { version: 1, revision: 1, states: [{ at: at('00:00'), state: 'ready' }] },
+            quickLog: { version: 2, revision: 1, states: [{ at: at('00:00'), state: 'ready' }] },
         });
 
         const tap = quickLog(before, item, now);
