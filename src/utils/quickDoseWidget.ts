@@ -2,6 +2,9 @@ import { Route, type DoseEvent } from '../domain/types';
 import { untimedPlanProgress, type PlanItem } from './plan';
 import { followingPlanDay, localPlanDay, planOccurrencesOn, planScheduleOn, previousPlanDay } from './planOccurrences';
 
+// Bump with QuickDoseWidgetAgenda.PROJECTION_VERSION when cached frames change meaning.
+const QUICK_LOG_PROJECTION_VERSION = 1;
+
 const HOUR_MS = 3_600_000;
 const DAY_MS = 24 * HOUR_MS;
 const midnight = (day: string) => new Date(`${day}T00:00:00`).getTime();
@@ -100,5 +103,10 @@ export function quickLogProjection(item: PlanItem, events: DoseEvent[], now: num
         if (states.at(-1)?.state !== state) states.push({ at, state });
         nextDue = nextAt !== undefined && nextAt > at ? nextAt : Infinity;
     }
-    return { revision, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone, states };
+    return {
+        version: QUICK_LOG_PROJECTION_VERSION,
+        revision,
+        timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+        states,
+    };
 }

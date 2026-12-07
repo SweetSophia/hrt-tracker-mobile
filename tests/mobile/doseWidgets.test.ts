@@ -68,10 +68,14 @@ describe('untimed Quick Log widgets', () => {
         const now = time('2026-03-30T08:00');
         const nextAt = time('2026-03-31T00:00');
         expect(quickLogProgress(item, events, now)).toEqual({ state: 'rest', nextAt });
-        expect(quickLogProjection(item, events, now, 7)?.states).toEqual([
-            { at: time('2026-03-30T00:00'), state: 'rest' },
-            { at: nextAt, state: 'ready' },
-        ]);
+        expect(quickLogProjection(item, events, now, 7)).toMatchObject({
+            version: 1,
+            revision: 7,
+            states: [
+                { at: time('2026-03-30T00:00'), state: 'rest' },
+                { at: nextAt, state: 'ready' },
+            ],
+        });
     });
 
     it('offers an untimed plan, logs the actual time once and undoes only its unchanged record', () => {
@@ -82,7 +86,7 @@ describe('untimed Quick Log widgets', () => {
         expect(tile).toMatchObject({
             key: widgetKey('transfem', item),
             times: [],
-            quickLog: { revision: 1, states: [{ at: at('00:00'), state: 'ready' }] },
+            quickLog: { version: 1, revision: 1, states: [{ at: at('00:00'), state: 'ready' }] },
         });
 
         const tap = quickLog(before, item, now);
@@ -423,6 +427,7 @@ describe('scheduled dose widgets', () => {
             ['08:00', '20:00'],
             ['08:00', '20:00'],
         ]);
+        expect(items[0]).not.toHaveProperty('quickLog');
         expect(new Set(items.map(i => i.key)).size).toBe(2);
         expect(widgetKey('transmasc', pill)).not.toBe(key);
         expect(widgetKey('transfem', { ...pill, ester: Ester.CPA })).not.toBe(key);

@@ -8,11 +8,17 @@ import org.json.JSONObject;
 
 /** Renders the day-based states calculated by the shared medication plan. */
 final class QuickDoseWidgetAgenda {
+    // Keep in sync with QUICK_LOG_PROJECTION_VERSION in quickDoseWidget.ts.
+    private static final int PROJECTION_VERSION = 1;
+
     private QuickDoseWidgetAgenda() {}
 
     static JSONObject select(JSONObject item, long now, TimeZone zone) throws JSONException {
         JSONObject quickLog = item.optJSONObject("quickLog");
         if (quickLog == null || item.optBoolean("zoneChanged")) return null;
+        // A persisted projection can predate the cadence rules in this APK. With no row the pin offers Open.
+        if (!(quickLog.opt("version") instanceof Number version) || version.doubleValue() != PROJECTION_VERSION)
+            return null;
         // The WebView can publish just as Android changes zone. Check the zone used to project these dates.
         String projectedZone = android.icu.util.TimeZone.getCanonicalID(quickLog.optString("timeZone"));
         if (projectedZone == null || !projectedZone.equals(android.icu.util.TimeZone.getCanonicalID(zone.getID())))
