@@ -171,7 +171,9 @@ dependencies {
     if (project.hasProperty('storageQualification')) {
         storageQualificationImplementation okHttp
         storageQualificationImplementation project(':native-storage')
+        storageQualificationImplementation project(':passphrase-lock')
         storageQualificationImplementation "androidx.webkit:webkit:$androidxWebkitVersion"
+        androidTestImplementation project(':passphrase-lock')
     }
     if (isOfflineBeta) {
         offlineBetaImplementation okHttp

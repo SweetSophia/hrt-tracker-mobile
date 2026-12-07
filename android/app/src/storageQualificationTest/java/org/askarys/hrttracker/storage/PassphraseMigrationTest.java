@@ -1,0 +1,164 @@
+package org.askarys.hrttracker.storage;
+
+import static org.junit.Assert.*;
+
+import android.content.Context;
+import androidx.test.ext.junit.runners.AndroidJUnit4;
+import androidx.test.platform.app.InstrumentationRegistry;
+import java.io.File;
+import java.io.IOException;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.UUID;
+import org.askarys.hrttracker.lock.DuressException;
+import org.askarys.hrttracker.lock.PassphraseVault;
+import org.askarys.hrttracker.lock.UnlockedKey;
+import org.askarys.hrttracker.storage.RecordProtocol.Change;
+import org.junit.*;
+import org.junit.runner.RunWith;
+
+@RunWith(AndroidJUnit4.class)
+public final class PassphraseMigrationTest {
+    private static final String LOCAL = "records:v1:[\"offline\",\"local\"]";
+
+    private Context context;
+    private String id;
+    private String vaultId;
+    private File root;
+    private EncryptedRecordStore store;
+    private PassphraseVault vault;
+
+    @Before public void setup() {
+        context = InstrumentationRegistry.getInstrumentation().getTargetContext();
+        id = "test-" + UUID.randomUUID();
+        vaultId = "test-" + UUID.randomUUID();
+        root = new File(context.getNoBackupFilesDir(), "native-records/" + id);
+        vault = new PassphraseVault(context, vaultId);
+        vault.setWipeTarget(() -> delete(root));
+    }
+
+    @After public void cleanup() throws Exception {
+        if (store != null) store.close();
+        vault.destroy();
+        delete(root);
+    }
+
+    private static char[] passphrase() { return "synthetic-passphrase".toCharArray(); }
+    private static char[] duress() { return "synthetic-duress".toCharArray(); }
+
+    private static void delete(File file) {
+        if (file == null || !file.exists()) return;
+        File[] children = file.listFiles();
+        if (children != null) for (File child : children) delete(child);
+        file.delete();
+    }
+
+    private void writeLegacy(String value) throws Exception {
+        store = new EncryptedRecordStore(context, id, "offline");
+        store.initialize();
+        store.commit(Collections.singletonList(new Change(LOCAL, 0,
+            Collections.singletonMap("hrt-events", value), Collections.emptyList())));
+        store.close();
+    }
+
+    private void migrate() throws Exception {
+        EncryptedRecordStore.migrateLegacyKey(context, id, "offline",
+            key -> vault.createWithKey(passphrase(), duress(), key));
+    }
+
+    private byte[] unlockKey() throws Exception {
+        try (UnlockedKey unlocked = vault.unlock(passphrase())) {
+            return unlocked.copyKey();
+        }
+    }
+
+    private EncryptedRecordStore providerStore() throws Exception {
+        EncryptedRecordStore candidate = new EncryptedRecordStore(context, id, "offline", this::unlockKey);
+        candidate.initialize();
+        return candidate;
+    }
+
+    @Test public void upgradeMovesLegacyKeyAndPreservesRecords() throws Exception {
+        writeLegacy("synthetic-upgrade");
+        migrate();
+        assertFalse(new File(root, "key.sealed").exists());
+        store = providerStore();
+        assertEquals("synthetic-upgrade", store.read(LOCAL).entries.get("hrt-events"));
+    }
+
+    @Test public void migrationFailureKeepsLegacyKey() throws Exception {
+        writeLegacy("synthetic-failure");
+        assertThrows(IOException.class, () -> EncryptedRecordStore.migrateLegacyKey(context, id, "offline",
+            key -> { throw new IOException("synthetic migration failure"); }));
+        assertTrue(new File(root, "key.sealed").isFile());
+        store = new EncryptedRecordStore(context, id, "offline");
+        store.initialize();
+        assertEquals("synthetic-failure", store.read(LOCAL).entries.get("hrt-events"));
+    }
+
+    @Test public void crashWindowRetryDeletesLegacyKey() throws Exception {
+        writeLegacy("synthetic-crash");
+        assertThrows(IOException.class, () -> EncryptedRecordStore.migrateLegacyKey(context, id, "offline", key -> {
+            vault.createWithKey(passphrase(), duress(), key);
+            throw new IOException("synthetic crash after vault write");
+        }));
+        assertTrue(vault.isConfigured());
+        assertTrue(new File(root, "key.sealed").isFile());
+
+        EncryptedRecordStore.migrateLegacyKey(context, id, "offline", key -> {
+            try (UnlockedKey existing = vault.unlock(passphrase())) {
+                byte[] copy = existing.copyKey();
+                try { assertArrayEquals(copy, key); } finally { Arrays.fill(copy, (byte) 0); }
+            }
+        });
+        assertFalse(new File(root, "key.sealed").exists());
+        store = providerStore();
+        assertEquals("synthetic-crash", store.read(LOCAL).entries.get("hrt-events"));
+    }
+
+    @Test public void providerRefusesLegacyKeyBeforeMigration() throws Exception {
+        writeLegacy("synthetic-legacy");
+        assertThrows(IOException.class, this::providerStore);
+        assertTrue(new File(root, "key.sealed").isFile());
+        store = new EncryptedRecordStore(context, id, "offline");
+        store.initialize();
+        assertEquals("synthetic-legacy", store.read(LOCAL).entries.get("hrt-events"));
+    }
+
+    @Test public void duressWipesDatabaseAndRecreatesEmpty() throws Exception {
+        byte[] initialKey = new byte[32];
+        Arrays.fill(initialKey, (byte) 7);
+        vault.createWithKey(passphrase(), duress(), initialKey);
+        store = providerStore();
+        store.commit(Collections.singletonList(new Change(LOCAL, 0,
+            Collections.singletonMap("hrt-events", "synthetic-duress"), Collections.emptyList())));
+        store.close();
+
+        assertThrows(DuressException.class, () -> vault.unlock(duress()));
+        assertFalse(vault.isConfigured());
+        assertFalse(new File(root, "records.db").exists());
+
+        PassphraseVault replacement = new PassphraseVault(context, vaultId);
+        replacement.setWipeTarget(() -> delete(root));
+        replacement.create(passphrase(), duress());
+        vault = replacement;
+        store = new EncryptedRecordStore(context, id, "offline", this::unlockKey);
+        store.initialize();
+        assertEquals(0, store.read(LOCAL).revision);
+        assertTrue(store.read(LOCAL).entries.isEmpty());
+    }
+
+    @Test public void disableRestoresLegacyKey() throws Exception {
+        writeLegacy("synthetic-disable");
+        migrate();
+        try (EncryptedRecordStore provider = providerStore()) {
+            assertEquals("synthetic-disable", provider.read(LOCAL).entries.get("hrt-events"));
+        }
+        vault.disable(passphrase(), key -> EncryptedRecordStore.restoreLegacyKey(context, id, "offline", key));
+        assertFalse(vault.isConfigured());
+        assertTrue(new File(root, "key.sealed").isFile());
+        store = new EncryptedRecordStore(context, id, "offline");
+        store.initialize();
+        assertEquals("synthetic-disable", store.read(LOCAL).entries.get("hrt-events"));
+    }
+}
