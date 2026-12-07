@@ -566,6 +566,21 @@ describe('timed medication plan', () => {
         expect(nextUntimedPlanDoseH(1.5, last, prior)).toBe(clock('2026-10-27', '08:00'));
     });
 
+    it('keeps both phases when exporting a paired cadence logged with seconds', () => {
+        process.env.TZ = 'Europe/Berlin';
+        const item = draftToItem({ ...oral, freq: 'e1.5' }, 'rotation')!;
+        const events = ['2026-03-28T08:00:19.584', '2026-03-30T08:00:19.584'].map(value =>
+            planEvent(item, value, new Date(value).getTime()),
+        );
+        const calendar = planToCalendar(
+            [item],
+            events,
+            { title: () => 'Medicine', note: 'Plan' },
+            at('2026-03-30', '12:00'),
+        );
+        expect(calendar.match(/(?<=DTSTART:)\w+/g)).toEqual(['20260331T080000', '20260402T080000']);
+    });
+
     it.each([
         ['e1.5', ['2026-03-28T08:00'], '2026-03-30', ['20260330T200000', '20260401T080000']],
         ['e1.5', ['2026-03-28T21:00', '2026-03-30T08:00'], '2026-04-01', ['20260401T210000', '20260403T090000']],
