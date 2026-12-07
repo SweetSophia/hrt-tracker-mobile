@@ -9,6 +9,8 @@ const simulation = {
     concNGdL_T: [0, 100, 200, 300, 200, 900],
 } as SimulationResult;
 const asOf = 30 * 3_600_000;
+// Mirrors HormoneWidgetGraph.FLAT_DELTA — TalkBack announces smaller net changes as equal.
+const WIDGET_FLAT_DELTA = 0.04;
 
 describe('Android hormone widget graph', () => {
     it('uses the same calibrated estradiol model samples over the 24 hours ending at the reading', () => {
@@ -53,7 +55,11 @@ describe('Android hormone widget graph', () => {
 
         const steadyT = { ...simulation, timeH: [6, 30], concNGdL_T: [600, 590] };
         const tPoints = hormoneWidgetSeries(steadyT, 'testosterone', asOf, () => 1);
-        expect(tPoints[0][1] - tPoints[1][1]).toBeLessThan(0.04);
+        expect(tPoints[0][1] - tPoints[1][1]).toBeLessThan(WIDGET_FLAT_DELTA);
+
+        const modestDropT = { ...simulation, timeH: [6, 30], concNGdL_T: [300, 290] };
+        const modestTPoints = hormoneWidgetSeries(modestDropT, 'testosterone', asOf, () => 1);
+        expect(modestTPoints[0][1] - modestTPoints[1][1]).toBeGreaterThanOrEqual(WIDGET_FLAT_DELTA);
 
         const lowCpa = { ...simulation, timeH: [6, 30], concPGmL_CPA: [0.4, 0.2] };
         const cpaPoints = hormoneWidgetSeries(lowCpa, 'cyproterone', asOf, () => 1);

@@ -30,6 +30,7 @@ final class HormoneWidgetGraph {
         return true;
     }
 
+    // Keep in sync with WIDGET_FLAT_DELTA in tests/mobile/hormoneWidgetGraph.test.ts.
     // Normalized vertical changes below ~4% of plot height (~5.6 px on 140 px) read as visually flat.
     private static final double FLAT_DELTA = 0.04;
 
