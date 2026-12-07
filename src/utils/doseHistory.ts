@@ -1,16 +1,24 @@
 import { patchRemovalPairs } from '../domain/shared/patch';
-import type { DoseEvent } from '../domain/types';
+import { ExtraKey, type DoseEvent } from '../domain/types';
 
 function orderPatchChanges(events: DoseEvent[]) {
+    // At an identical time, the records identify the pairs but give no order
+    // between them. Sort by visible patch details before comparing IDs, which
+    // are randomized when a History is shared.
+    const pairs = [...patchRemovalPairs(events)].sort(
+        ([, a], [, b]) =>
+            a.timeH - b.timeH ||
+            String(a.ester).localeCompare(String(b.ester)) ||
+            (a.extras?.[ExtraKey.releaseRateUGPerDay] ?? 0) - (b.extras?.[ExtraKey.releaseRateUGPerDay] ?? 0) ||
+            a.doseMG - b.doseMG ||
+            (a.extras?.[ExtraKey.patchWearH] ?? 0) - (b.extras?.[ExtraKey.patchWearH] ?? 0) ||
+            String(a.id).localeCompare(String(b.id)),
+    );
     const tieOrder = new Map<DoseEvent, number>();
-    let order = 1;
-    for (const [removal, application] of patchRemovalPairs(events)) {
-        if (application.timeH < removal.timeH) {
-            tieOrder.set(removal, 0);
-            continue;
-        }
+    let order = 0;
+    for (const [removal, application] of pairs) {
         // A patch applied and removed at this time belongs immediately before its own removal.
-        tieOrder.set(application, order++);
+        if (application.timeH === removal.timeH) tieOrder.set(application, order++);
         tieOrder.set(removal, order++);
     }
     return (event: DoseEvent) => tieOrder.get(event) ?? order;

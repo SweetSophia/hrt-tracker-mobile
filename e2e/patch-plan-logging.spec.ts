@@ -83,7 +83,7 @@ test('Overview logs a patch change at the tap time and undo restores the previou
     expect(await events()).toEqual([prior]);
 });
 
-test('History shows the previous patch removal before a same-time replacement regardless of stored order', async ({
+test('History shows the previous patch removal first when restored after its same-time replacement', async ({
     page,
     context,
 }) => {

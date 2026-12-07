@@ -19,7 +19,7 @@ The features below describe the development version. The current signed APK is *
 - **Scheduled doses.** Long-press the Android home screen to add a dose widget. Choose a medication and time, including separate morning and evening tiles for the same medication. Tap **Log dose** to record the actual time, even before the scheduled time. Reminders are optional. If an earlier dose needs attention, tap **Review dose**.
 - **Quick log without a set time.** Choose **Quick log** for a medication in your plan with no set time. Tap once to record the dose at the current time. The tile follows your plan's dosing frequency. When available, **Undo** reverses an unchanged widget entry and **Edit** opens the dose in History.
 - **Estimates and lab results.** Select an estimated estradiol, testosterone, or cyproterone acetate level where available, or display your latest estradiol or testosterone lab result. Resize an estimate tile vertically to see up to 24 hours of history when chart data is available.
-- **Widget styles and layout.** Each tile has four background choices. Long medication names stay on one line and end in an ellipsis when they run out of room, leaving space for the action buttons. See **Settings → Help → Widgets** for dose widget setup.
+- **Widget styles and layout.** Dose widgets have four background choices. Hormone widgets offer those same backgrounds and **App default**. Long medication names in dose widgets stay on one line and end in an ellipsis when they run out of room, leaving space for the action buttons. See **Settings → Help → Widgets** for dose widget setup.
 
 ### Doses, reminders, and planning
 
