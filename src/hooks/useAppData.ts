@@ -13,6 +13,7 @@ import {
     applyPKOverrides,
 } from '../domain/engine';
 import { createDayLabelFormatter, toDayKey } from '../utils/helpers';
+import { sortDoseHistory } from '../utils/doseHistory';
 import { detectRegimens, Supply } from '../utils/regimen';
 import { PlanItem, regimensFromPlan } from '../utils/plan';
 import { DoseTemplate, ModelSettings, QuickDose } from '../utils/backupState';
@@ -198,7 +199,7 @@ export const useAppData = (showDialog: ShowDialog, { withPrediction = false }: {
     // key such as "20260827" would have come back oldest-first.
     const groupedEvents = useMemo<DoseDayGroup[]>(() => {
         const formatLabel = createDayLabelFormatter(lang);
-        const sorted = [...events].sort((a, b) => b.timeH - a.timeH);
+        const sorted = sortDoseHistory(events);
         const groups: DoseDayGroup[] = [];
         for (const e of sorted) {
             const at = new Date(e.timeH * 3600000);

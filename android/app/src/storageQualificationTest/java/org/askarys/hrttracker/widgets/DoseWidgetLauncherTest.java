@@ -21,6 +21,8 @@ import android.content.res.Configuration;
 import android.graphics.Rect;
 import android.os.Bundle;
 import android.os.SystemClock;
+import android.text.Layout;
+import android.util.TypedValue;
 import android.view.View;
 import android.view.ViewConfiguration;
 import android.widget.LinearLayout;
@@ -33,6 +35,7 @@ import androidx.test.platform.app.InstrumentationRegistry;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.Locale;
 import java.util.TimeZone;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
@@ -45,6 +48,9 @@ import org.json.JSONObject;
 import org.junit.Test;
 
 public class DoseWidgetLauncherTest {
+    private static final String LONG_MEDICATION_NAME =
+        "Estradiol transdermal extended-release patch with a long medication label";
+
     @Test
     @SdkSuppress(minSdkVersion = 36)
     public void installedDoseWidgetAllowsHomeScreenAndOptsOutOfKeyguard() {
@@ -227,22 +233,19 @@ public class DoseWidgetLauncherTest {
     @Test
     @SdkSuppress(minSdkVersion = 31)
     public void completedCompactScheduledDoseKeepsLoggedBesideEditWhenUndoIsUnavailable() throws Exception {
-        int day = (int) LocalDate.of(2026, 3, 5).toEpochDay();
-        long due = ReminderSchedule.atTime(day, 480, TimeZone.getDefault());
+        long now = System.currentTimeMillis();
         try (WidgetFixture tile = new WidgetFixture()) {
             tile.bindToProvider();
-            tile.state.bind(tile.id, "scheduled-dose", "08:00");
-            JSONObject row = new JSONObject().put("slot", "2026-03-05T08:00").put("ms", due)
-                .put("state", "logged").put("eventAt", due).put("eventId", "history-dose");
-            JSONObject item = new JSONObject().put("key", "scheduled-dose").put("label", "Test medication")
-                .put("times", new JSONArray().put("08:00")).put("rows", new JSONArray().put(row));
-            JSONObject snapshot = configurationSnapshot(new JSONArray().put(item));
-            snapshot.getJSONObject("labels").put("logged", "Logged").put("undo", "Undo").put("edit", "Edit");
+            tile.state.bind(tile.id, "scheduled-dose", "00:00");
+            JSONObject snapshot = loggedScheduledSnapshot(now);
+            JSONObject row = snapshot.getJSONArray("items").getJSONObject(0).getJSONArray("rows").getJSONObject(0);
+            snapshot.getJSONObject("labels").put("logged", "Erfasst").put("undo", "Rückgängig")
+                .put("edit", "Bearbeiten");
 
             for (boolean undoable : new boolean[] {false, true}) {
                 row.put("undoable", undoable);
                 tile.publish(snapshot);
-                DoseWidgetProvider.renderWidgets(tile.context, tile.manager, new int[] {tile.id}, () -> due);
+                DoseWidgetProvider.renderWidgets(tile.context, tile.manager, new int[] {tile.id}, () -> now);
                 InstrumentationRegistry.getInstrumentation().runOnMainSync(() -> {
                     AppWidgetHostView host = tile.host.createView(tile.context, tile.id, tile.manager.getAppWidgetInfo(tile.id));
                     host.setPadding(0, 0, 0, 0);
@@ -250,20 +253,171 @@ public class DoseWidgetLauncherTest {
                     TextView time = host.findViewById(R.id.widget_time);
                     TextView status = host.findViewById(R.id.widget_status_inline);
                     TextView edit = host.findViewById(R.id.widget_edit);
-                    assertEquals("✓ 08:00", time.getText().toString());
+                    assertEquals("✓ 00:00", time.getText().toString());
                     assertEquals(undoable ? View.GONE : View.VISIBLE, status.getVisibility());
                     if (!undoable) {
-                        assertEquals("✓ Logged", status.getText().toString());
+                        assertEquals("✓ Erfasst", status.getText().toString());
                         assertSame(host.findViewById(R.id.widget_actions), status.getParent());
                         assertEquals(0, status.getLayout().getEllipsisCount(0));
                     }
                     assertEquals(View.GONE, host.findViewById(R.id.widget_status_header).getVisibility());
                     assertEquals(undoable ? View.VISIBLE : View.GONE, host.findViewById(R.id.widget_undo).getVisibility());
                     assertEquals(View.VISIBLE, edit.getVisibility());
-                    assertEquals("Edit", edit.getText().toString());
+                    assertEquals("Bearbeiten", edit.getText().toString());
                 });
+                assertLocalizedActionsFit(tile, undoable ? "Rückgängig" : null, "Bearbeiten");
             }
         }
+    }
+
+    @Test
+    @SdkSuppress(minSdkVersion = 31)
+    public void minimumWidgetSizesFitLocalizedQuickLogActions() throws Exception {
+        try (WidgetFixture tile = new WidgetFixture()) {
+            tile.bindToProvider();
+            tile.state.bind(tile.id, "quick-dose", DoseWidgetState.QUICK_LOG);
+            long now = System.currentTimeMillis();
+            JSONObject logged = quickSnapshot(now, "taken", true);
+            logged.getJSONArray("items").getJSONObject(0).put("label", LONG_MEDICATION_NAME);
+            logged.getJSONObject("labels").put("undo", "Скасувати").put("edit", "Редагувати");
+            tile.publish(logged);
+            DoseWidgetProvider.renderWidgets(tile.context, tile.manager, new int[] {tile.id}, () -> now);
+            assertLocalizedActionsFit(tile, "Скасувати", "Редагувати");
+
+            JSONObject ready = quickSnapshot(now, "ready", true);
+            ready.getJSONArray("items").getJSONObject(0).put("label", LONG_MEDICATION_NAME);
+            ready.getJSONObject("labels").put("undo", "撤销").put("logNext", "记录下一次");
+            tile.publish(ready);
+            DoseWidgetProvider.renderWidgets(tile.context, tile.manager, new int[] {tile.id}, () -> now);
+            assertLocalizedActionsFit(tile, "撤销", "记录下一次");
+        }
+    }
+
+    private record LocalizedActions(String languageTag, String medication, String undo, String edit, String logged) {}
+
+    @Test
+    @SdkSuppress(minSdkVersion = 31)
+    public void localizedDoseActionsRemainReadableWithLargeFonts() throws Exception {
+        var instrumentation = InstrumentationRegistry.getInstrumentation();
+        ArrayList<String> failures = new ArrayList<>();
+        try (WidgetFixture tile = new WidgetFixture()) {
+            tile.bindToProvider();
+            long now = System.currentTimeMillis();
+            for (JSONObject snapshot : new JSONObject[] {quickSnapshot(now, "taken", true), loggedScheduledSnapshot(now)}) {
+                JSONObject item = snapshot.getJSONArray("items").getJSONObject(0);
+                boolean quick = item.has("quickLog");
+                tile.state.bind(tile.id, item.getString("key"), quick ? DoseWidgetState.QUICK_LOG : "00:00");
+                for (LocalizedActions labels : new LocalizedActions[] {
+                    new LocalizedActions("de", "Estradiol-Depottransdermalpflaster zur wöchentlichen Anwendung",
+                        "Rückgängig", "Bearbeiten", "Erfasst"),
+                    new LocalizedActions("uk", "Трансдермальний пластир естрадіолу тривалої дії",
+                        "Скасувати", "Редагувати", "Записано"),
+                    new LocalizedActions("ja", "エストラジオール経皮吸収型持続放出貼付剤", "取り消す", "編集", "記録済み")
+                }) {
+                    item.put("label", labels.medication());
+                    snapshot.getJSONObject("labels").put("undo", labels.undo()).put("edit", labels.edit())
+                        .put("logged", labels.logged());
+                    tile.publish(snapshot);
+                    DoseWidgetProvider.renderWidgets(tile.context, tile.manager, new int[] {tile.id}, () -> now);
+                    instrumentation.runOnMainSync(() -> measureLocalizedActions(tile, labels, quick, failures));
+                }
+            }
+        }
+        assertTrue(String.join("\n", failures), failures.isEmpty());
+    }
+
+    private static JSONObject loggedScheduledSnapshot(long now) throws JSONException {
+        TimeZone zone = TimeZone.getDefault();
+        int day = ReminderSchedule.dayAt(now, zone);
+        long due = ReminderSchedule.atTime(day, 0, zone);
+        JSONObject row = new JSONObject().put("slot", LocalDate.ofEpochDay(day) + "T00:00").put("ms", due)
+            .put("state", "logged").put("eventAt", due).put("eventId", "history-dose").put("undoable", true);
+        JSONObject item = new JSONObject().put("key", "scheduled-dose").put("label", LONG_MEDICATION_NAME)
+            .put("times", new JSONArray().put("00:00")).put("rows", new JSONArray().put(row));
+        return configurationSnapshot(new JSONArray().put(item));
+    }
+
+    private static void measureLocalizedActions(
+        WidgetFixture tile, LocalizedActions labels, boolean quick, ArrayList<String> failures
+    ) {
+        for (float scale : new float[] {1f, 1.3f, 2f}) {
+            Configuration config = new Configuration(tile.context.getResources().getConfiguration());
+            config.fontScale = scale;
+            config.setLocale(Locale.forLanguageTag(labels.languageTag()));
+            Context context = tile.context.createConfigurationContext(config);
+            var metrics = context.getResources().getDisplayMetrics();
+            AppWidgetProviderInfo info = tile.manager.getAppWidgetInfo(tile.id);
+            AppWidgetHostView resized = tile.host.createView(context, tile.id, info);
+            for (int[] size : new int[][] {{110, 56}, {150, 76}, {210, 56}, {110, 118}, {160, 145}, {245, 170}}) {
+                AppWidgetHostView fresh = tile.host.createView(context, tile.id, info);
+                for (AppWidgetHostView host : new AppWidgetHostView[] {resized, fresh}) {
+                    resizeWithHostPadding(context, host, size[0], size[1]);
+                    String scenario = size[0] + "x" + size[1] + "dp at font scale " + scale + ", " + labels.languageTag()
+                        + (quick ? ", Quick Log" : ", scheduled") + (host == fresh ? ", fresh" : ", resized");
+                    for (int id : new int[] {R.id.widget_undo, R.id.widget_edit}) {
+                        try {
+                            String label = id == R.id.widget_undo ? labels.undo() : labels.edit();
+                            assertCompleteAction(host, id, label);
+                            TextView action = host.findViewById(id);
+                            assertTrue(label + " falls below 11dp", action.getTextSize() >= Math.round(11 * metrics.density));
+                            if (scale == 1f && (size[0] == 150 || size[0] == 245)) {
+                                float preferred = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 12, metrics);
+                                assertEquals("Action size with room for 12sp", preferred, action.getTextSize(), 1f);
+                            } else if (size[0] == 245) {
+                                assertTrue("Roomy tile should grow its labels at larger font scales",
+                                    action.getTextSize() > Math.round(12 * metrics.density));
+                            }
+                        } catch (AssertionError failure) {
+                            failures.add(scenario + ": " + failure.getMessage());
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private static void assertLocalizedActionsFit(WidgetFixture tile, String undoLabel, String editLabel) {
+        InstrumentationRegistry.getInstrumentation().runOnMainSync(() -> {
+            Configuration config = new Configuration(tile.context.getResources().getConfiguration());
+            config.fontScale = 1f;
+            Context context = tile.context.createConfigurationContext(config);
+            AppWidgetHostView host = tile.host.createView(context, tile.id, tile.manager.getAppWidgetInfo(tile.id));
+            host.setPadding(0, 0, 0, 0);
+            for (int[] size : new int[][] {{110, 56}, {150, 76}, {210, 56}, {110, 118}}) {
+                resize(context, host, size[0], size[1]);
+                TextView name = host.findViewById(R.id.widget_name);
+                assertEquals(LONG_MEDICATION_NAME, name.getText().toString());
+                assertEquals(1, name.getLineCount());
+                assertTrue(name.getLayout().getEllipsisCount(0) > 0);
+                if (undoLabel != null) assertCompleteAction(host, R.id.widget_undo, undoLabel);
+                assertCompleteAction(host, R.id.widget_edit, editLabel);
+            }
+        });
+    }
+
+    private static void assertCompleteAction(AppWidgetHostView host, int id, String label) {
+        TextView action = host.findViewById(id);
+        assertNotNull(label, action);
+        assertEquals(label, View.VISIBLE, action.getVisibility());
+        assertTrue(action.isClickable());
+        assertEquals(label, action.getText().toString());
+        Layout text = action.getLayout();
+        assertNotNull(label, text);
+        int height = action.getHeight() - action.getCompoundPaddingTop() - action.getCompoundPaddingBottom();
+        int width = action.getWidth() - action.getCompoundPaddingLeft() - action.getCompoundPaddingRight();
+        assertTrue(label + " text needs " + text.getHeight() + "px but has " + height + "px", text.getHeight() <= height);
+        assertEquals(label, label.length(), text.getLineEnd(text.getLineCount() - 1));
+        for (int line = 0; line < text.getLineCount(); line++) {
+            assertEquals(label + " ellipsized at " + text.getEllipsizedWidth() + "px with " + width + "px available",
+                0, text.getEllipsisCount(line));
+            assertTrue(label + " exceeds the available width", text.getLineMax(line) <= width + 1);
+        }
+        Rect bounds = new Rect();
+        action.getDrawingRect(bounds);
+        host.offsetDescendantRectToMyCoords(action, bounds);
+        assertTrue(label, bounds.left >= host.getPaddingLeft() && bounds.top >= host.getPaddingTop()
+            && bounds.right <= host.getWidth() - host.getPaddingRight()
+            && bounds.bottom <= host.getHeight() - host.getPaddingBottom());
     }
 
     @Test
@@ -534,7 +688,8 @@ public class DoseWidgetLauncherTest {
             RemoteViews variants = DoseWidgetProvider.responsiveLayouts(
                 new RemoteViews(pkg, R.layout.dose_widget_compact),
                 new RemoteViews(pkg, R.layout.dose_widget_wide),
-                new RemoteViews(pkg, R.layout.dose_widget));
+                new RemoteViews(pkg, R.layout.dose_widget),
+                new RemoteViews(pkg, R.layout.dose_widget_wide_tall));
             AppWidgetHostView host = new AppWidgetHostView(context);
             host.setPadding(0, 0, 0, 0);
             host.updateAppWidget(variants);
@@ -615,8 +770,16 @@ public class DoseWidgetLauncherTest {
 
     private static void resize(Context context, AppWidgetHostView host, int widthDp, int heightDp) {
         float density = context.getResources().getDisplayMetrics().density;
-        int w = Math.round(widthDp * density);
-        int h = Math.round(heightDp * density);
+        measureHost(host, Math.round(widthDp * density), Math.round(heightDp * density));
+    }
+
+    private static void resizeWithHostPadding(Context context, AppWidgetHostView host, int widthDp, int heightDp) {
+        float density = context.getResources().getDisplayMetrics().density;
+        measureHost(host, Math.round(widthDp * density) + host.getPaddingLeft() + host.getPaddingRight(),
+            Math.round(heightDp * density) + host.getPaddingTop() + host.getPaddingBottom());
+    }
+
+    private static void measureHost(AppWidgetHostView host, int w, int h) {
         host.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY),
             View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY));
         host.layout(0, 0, w, h);

@@ -47,6 +47,52 @@ test('the selected color theme follows System and survives reopening the app', a
     await expect(plum).toHaveAttribute('aria-pressed', 'true');
 });
 
+test('both Quick Log launchers use the active palette and keep a border in forced colors', async ({
+    page,
+    context,
+}) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await seedStorage(context, baseStorage());
+    await gotoApp(page);
+    await openAppearance(page);
+    const quickLog = page.getByRole('button', { name: 'Quick log dose', exact: true });
+
+    for (const viewport of [
+        { width: 390, height: 844 },
+        { width: 960, height: 540 },
+    ]) {
+        await page.setViewportSize(viewport);
+        for (const mode of ['Light', 'Dark']) {
+            await page.getByRole('button', { name: mode, exact: true }).click();
+            for (const palette of COLOR_PALETTES) {
+                const name = APPEARANCE_COPY.en[`appearance.palette.${palette}`];
+                const choice = page.getByRole('button', { name, exact: true });
+                await choice.click();
+                await expect(choice).toHaveAttribute('aria-pressed', 'true');
+                const { background, foreground } = await page.evaluate(() => {
+                    const sample = document.createElement('span');
+                    sample.style.backgroundColor = 'var(--accent)';
+                    sample.style.color = 'var(--on-accent)';
+                    document.body.appendChild(sample);
+                    const style = getComputedStyle(sample);
+                    const result = { background: style.backgroundColor, foreground: style.color };
+                    sample.remove();
+                    return result;
+                });
+                await expect(quickLog, `${viewport.width}px, ${mode}, ${name}`).toHaveCSS(
+                    'background-color',
+                    background,
+                );
+                await expect(quickLog).toHaveCSS('color', foreground);
+            }
+        }
+        await page.emulateMedia({ forcedColors: 'active' });
+        await expect(quickLog).toHaveCSS('border-top-width', '1px');
+        await expect(quickLog).toHaveCSS('border-top-style', 'solid');
+        await page.emulateMedia({ forcedColors: 'none' });
+    }
+});
+
 test('Black & white keeps its legacy look and remembers the last color theme', async ({ page, context }) => {
     await seedStorage(context, baseStorage({ 'app-theme': 'mono' }));
     await gotoApp(page);

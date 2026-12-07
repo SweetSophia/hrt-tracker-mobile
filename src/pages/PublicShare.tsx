@@ -1,11 +1,13 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Clock, Eye, EyeOff, Busy, LockKeyhole } from '../components/icons';
 import { DoseEvent, Ester, ExtraKey, getToE2Factor, isEstradiolEster, isTestosteroneEster, Route } from '../../logic';
+import { patchRemovalPairs } from '../domain/shared/patch';
 import Doodle from '../components/Doodle';
 import ResultChart from '../components/ResultChart';
 import { useTranslation } from '../contexts/LanguageContext';
 import { getShareCopy } from '../i18n/share';
 import { LOCALE_MAP, formatWearDays } from '../utils/helpers';
+import { sortDoseHistory } from '../utils/doseHistory';
 import { formatRecordSummary } from '../utils/recordDecimal';
 import { drugLabel, fill } from '../utils/regimenText';
 import {
@@ -395,7 +397,7 @@ const SharedRecord = ({ details }: { details: ShareDetails }) => {
             timeZone,
         });
         const grouped: { key: string; label: string; events: DoseEvent[] }[] = [];
-        for (const event of [...snapshot.events].sort((a, b) => b.timeH - a.timeH)) {
+        for (const event of sortDoseHistory(snapshot.events)) {
             const at = new Date(event.timeH * 3_600_000);
             const key = dayKey.format(at);
             const current = grouped[grouped.length - 1];
@@ -405,19 +407,7 @@ const SharedRecord = ({ details }: { details: ShareDetails }) => {
         return grouped;
     }, [snapshot.events, locale, timeZone]);
 
-    // How long each removed patch was worn, as the History tab says it.
-    const wornBeforeRemoval = useMemo(() => {
-        const wornH = new Map<DoseEvent, number>();
-        const onSkin: DoseEvent[] = [];
-        for (const event of [...snapshot.events].sort((a, b) => a.timeH - b.timeH)) {
-            if (event.route === Route.patchApply) onSkin.push(event);
-            else if (event.route === Route.patchRemove) {
-                const applied = onSkin.shift();
-                if (applied && event.timeH > applied.timeH) wornH.set(event, event.timeH - applied.timeH);
-            }
-        }
-        return wornH;
-    }, [snapshot.events]);
+    const removedPatches = patchRemovalPairs(snapshot.events);
 
     const timeFormatter = useMemo(
         () =>
@@ -510,14 +500,17 @@ const SharedRecord = ({ details }: { details: ShareDetails }) => {
                                         {group.label}
                                     </h3>
                                     <div>
-                                        {group.events.map(event => (
-                                            <DoseHistoryRow
-                                                key={event.id}
-                                                event={event}
-                                                wornH={wornBeforeRemoval.get(event)}
-                                                time={timeFormatter.format(new Date(event.timeH * 3_600_000))}
-                                            />
-                                        ))}
+                                        {group.events.map(event => {
+                                            const applied = removedPatches.get(event);
+                                            return (
+                                                <DoseHistoryRow
+                                                    key={event.id}
+                                                    event={event}
+                                                    wornH={applied && event.timeH - applied.timeH}
+                                                    time={timeFormatter.format(new Date(event.timeH * 3_600_000))}
+                                                />
+                                            );
+                                        })}
                                     </div>
                                 </li>
                             ))}
