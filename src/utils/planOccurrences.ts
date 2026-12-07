@@ -14,8 +14,9 @@ export function localPlanDay(ms: number): string {
 
 const dayNumber = (day: string): number => Date.parse(`${day}T00:00:00Z`) / DAY_MS;
 const dayString = (day: number): string => new Date(day * DAY_MS).toISOString().slice(0, 10);
-export const followingPlanDay = (day: string): string => dayString(dayNumber(day) + 1);
-export const previousPlanDay = (day: string): string => dayString(dayNumber(day) - 1);
+export const shiftPlanDay = (day: string, days: number): string => dayString(dayNumber(day) + days);
+export const followingPlanDay = (day: string): string => shiftPlanDay(day, 1);
+export const previousPlanDay = (day: string): string => shiftPlanDay(day, -1);
 
 const isPlanDay = (value: unknown): value is string => {
     if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;

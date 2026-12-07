@@ -16,6 +16,7 @@ import { useApplicationRuntime } from '../contexts/RecordsContext';
 import { useHRTMode } from '../contexts/HRTModeContext';
 import { useDialog } from '../contexts/DialogContext';
 import CustomRhythm from '../components/CustomRhythm';
+import HoldMinutes from '../components/HoldMinutes';
 import {
     PlanItem,
     PlanDraft,
@@ -114,14 +115,33 @@ const AmountFields: React.FC<{
                 <div className="col-span-2">
                     <CustomSelect
                         label={t('field.sl_absorption')}
-                        value={String(draft.slTier)}
-                        onChange={v => onChange({ slTier: Number(v) })}
-                        options={SL_TIER_ORDER.map((tier, i) => ({
-                            value: String(i),
-                            label: t(`sl.tier.${tier}`),
-                            description: `${SublingualTierParams[tier].hold} min`,
-                        }))}
+                        value={draft.slHold === null ? String(draft.slTier) : 'own'}
+                        onChange={v =>
+                            onChange(
+                                v === 'own'
+                                    ? {
+                                          slHold:
+                                              draft.slHold ??
+                                              SublingualTierParams[SL_TIER_ORDER[draft.slTier] ?? SL_TIER_ORDER[2]]
+                                                  .hold,
+                                      }
+                                    : { slTier: Number(v), slHold: null },
+                            )
+                        }
+                        options={[
+                            ...SL_TIER_ORDER.map((tier, i) => ({
+                                value: String(i),
+                                label: t(`sl.tier.${tier}`),
+                                description: `${SublingualTierParams[tier].hold} min`,
+                            })),
+                            { value: 'own', label: t('plan.hold_custom'), description: t('plan.hold_custom_desc') },
+                        ]}
                     />
+                    {draft.slHold !== null && (
+                        <div className="mt-3">
+                            <HoldMinutes value={draft.slHold} onChange={slHold => onChange({ slHold })} />
+                        </div>
+                    )}
                 </div>
             )}
         </>

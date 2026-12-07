@@ -77,7 +77,10 @@ export const UK = {
     'plan.freq_kind_daily': 'Кілька разів на день',
     'plan.freq_every_label': 'Днів між дозами',
     'plan.freq_daily_label': 'Доз на день',
-    'plan.freq_range_every': 'Ціле число днів, від 2 до {max}',
+    'plan.freq_range_every': 'Днів між дозами, від 1,5 до {max}, з кроком у пів дня. Двічі на 3 дні — це 1,5',
+    'plan.hold_custom': 'Свій час утримання',
+    'plan.hold_custom_desc': 'Скільки хвилин тримаєте під язиком',
+    'plan.hold_range': 'Хвилини, від {min} до {max}',
     'plan.freq_range_daily': 'Ціле число, від 2 до {max}',
     'plan.calendar_title': 'Нагадувати в календарі',
     'plan.calendar_desc':

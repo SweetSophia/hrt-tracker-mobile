@@ -1,6 +1,6 @@
 import React from 'react';
 import { useTranslation } from '../../contexts/LanguageContext';
-import { Route, Ester, isTestosteroneEster, isUnmodelledDrug } from '../../../logic';
+import { Route, Ester, hasNoE2Equivalent, isTestosteroneEster } from '../../../logic';
 import { refusedFieldProps, type DoseErrorField } from './refusedField';
 
 interface InjectionFieldsProps {
@@ -27,8 +27,7 @@ const InjectionFields: React.FC<InjectionFieldsProps> = ({
     const { t } = useTranslation();
     const isT = isTestosteroneEster(ester);
     const equivLabelKey = isT ? 'field.dose_t' : 'field.dose_e2';
-    // Cyproterone and the unmodelled drugs have no estradiol equivalent: their own dose is all there is.
-    const rawOnly = ester === Ester.CPA || isUnmodelledDrug(ester);
+    const rawOnly = hasNoE2Equivalent(ester);
     const rawId = React.useId();
     const e2Id = React.useId();
 

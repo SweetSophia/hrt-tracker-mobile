@@ -72,7 +72,11 @@ export const DE = {
     'plan.freq_kind_daily': 'Mehrmals am Tag',
     'plan.freq_every_label': 'Tage zwischen den Dosen',
     'plan.freq_daily_label': 'Dosen pro Tag',
-    'plan.freq_range_every': 'Eine ganze Zahl an Tagen, von 2 bis {max}',
+    'plan.freq_range_every':
+        'Abstand zwischen den Dosen in halben Tagen, von 1,5 bis {max}. Zweimal in 3 Tagen entspricht 1,5',
+    'plan.hold_custom': 'Eigene Haltezeit',
+    'plan.hold_custom_desc': 'Gib ein, wie viele Minuten du das Medikament unter der Zunge hältst',
+    'plan.hold_range': 'Haltezeit in Minuten, von {min} bis {max}',
     'plan.freq_range_daily': 'Eine ganze Zahl, von 2 bis {max}',
     'plan.calendar_title': 'Erinnere mich im Kalender',
     'plan.calendar_desc':

@@ -76,7 +76,10 @@ export const EN_BASE = {
     'plan.freq_kind_daily': 'Several times a day',
     'plan.freq_every_label': 'Days between doses',
     'plan.freq_daily_label': 'Doses a day',
-    'plan.freq_range_every': 'A whole number of days, from 2 to {max}',
+    'plan.freq_range_every': 'Days between doses, from 1.5 to {max}, in half days. Twice every 3 days is 1.5',
+    'plan.hold_custom': 'Own hold time',
+    'plan.hold_custom_desc': 'Type in how many minutes you keep it under the tongue',
+    'plan.hold_range': 'Minutes held, from {min} to {max}',
     'plan.freq_range_daily': 'A whole number, from 2 to {max}',
     'plan.calendar_title': 'Remind me in my calendar',
     'plan.calendar_desc':

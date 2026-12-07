@@ -191,7 +191,8 @@ const DoseForm: React.FC<DoseFormProps> = ({
     }, [showSaveTemplateInput]);
 
     // Form State
-    const [dateStr, setDateStr] = useState('');
+    // A blank selection follows the clock until the user picks a specific time or saves.
+    const [selectedTimeH, setSelectedTimeH] = useState<number | null>(eventToEdit?.timeH ?? null);
     const { isTransmasc } = useHRTMode();
     const [route, setRoute] = useState<Route>(Route.injection);
     const [ester, setEster] = useState<Ester>(isTransmasc ? Ester.TC : Ester.EV);
@@ -308,9 +309,7 @@ const DoseForm: React.FC<DoseFormProps> = ({
     useEffect(() => {
         isInitializingRef.current = true;
         if (eventToEdit) {
-            const d = new Date(eventToEdit.timeH * 3600000);
-            const iso = new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
-            setDateStr(iso);
+            setSelectedTimeH(eventToEdit.timeH);
             setRoute(eventToEdit.route);
             setEster(eventToEdit.ester);
             setForeignDrug(
@@ -376,9 +375,7 @@ const DoseForm: React.FC<DoseFormProps> = ({
                 setPatchWearDays('');
             }
         } else {
-            const now = new Date();
-            const iso = new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
-            setDateStr(iso);
+            setSelectedTimeH(null);
             setRoute(isTransmasc ? Route.injection : Route.sublingual);
             setEster(isTransmasc ? Ester.TC : Ester.EV);
             setForeignDrug(null);
@@ -496,7 +493,7 @@ const DoseForm: React.FC<DoseFormProps> = ({
     // before entering any amount. Prefilled values are the baseline.
     const draftValues = onDraftPresenceChange
         ? JSON.stringify([
-              dateStr,
+              selectedTimeH,
               route,
               ester,
               rawDose,
@@ -644,11 +641,6 @@ const DoseForm: React.FC<DoseFormProps> = ({
             isSavingRef.current = false;
             setIsSaving(false);
         };
-        let timeH = new Date(dateStr).getTime() / 3600000;
-        if (isNaN(timeH)) {
-            timeH = new Date().getTime() / 3600000;
-        }
-
         const error = validateDose(false);
         if (error) {
             setDoseError({ ...error, key: valuesKey });
@@ -665,7 +657,7 @@ const DoseForm: React.FC<DoseFormProps> = ({
                         ? Ester.T
                         : Ester.E2
                     : ester,
-            timeH,
+            timeH: selectedTimeH ?? Date.now() / 3600000,
             doseMG: savedDoseMG,
             extras: doseExtras(),
         };
@@ -986,8 +978,8 @@ const DoseForm: React.FC<DoseFormProps> = ({
                         <span className="text-sm text-[var(--text)]">{t('field.time')}</span>
                         <div className="flex items-center gap-1.5 text-[var(--text-muted)]">
                             <span className="text-sm tabular-nums">
-                                {dateStr
-                                    ? new Date(dateStr).toLocaleString(LOCALE_MAP[lang] || 'en-US', {
+                                {selectedTimeH !== null
+                                    ? new Date(selectedTimeH * 3600000).toLocaleString(LOCALE_MAP[lang] || 'en-US', {
                                           month: 'short',
                                           day: 'numeric',
                                           year: 'numeric',
@@ -995,7 +987,7 @@ const DoseForm: React.FC<DoseFormProps> = ({
                                           minute: '2-digit',
                                           hour12: false,
                                       })
-                                    : '—'}
+                                    : t('time.now')}
                             </span>
                             <SelectChevron open={isDatePickerOpen} />
                         </div>
@@ -1005,13 +997,13 @@ const DoseForm: React.FC<DoseFormProps> = ({
                         inline
                         onClose={closeDatePicker}
                         onConfirm={date => {
-                            const iso = new Date(date.getTime() - date.getTimezoneOffset() * 60000)
-                                .toISOString()
-                                .slice(0, 16);
-                            setDateStr(iso);
+                            const next = date.getTime() / 3600000;
+                            setSelectedTimeH(current =>
+                                current !== null && Math.floor(current * 60) === Math.floor(next * 60) ? current : next,
+                            );
                         }}
                         onPendingDraftChange={setHasPendingTimeDraft}
-                        initialDate={dateStr ? new Date(dateStr) : new Date()}
+                        initialDate={selectedTimeH === null ? undefined : new Date(selectedTimeH * 3600000)}
                         mode="datetime"
                         title={t('field.time')}
                     />

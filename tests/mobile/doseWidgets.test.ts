@@ -7,7 +7,7 @@ import type { RecordContext, RecordPlan } from '../../src/records/snapshot';
 import { reminderDay, scheduleDoseReminders } from '../../src/utils/doseReminders';
 import { draftToItem, freshDraft, planEvent, type PlanItem } from '../../src/utils/plan';
 import { followingPlanDay, localPlanDay, planAgenda } from '../../src/utils/planOccurrences';
-import { quickLogSlot } from '../../src/utils/quickDoseWidget';
+import { quickLogProgress, quickLogProjection, quickLogSlot } from '../../src/utils/quickDoseWidget';
 import { widgetItems, widgetKey, type WidgetMutation } from '../../src/utils/doseWidgets';
 
 const day = '2026-03-05';
@@ -58,6 +58,22 @@ function quickLog(before: RecordContext, item: PlanItem, now: number): WidgetMut
 }
 
 describe('untimed Quick Log widgets', () => {
+    it('projects both prior doses when determining the next half-day rhythm boundary', () => {
+        const time = (local: string) => new Date(local).getTime();
+        const item = draftToItem({ ...freshDraft(Route.oral, Ester.E2), freq: 'e1.5' }, 'rotation')!;
+        const events = [
+            planEvent(item, 'one', time('2026-03-28T08:00')),
+            planEvent(item, 'two', time('2026-03-29T08:00')),
+        ];
+        const now = time('2026-03-30T08:00');
+        const nextAt = time('2026-03-31T00:00');
+        expect(quickLogProgress(item, events, now)).toEqual({ state: 'rest', nextAt });
+        expect(quickLogProjection(item, events, now, 7)?.states).toEqual([
+            { at: time('2026-03-30T00:00'), state: 'rest' },
+            { at: nextAt, state: 'ready' },
+        ]);
+    });
+
     it('offers an untimed plan, logs the actual time once and undoes only its unchanged record', () => {
         const now = at('19:00');
         const item = draftToItem({ ...freshDraft(Route.oral, Ester.E2), freq: 'd1' }, 'untimed', undefined, now)!;

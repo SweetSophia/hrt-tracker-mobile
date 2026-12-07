@@ -1,10 +1,17 @@
 import { describe, expect, it } from 'vitest';
-import { BICALUTAMIDE_ORAL, Ester, Route, interpolateConcentration_BICA, runSimulation } from '../logic';
+import { BICALUTAMIDE_ORAL, Ester, Route, getToE2Factor, interpolateConcentration_BICA, runSimulation } from '../logic';
+import { hormoneOf } from '../src/utils/regimen';
 import { BW, NOW_H, dose, regimen, relErr, scan, trapz } from './helpers';
 
 const DAY = 24;
 
 describe('bicalutamide optional PK submodel (issue #206 §3)', () => {
+    it('keeps the logged bicalutamide amount and treats it as an anti-androgen', () => {
+        expect(getToE2Factor(Ester.BICA)).toBe(1);
+        expect(hormoneOf(Ester.BICA)).toBe('AA');
+        expect(hormoneOf(Ester.EV)).toBe('E2');
+    });
+
     it('is off by default: a BICA dose draws no curve', () => {
         expect(runSimulation([dose(Route.oral, Ester.BICA, 50, NOW_H - 10)], BW)).toBeNull();
         const withE2 = runSimulation(

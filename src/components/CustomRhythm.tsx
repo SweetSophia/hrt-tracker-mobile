@@ -2,6 +2,9 @@ import React, { useId, useState } from 'react';
 import Segmented from './Segmented';
 import Stepper from './Stepper';
 import { MAX_EVERY_DAYS, MAX_TIMES_PER_DAY, parseFrequency } from '../utils/plan';
+import { useTranslation } from '../contexts/LanguageContext';
+import { LOCALE_MAP } from '../utils/helpers';
+import { formatRecordDecimal, recordDecimalValue } from '../utils/recordDecimal';
 
 type Kind = 'every' | 'daily';
 
@@ -10,7 +13,7 @@ export const UNSET_RHYTHM = 'custom';
 
 /**
  * A rhythm the list doesn't have, typed in: every so many days, or so many
- * times a day, as a whole number. It starts from the key it's given and
+ * times a day. Day intervals are editable in half-day steps. It starts from the key it's given and
  * reports every change as a key (parseFrequency), or UNSET_RHYTHM while what's
  * typed isn't one yet, which the hint under it explains. Nothing here changes
  * the draft except typing, stepping, or switching the kind: focusing a field
@@ -22,21 +25,25 @@ const CustomRhythm: React.FC<{
     t: (key: string) => string;
 }> = ({ freq, onChange, t }) => {
     const hintId = useId();
+    const { lang } = useTranslation();
+    const locale = LOCALE_MAP[lang];
     const start = parseFrequency(freq);
     const [kind, setKind] = useState<Kind>(start && start.timesPerDay > 1 ? 'daily' : 'every');
     // Back from a later step, an unset rhythm comes back empty, with the hint
     // saying why, rather than showing a number the draft doesn't have.
     const [text, setText] = useState(() =>
-        start ? String(start.timesPerDay > 1 ? start.timesPerDay : Math.max(2, Math.round(start.everyDays))) : '',
+        start ? formatRecordDecimal(start.timesPerDay > 1 ? start.timesPerDay : start.everyDays, locale) : '',
     );
 
     const max = kind === 'daily' ? MAX_TIMES_PER_DAY : MAX_EVERY_DAYS;
+    const min = kind === 'daily' ? 2 : 1.5;
+    const increment = kind === 'daily' ? 1 : 0.5;
     const keyFor = (k: Kind, value: string): string => {
-        const n = Number(value);
+        const n = recordDecimalValue(value, locale);
         const top = k === 'daily' ? MAX_TIMES_PER_DAY : MAX_EVERY_DAYS;
-        return Number.isInteger(n) && n >= 2 && n <= top ? `${k === 'daily' ? 'd' : 'e'}${n}` : UNSET_RHYTHM;
+        const valid = k === 'daily' ? Number.isInteger(n) && n >= 2 : Number.isInteger(n * 2) && n >= 1.5;
+        return valid && n <= top ? `${k === 'daily' ? 'd' : 'e'}${n}` : UNSET_RHYTHM;
     };
-    const valid = keyFor(kind, text) !== UNSET_RHYTHM;
 
     return (
         <div className="space-y-3">
@@ -52,27 +59,27 @@ const CustomRhythm: React.FC<{
                     // doesn't (every 30 days, as doses a day) is brought into
                     // range rather than left invalid by a switch.
                     const top = next === 'daily' ? MAX_TIMES_PER_DAY : MAX_EVERY_DAYS;
-                    const n = Math.min(top, Math.max(2, Math.round(Number(text)) || 2));
+                    const n = Math.min(top, Math.max(2, Math.round(recordDecimalValue(text, locale)) || 2));
                     setKind(next);
                     setText(String(n));
                     onChange(keyFor(next, String(n)));
                 }}
             />
-            <div aria-describedby={hintId}>
-                <Stepper
-                    label={kind === 'daily' ? t('plan.freq_daily_label') : t('plan.freq_every_label')}
-                    value={text}
-                    min={2}
-                    max={max}
-                    step={() => 1}
-                    inputStep="1"
-                    onChange={v => {
-                        setText(v);
-                        onChange(keyFor(kind, v));
-                    }}
-                />
-            </div>
-            <p id={hintId} className={`field-hint ${valid ? '' : 'is-error'}`} aria-live="polite">
+            <Stepper
+                label={kind === 'daily' ? t('plan.freq_daily_label') : t('plan.freq_every_label')}
+                value={text}
+                min={min}
+                max={max}
+                step={() => increment}
+                inputStep={String(increment)}
+                decimalLocale={locale}
+                descriptionId={hintId}
+                onChange={v => {
+                    setText(v);
+                    onChange(keyFor(kind, v));
+                }}
+            />
+            <p id={hintId} className="field-hint">
                 {t(kind === 'daily' ? 'plan.freq_range_daily' : 'plan.freq_range_every').replace('{max}', String(max))}
             </p>
         </div>

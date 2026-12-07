@@ -17,8 +17,9 @@ const Stepper: React.FC<{
     step: (current: number, dir: 1 | -1) => number;
     inputStep: string;
     decimalLocale?: string;
+    descriptionId?: string;
     error?: string | null;
-}> = ({ label, value, onChange, min, max = Infinity, step, inputStep, decimalLocale, error }) => {
+}> = ({ label, value, onChange, min, max = Infinity, step, inputStep, decimalLocale, descriptionId, error }) => {
     const id = React.useId();
     const errorId = React.useId();
     const n = decimalLocale ? recordDecimalValue(value, decimalLocale) : parseFloat(value);
@@ -59,7 +60,9 @@ const Stepper: React.FC<{
                     aria-valuenow={decimalLocale && hasNumber ? n : undefined}
                     aria-valuetext={decimalLocale && !hasNumber && value ? value : undefined}
                     aria-invalid={error ? true : undefined}
-                    aria-describedby={error ? errorId : undefined}
+                    aria-describedby={
+                        [descriptionId, error ? errorId : undefined].filter(Boolean).join(' ') || undefined
+                    }
                     value={value}
                     onChange={e => onChange(e.target.value)}
                     onKeyDown={

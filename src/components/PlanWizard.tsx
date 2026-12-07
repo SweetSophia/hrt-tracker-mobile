@@ -10,6 +10,7 @@ import PlanClockFields from './PlanClockFields';
 import { useTranslation } from '../contexts/LanguageContext';
 import { useHRTMode } from '../contexts/HRTModeContext';
 import CustomRhythm from './CustomRhythm';
+import HoldMinutes from './HoldMinutes';
 import GelDoseConverter from './dose_form/GelDoseConverter';
 import {
     PlanItem,
@@ -18,6 +19,7 @@ import {
     PLAN_DRUGS,
     customSeed,
     draftDoseOk,
+    draftHoldOk,
     draftToItem,
     freshDraft,
     patchPlanDraft,
@@ -135,7 +137,15 @@ const PlanWizard: React.FC<PlanWizardProps> = ({ plan, nowMs, onAdd, onCancel, a
     // half-typed rhythm on the last step disable Next on every step before
     // it, once Back had been pressed, with no way out but Cancel.
     const ready =
-        step === 'route' ? !!draft : step === 'dose' ? !!draft && draftDoseOk(draft) : step === 'freq' ? !!item : true;
+        step === 'route'
+            ? !!draft
+            : step === 'dose'
+              ? !!draft && draftDoseOk(draft)
+              : step === 'hold'
+                ? !!draft && draftHoldOk(draft)
+                : step === 'freq'
+                  ? !!item
+                  : true;
 
     const go = (next: number) => {
         setDirection(next > at ? 'forward' : 'backward');
@@ -317,12 +327,29 @@ const PlanWizard: React.FC<PlanWizardProps> = ({ plan, nowMs, onAdd, onCancel, a
                             {SL_TIER_ORDER.map((tier, i) => (
                                 <Row
                                     key={tier}
-                                    on={draft.slTier === i}
-                                    onClick={() => patch({ slTier: i })}
+                                    on={draft.slHold === null && draft.slTier === i}
+                                    onClick={() => patch({ slTier: i, slHold: null })}
                                     title={`${SublingualTierParams[tier].hold} min`}
                                     desc={t(`sl.tier.${tier}`)}
                                 />
                             ))}
+                            <Row
+                                on={draft.slHold !== null}
+                                onClick={() =>
+                                    patch({
+                                        slHold:
+                                            draft.slHold ??
+                                            SublingualTierParams[SL_TIER_ORDER[draft.slTier] ?? SL_TIER_ORDER[2]].hold,
+                                    })
+                                }
+                                title={t('plan.hold_custom')}
+                                desc={t('plan.hold_custom_desc')}
+                            />
+                            {draft.slHold !== null && (
+                                <div className="mt-4">
+                                    <HoldMinutes value={draft.slHold} onChange={slHold => patch({ slHold })} />
+                                </div>
+                            )}
                         </div>
                     )}
 

@@ -94,7 +94,8 @@ export function quickLogProjection(item: PlanItem, events: DoseEvent[], now: num
         const startH = midnight(day) / HOUR_MS;
         while (eventIndex < matching.length && matching[eventIndex].timeH < startH) eventIndex++;
         const todayEvents = byDay.get(day) ?? [];
-        const relevant = eventIndex > 0 ? [matching[eventIndex - 1], ...todayEvents] : todayEvents;
+        // Half-day rhythms need the last two logs to continue alternating dose days.
+        const relevant = [...matching.slice(Math.max(0, eventIndex - 2), eventIndex), ...todayEvents];
         const { state, nextAt } = quickLogProgress(item, relevant, at);
         if (states.at(-1)?.state !== state) states.push({ at, state });
         nextDue = nextAt !== undefined && nextAt > at ? nextAt : Infinity;

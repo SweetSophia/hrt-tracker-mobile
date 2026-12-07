@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { Ester, ExtraKey, Route, type DoseEvent } from '../logic';
+import { Ester, ExtraKey, Route, sublingualThetaFromHold, type DoseEvent } from '../logic';
 import {
     adjustedPlanEvent,
     customSeed,
@@ -7,6 +7,7 @@ import {
     freshDraft,
     itemToDraft,
     planEvent,
+    planStatus,
     normalizePlanItem,
     parseFrequency,
     type PlanItem,
@@ -65,7 +66,7 @@ describe('custom plan rhythms', () => {
 
     it('starts "another rhythm" from the rhythm chosen so far', () => {
         expect(customSeed('e7')).toBe('e7');
-        expect(customSeed('e3.5')).toBe('e4');
+        expect(customSeed('e3.5')).toBe('e3.5');
         expect(customSeed('d3')).toBe('d3');
         expect(customSeed('d1')).toBe('e4');
     });
@@ -73,6 +74,39 @@ describe('custom plan rhythms', () => {
     it('no longer accepts an endless rhythm from storage', () => {
         expect(normalizePlanItem({ ...item(), everyDays: Infinity })).toBeNull();
         expect(normalizePlanItem({ ...item(), everyDays: 4 })).toMatchObject({ everyDays: 4 });
+    });
+
+    it('alternates local dose days when morning doses follow a one-and-a-half-day rhythm', () => {
+        const plan = item({ everyDays: 1.5 });
+        const hour = (date: string) => new Date(date).getTime() / 3600000;
+        const events = [
+            planEvent(plan, 'one', new Date('2026-03-28T08:00').getTime()),
+            planEvent(plan, 'two', new Date('2026-03-29T08:00').getTime()),
+        ];
+        expect(planStatus(plan, events, hour('2026-03-30T08:00'))).toEqual({
+            kind: 'rest',
+            nextH: hour('2026-03-31T00:00'),
+            yesterday: true,
+        });
+        expect(planStatus(plan, events, hour('2026-03-31T08:00'))).toEqual({ kind: 'due', done: 0, total: 1 });
+    });
+
+    it("keeps a sublingual plan's stored absorption fraction when editing another field", () => {
+        const theta = 0.4897654321;
+        const original = item({
+            route: Route.sublingual,
+            ester: Ester.E2,
+            extras: { [ExtraKey.sublingualTheta]: theta },
+        });
+        const edited = draftToItem({ ...itemToDraft(original), dose: '1.5' }, original.id, original)!;
+        expect(edited.extras).toEqual(original.extras);
+        expect(planEvent(edited, 'logged', 0).extras[ExtraKey.sublingualTheta]).toBe(theta);
+    });
+
+    it('accepts a custom hold in minutes and stores the dose model fraction', () => {
+        const draft = { ...freshDraft(Route.sublingual, Ester.E2), slHold: 8.5 };
+        expect(draftToItem(draft, 'custom')?.extras[ExtraKey.sublingualTheta]).toBe(sublingualThetaFromHold(8.5));
+        expect(draftToItem({ ...draft, slHold: 0 }, 'invalid')).toBeNull();
     });
 });
 

@@ -1,4 +1,14 @@
-import { DOSE_MG_MAX, DoseEvent, Ester, ExtraKey, GNRH_AGONISTS, Route, isDrugCode } from '../domain/engine';
+import {
+    DOSE_MG_MAX,
+    DoseEvent,
+    Ester,
+    ExtraKey,
+    GNRH_AGONISTS,
+    Route,
+    isDrugCode,
+    sublingualHoldFromTheta,
+    sublingualThetaFromHold,
+} from '../domain/engine';
 import { cleanDoseMG } from './cleanDose';
 import { Regimen, hormoneOf, lapseH } from './regimen';
 import {
@@ -9,10 +19,12 @@ import {
     planAgenda,
     planClockCount,
     planScheduleOn,
+    previousPlanDay,
     readPlanOutcomes,
     readPlanSchedule,
     readWidgetUndoReceipt,
     revisePlanSchedule,
+    shiftPlanDay,
     type PlanOccurrenceOutcome,
     type PlanScheduleRevision,
     type WidgetUndoReceipt,
@@ -78,8 +90,8 @@ export const MAX_TIMES_PER_DAY = 8;
 
 /**
  * The rhythm a key stands for: one of the presets, or one typed in on the
- * plan ("e4" every 4 days, "d5" five times a day). A typed rhythm is a whole
- * number, so a dose day is always a calendar day; a value saved before or
+ * plan ("e4" every 4 days, "e1.5" every 1.5 days, "d5" five times a day).
+ * A typed gap advances in half days. A value saved before or
  * imported (4.123456) is read as it is, not rounded, so opening and saving an
  * item never changes it. Anything else, including the marker a half-typed
  * custom field leaves, is no rhythm at all.
@@ -104,15 +116,14 @@ export const parseFrequency = (key: string): Frequency | null => {
 export const isPresetFrequency = (key: string) => FREQUENCIES.some(f => f.key === key);
 
 /**
- * Where "another rhythm" starts when it's opened: from the rhythm chosen so
- * far, as a whole number, so switching to it changes as little as possible.
+ * Where "another rhythm" starts when it's opened: from the rhythm chosen so far.
  * From once a day it starts on every 4 days, the gap people most often ask
  * the list for.
  */
 export const customSeed = (key: string): string => {
     const f = parseFrequency(key);
     if (f && f.timesPerDay > 1) return `d${f.timesPerDay}`;
-    if (f && f.everyDays > 1) return `e${Math.max(2, Math.round(f.everyDays))}`;
+    if (f && f.everyDays > 1) return `e${f.everyDays}`;
     return 'e4';
 };
 
@@ -164,6 +175,8 @@ export interface PlanDraft {
     dose: string;
     freq: string;
     slTier: number;
+    /** A custom sublingual hold in minutes, or null for a preset tier. */
+    slHold: number | null;
     /** Index into GEL_SITE_ORDER. */
     gelSite: number;
     clockTimes?: string[];
@@ -176,6 +189,7 @@ export const freshDraft = (route: Route, ester: Ester): PlanDraft => ({
     route,
     ester,
     slTier: 2,
+    slHold: null,
     gelSite: 0,
     ...usualFor(route, ester),
 });
@@ -193,6 +207,21 @@ export function patchPlanDraft(draft: PlanDraft, patch: Partial<PlanDraft>): Pla
 
 /** Whether the amount typed is one a plan can hold. */
 export const draftDoseOk = (d: Pick<PlanDraft, 'dose'>) => parseFloat(d.dose) > 0;
+
+export const SL_HOLD_MIN = 1;
+export const SL_HOLD_MAX = 60;
+export const draftHoldOk = (d: Pick<PlanDraft, 'route' | 'slHold'>) =>
+    d.route !== Route.sublingual ||
+    d.slHold === null ||
+    (Number.isFinite(d.slHold) && d.slHold >= SL_HOLD_MIN && d.slHold <= SL_HOLD_MAX);
+
+function draftSublingualExtras(d: PlanDraft, original?: PlanItem): PlanItem['extras'] {
+    if (d.slHold === null) return { [ExtraKey.sublingualTier]: d.slTier };
+    const stored = original?.extras[ExtraKey.sublingualTheta];
+    if (stored !== undefined && sublingualHoldFromTheta(stored) === d.slHold)
+        return { [ExtraKey.sublingualTheta]: stored };
+    return { [ExtraKey.sublingualTheta]: sublingualThetaFromHold(d.slHold) };
+}
 
 /**
  * A patch plan saved by an import or an older version can carry its own
@@ -216,14 +245,14 @@ const preservedPatchExtras = (
 export const draftToItem = (d: PlanDraft, id: string, original?: PlanItem, nowMs = Date.now()): PlanItem | null => {
     const dose = parseFloat(d.dose);
     const f = parseFrequency(d.freq);
-    if (!(dose > 0) || !f) return null;
+    if (!(dose > 0) || !f || !draftHoldOk(d)) return null;
     const schedule = revisePlanSchedule(f, d.clockTimes, d.firstDay, original?.schedule, nowMs);
     if (schedule === null) return null;
     const isPatch = d.route === Route.patchApply;
     const extras: PlanItem['extras'] = isPatch
         ? { [ExtraKey.releaseRateUGPerDay]: dose, [ExtraKey.patchWearH]: f.everyDays * 24 }
         : d.route === Route.sublingual
-          ? { [ExtraKey.sublingualTier]: d.slTier }
+          ? draftSublingualExtras(d, original)
           : d.route === Route.gel
             ? { [ExtraKey.gelSite]: d.gelSite }
             : {};
@@ -246,6 +275,7 @@ export const draftToItem = (d: PlanDraft, id: string, original?: PlanItem, nowMs
 
 export const itemToDraft = (i: PlanItem): PlanDraft => {
     const latest = i.schedule?.[i.schedule.length - 1];
+    const theta = i.extras[ExtraKey.sublingualTheta];
     return {
         route: i.route,
         ester: i.ester,
@@ -254,6 +284,10 @@ export const itemToDraft = (i: PlanItem): PlanDraft => {
         ),
         freq: frequencyKey(i),
         slTier: i.extras[ExtraKey.sublingualTier] ?? 2,
+        slHold:
+            i.route === Route.sublingual && theta !== undefined && Number.isFinite(theta)
+                ? sublingualHoldFromTheta(theta)
+                : null,
         gelSite: i.extras[ExtraKey.gelSite] ?? 0,
         ...(latest?.clockTimes.length ? { clockTimes: [...latest.clockTimes] } : {}),
         ...(i.replacePreviousPatch === true ? { replacePreviousPatch: true } : {}),
@@ -336,6 +370,29 @@ const dayStartH = (h: number) => {
     return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime() / 3600000;
 };
 
+function nextUntimedDoseDayH(everyDays: number, last: DoseEvent, prior?: DoseEvent): number {
+    const pairDays = everyDays * 2;
+    if (!Number.isInteger(pairDays)) return dayStartH(last.timeH + everyDays * 24);
+    const lastMs = last.timeH * 3600000;
+    const lastDay = localPlanDay(lastMs);
+    const wholeDays = Math.floor(everyDays);
+    let next = shiftPlanDay(lastDay, wholeDays);
+    if (!Number.isInteger(everyDays)) {
+        const priorDay = prior && localPlanDay(prior.timeH * 3600000);
+        // Two half-day intervals add up to a whole number of civil days.
+        // Use the pair only when both logs fit the current cadence.
+        if (
+            priorDay &&
+            (shiftPlanDay(priorDay, wholeDays) === lastDay || shiftPlanDay(priorDay, wholeDays + 1) === lastDay)
+        ) {
+            next = shiftPlanDay(priorDay, pairDays);
+        } else if (new Date(lastMs).getHours() >= 12) {
+            next = followingPlanDay(next);
+        }
+    }
+    return new Date(`${next}T00:00:00`).getTime() / 3600000;
+}
+
 /**
  * Today's day-based status for an untimed plan, in the device's timezone.
  * Use planAgenda for the individual slots in a timed plan.
@@ -363,11 +420,17 @@ export function untimedPlanProgress(
     const todayH = dayStartH(nowH);
     let done = 0;
     let last: DoseEvent | undefined;
+    let prior: DoseEvent | undefined;
     let latestToday: DoseEvent | undefined;
     for (const event of events) {
         if (!matchesItem(item, event) || !(event.timeH <= nowH)) continue;
         // A carried dose anchors the interval, and its timed row owns the progress and edit actions.
-        if (!last || event.timeH > last.timeH) last = event;
+        if (!last || event.timeH > last.timeH) {
+            prior = last;
+            last = event;
+        } else if (!prior || event.timeH > prior.timeH) {
+            prior = event;
+        }
         if (event.timeH < todayH || carriedDoseIds.has(event.id)) continue;
         done++;
         if (!latestToday || event.timeH > latestToday.timeH) latestToday = event;
@@ -380,9 +443,15 @@ export function untimedPlanProgress(
     }
     if (latestToday) return { status: { kind: 'taken' }, latestToday };
     if (!last) return { status: { kind: 'due', done: 0, total: 1 } };
-    const nextDayH = dayStartH(last.timeH + rhythm.everyDays * 24);
+    const nextDayH = nextUntimedDoseDayH(rhythm.everyDays, last, prior);
     if (todayH >= nextDayH) return { status: { kind: 'due', done: 0, total: 1 } };
-    return { status: { kind: 'rest', nextH: nextDayH, yesterday: last.timeH < todayH && last.timeH >= todayH - 24 } };
+    return {
+        status: {
+            kind: 'rest',
+            nextH: nextDayH,
+            yesterday: localPlanDay(last.timeH * 3600000) === previousPlanDay(day),
+        },
+    };
 }
 
 /** A patch can be recorded by rate or, for older plans, by total dose. */

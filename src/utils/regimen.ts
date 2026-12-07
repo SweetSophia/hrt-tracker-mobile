@@ -11,7 +11,7 @@ import {
     computeCalibration,
     isTestosteroneEster,
     isKnownEster,
-    UNMODELLED_DRUGS,
+    hasNoE2Equivalent,
 } from '../domain/engine';
 import {
     localPlanDay,
@@ -84,7 +84,7 @@ export const hormoneOf = (ester: Ester): Hormone =>
         ? 'other'
         : ester === Ester.RLX
           ? 'SERM'
-          : ester === Ester.CPA || UNMODELLED_DRUGS.has(ester)
+          : hasNoE2Equivalent(ester)
             ? 'AA'
             : isTestosteroneEster(ester)
               ? 'T'

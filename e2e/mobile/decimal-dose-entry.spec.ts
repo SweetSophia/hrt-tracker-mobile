@@ -31,6 +31,36 @@ test('manual dose entry stores a comma decimal at its entered precision', async 
     await expect.poll(async () => (await storedEvents(page))[0]?.doseMG).toBe(0.0375);
 });
 
+test('a new dose with the default time records the instant it is saved', async ({ page, context }) => {
+    const opened = new Date('2026-03-05T12:00:00Z');
+    const saved = new Date('2026-03-05T12:07:45Z');
+    await page.clock.setFixedTime(opened);
+    await seedStorage(context, baseStorage());
+    await gotoApp(page);
+    const form = await openAddDose(page);
+    await enterText(page, form.getByLabel('Dose (mg)', { exact: true }), '0.5');
+    await page.clock.setFixedTime(saved);
+    await form.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect.poll(async () => (await storedEvents(page))[0]?.timeH).toBe(saved.getTime() / 3600000);
+});
+
+test('bicalutamide offers its own dose field and saves the entered amount', async ({ page, context }) => {
+    await seedStorage(context, baseStorage());
+    await gotoApp(page);
+    const form = await openAddDose(page);
+    await form.getByRole('button', { name: /^Route / }).click();
+    await form.getByRole('listbox', { name: 'Route' }).getByRole('option', { name: /^Oral/ }).click();
+    await form.getByRole('button', { name: /^Compound / }).click();
+    await form
+        .getByRole('listbox', { name: 'Compound' })
+        .getByRole('option', { name: /^Bicalutamide/ })
+        .click();
+    await expect(form.getByLabel('E2 equivalent (mg)', { exact: true })).toHaveCount(0);
+    await enterText(page, form.getByLabel('Dose (mg)', { exact: true }), '12,5');
+    await form.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect.poll(() => storedEvents(page)).toMatchObject([{ ester: 'BICA', doseMG: 12.5 }]);
+});
+
 test('Russian dose entry accepts a comma keystroke and shows the exact quick dose', async ({ page, context }) => {
     await seedStorage(context, baseStorage({ 'hrt-lang': 'ru' }));
     await page.goto('/');
@@ -66,7 +96,7 @@ test('saving an edited dose preserves a previously stored amount beyond three de
         route: 'sublingual',
         ester: 'EV',
         doseMG: 0.0375,
-        timeH: nowHours() - 1,
+        timeH: nowHours() - 1 + 19 / 3600,
         extras: {},
     };
     await seedStorage(context, baseStorage({ 'hrt-events': JSON.stringify([priorDose]) }));
@@ -78,7 +108,7 @@ test('saving an edited dose preserves a previously stored amount beyond three de
     const form = row.locator('form');
     await form.getByRole('button', { name: 'Save', exact: true }).click();
     await expect(form).toHaveCount(0);
-    expect(await storedEvents(page)).toMatchObject([{ id: 'fractional-dose', doseMG: 0.0375 }]);
+    expect(await storedEvents(page)).toMatchObject([{ id: 'fractional-dose', doseMG: 0.0375, timeH: priorDose.timeH }]);
 });
 
 for (const [source, label, input, storedAmount] of [
