@@ -54,6 +54,7 @@ import {
     modeKeyFor,
     nsFor,
     readModelSettingsFromStorage,
+    readStoredAgeBeta,
     readTombstonesFromStorage,
     sanitizeModelSettings,
     type DoseTemplate,
@@ -388,7 +389,7 @@ const calibrationFrom = ({
 });
 
 const hasStoredModelMetadata = (storage: StorageLike, owner: string): boolean =>
-    storage.getItem(nsFor(owner, 'age-beta')) !== null || storage.getItem(nsFor(owner, 'model-settings-at')) !== null;
+    readStoredAgeBeta(storage, owner) !== undefined || storage.getItem(nsFor(owner, 'model-settings-at')) !== null;
 
 const isIsoDate = (value: unknown): value is string =>
     typeof value === 'string' && value.trim() !== '' && Number.isFinite(Date.parse(value));
@@ -1109,7 +1110,7 @@ export function buildCompleteBackupBundleReportFromStorage(
     // Older stores may hold only the two calibration keys. Keep using the
     // legacy mirror in that case, without manufacturing an age setting.
     const modelSettings = hasStoredModelMetadata(storage, owner)
-        ? readModelSettingsFromStorage(storage, owner, { fallbackToLegacyAgeBeta: false })?.value
+        ? readModelSettingsFromStorage(storage, owner)?.value
         : undefined;
     const modelSettingsUpdatedAt = readBoundedStampString(
         storage.getItem(nsFor(owner, 'model-settings-at')),
@@ -1893,7 +1894,7 @@ const planScalars = (
     }
 
     if (parsed.modelSettings) {
-        const current = readModelSettingsFromStorage(storage, owner, { fallbackToLegacyAgeBeta: false })?.value;
+        const current = readModelSettingsFromStorage(storage, owner)?.value;
         const stamp = readStampString(storage.getItem(nsFor(owner, 'model-settings-at')));
         const action =
             blocked.has('modelSettings') || blocked.has('calibration')

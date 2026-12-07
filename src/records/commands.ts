@@ -4,7 +4,6 @@ import { activeFromSnapshot } from './index';
 import { planRecordOperation, type RecordContext, type RecordPlan } from './snapshot';
 import {
     buildExportPayloadFromStorage,
-    LEGACY_AGE_BETA_KEY,
     modeKeyFor,
     nsFor,
     readTombstonesFromStorage,
@@ -285,14 +284,8 @@ export function assertReview(context: RecordContext, binding: string): void {
     if (reviewBinding(context) !== binding) throw new Error('Records changed; review the import again.');
 }
 
-/** Bootstrap has already adopted the legacy global flag into the owner snapshot. */
 export function exportRecordState(context: RecordContext) {
     return planRecordOperation(context, storage =>
-        buildExportPayloadFromStorage(
-            { ...storage, getItem: key => (key === LEGACY_AGE_BETA_KEY ? null : storage.getItem(key)) },
-            context.scope.owner,
-            context.scope.mode,
-            readRecordState(context),
-        ),
+        buildExportPayloadFromStorage(storage, context.scope.owner, context.scope.mode, readRecordState(context)),
     ).result;
 }

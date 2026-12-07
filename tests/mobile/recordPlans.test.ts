@@ -228,13 +228,18 @@ it('reads only the selected mode’s doses and labs for a report', () => {
     expect(() => read('other-owner', 'transmasc')).toThrow('Record key outside scope');
 });
 
-it.each(['token', 'hrt-cloud-key', 'hrt-u123-events', 'hrt-replace-journal-v1', '__proto__', 'app-theme'])(
-    'rejects non-record key %s',
-    key => {
-        expect(() => validateSnapshot(ns, { revision: 0, entries: { [key]: 'synthetic' } })).toThrow();
-        expect(() => validateChange({ namespace: ns, expectedRevision: 0, puts: {}, removes: [key] })).toThrow();
-    },
-);
+it.each([
+    'token',
+    'hrt-cloud-key',
+    'hrt-u123-events',
+    'hrt-replace-journal-v1',
+    '__proto__',
+    'app-theme',
+    'app-age-beta',
+])('rejects non-record key %s', key => {
+    expect(() => validateSnapshot(ns, { revision: 0, entries: { [key]: 'synthetic' } })).toThrow();
+    expect(() => validateChange({ namespace: ns, expectedRevision: 0, puts: {}, removes: [key] })).toThrow();
+});
 it('validates revisions, namespace encoding, values and conflicting mutations', () => {
     for (const revision of [-1, NaN, 0.5, Number.MAX_SAFE_INTEGER + 1]) {
         expect(() => validateSnapshot(ns, { revision, entries: {} })).toThrow();
@@ -412,6 +417,19 @@ it('keeps sync omissions separate from explicit clears and preserves model-setti
     expect(cleared.changes[0].puts['hrt-model-settings-at']).toBe(String(now));
     expect(cleared.changes[0].puts['hrt-age-beta']).toBe('true');
     expect(cleared.changes[0].puts['hrt-plan']).toBeUndefined();
+});
+
+it('treats the retired device age preference as absent in a confirmed snapshot', () => {
+    const input = context();
+    const read = planRecordOperation(input, storage => storage.getItem('app-age-beta'));
+    expect(read.result).toBeNull();
+    expect(read.changes.every(change => !Object.keys(change.puts).length && !change.removes.length)).toBe(true);
+    expect(() => planRecordOperation(input, storage => storage.setItem('app-age-beta', 'true'))).toThrow(
+        'Record key outside scope',
+    );
+    expect(() => planRecordOperation(input, storage => storage.removeItem('app-age-beta'))).toThrow(
+        'Record key outside scope',
+    );
 });
 
 it('requires normalized sync IDs and template dates instead of generating nondeterministic values', () => {
