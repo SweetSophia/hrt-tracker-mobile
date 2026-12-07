@@ -147,6 +147,48 @@ test('History preserves stored custom sublingual absorption until the hold time 
     ]);
 });
 
+test('a saved template keeps its own custom absorption when it replaces the previous dose defaults', async ({
+    page,
+    context,
+}) => {
+    const priorDose: DoseEventFixture = {
+        id: 'previous-long-hold',
+        route: 'sublingual',
+        ester: 'EV',
+        doseMG: 1,
+        timeH: nowHours() - 1,
+        extras: { sublingualTheta: 0.81 },
+    };
+    const template: TemplateFixture = {
+        id: 'other-long-hold',
+        name: 'Synthetic long hold',
+        route: 'sublingual',
+        ester: 'EV',
+        doseMG: 1.5,
+        createdAt: Date.now(),
+        extras: { sublingualTheta: 0.73 },
+    };
+    await seedStorage(
+        context,
+        baseStorage({ 'hrt-events': JSON.stringify([priorDose]), 'hrt-dose-templates': JSON.stringify([template]) }),
+    );
+    await gotoApp(page);
+    const form = await openAddDose(page);
+    const hold = form.getByRole('textbox', { name: 'Hold time (min)', exact: true });
+    await expect(hold).toHaveValue('60');
+    await form.getByRole('button', { name: 'Load template', exact: true }).click();
+    await form.getByRole('button', { name: /^Synthetic long hold/ }).click();
+    await expect(hold).toHaveValue('60');
+    await form.getByRole('button', { name: 'Save', exact: true }).click();
+
+    await expect
+        .poll(async () => (await storedEvents(page)).find(dose => dose.id !== priorDose.id))
+        .toMatchObject({
+            doseMG: template.doseMG,
+            extras: template.extras,
+        });
+});
+
 test.describe('choosing a dose date', () => {
     test.use({ timezoneId: 'Europe/Berlin' });
 

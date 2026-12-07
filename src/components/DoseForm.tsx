@@ -244,6 +244,24 @@ const DoseForm: React.FC<DoseFormProps> = ({
         return getBioavailabilityMultiplier(route, ester, extrasForCalc);
     }, [route, ester, slExtras, gelSite]);
 
+    const applySublingualExtras = (extras: DoseEvent['extras'] = {}) => {
+        const tier = extras[ExtraKey.sublingualTier];
+        const theta = extras[ExtraKey.sublingualTheta];
+        const storedTheta = typeof theta === 'number' && Number.isFinite(theta) ? theta : undefined;
+        const custom = storedTheta !== undefined || (theta !== undefined && tier === undefined);
+        const tierIndex = tier ?? 2;
+        const tierKey = SL_TIER_ORDER[tierIndex] ?? 'standard';
+        const hold = custom
+            ? Math.max(1, Math.min(60, holdFromTheta(storedTheta ?? 0.11)))
+            : (SublingualTierParams[tierKey]?.hold ?? 10);
+
+        setSlTier(tierIndex);
+        setUseCustomTheta(custom);
+        setCustomHoldValue(hold);
+        setCustomHoldInput(formatAmount(hold));
+        setSavedCustomHold(storedTheta === undefined ? null : { minutes: hold, theta: storedTheta });
+    };
+
     // Puts a saved dose back into the form: a template, or for a new dose the
     // last one taken. withAmount: false keeps the route, drug and how it was
     // taken (hold time, gel site, wear time) but leaves the amount empty.
@@ -279,18 +297,7 @@ const DoseForm: React.FC<DoseFormProps> = ({
             );
         }
 
-        if (preset.route === Route.sublingual) {
-            if (preset.extras[ExtraKey.sublingualTier] !== undefined) {
-                setSlTier(preset.extras[ExtraKey.sublingualTier]);
-                setUseCustomTheta(false);
-            } else if (preset.extras[ExtraKey.sublingualTheta] !== undefined) {
-                const theta = preset.extras[ExtraKey.sublingualTheta];
-                const hold = Math.max(1, Math.min(60, holdFromTheta(typeof theta === 'number' ? theta : 0.11)));
-                setCustomHoldValue(hold);
-                setCustomHoldInput(formatAmount(hold));
-                setUseCustomTheta(true);
-            }
-        }
+        applySublingualExtras(preset.route === Route.sublingual ? preset.extras : undefined);
 
         if (preset.route === Route.gel && preset.extras[ExtraKey.gelSite] !== undefined) {
             setGelSite(preset.extras[ExtraKey.gelSite]);
@@ -314,7 +321,6 @@ const DoseForm: React.FC<DoseFormProps> = ({
     // Prefill when the edited record changes and keep an open draft through language changes.
     useEffect(() => {
         isInitializingRef.current = true;
-        setSavedCustomHold(null);
         if (eventToEdit) {
             setSelectedTimeH(eventToEdit.timeH);
             setRoute(eventToEdit.route);
@@ -338,33 +344,7 @@ const DoseForm: React.FC<DoseFormProps> = ({
                 setLastEditedField(eventToEdit.ester === Ester.E2 ? 'bio' : 'raw');
             }
 
-            if (eventToEdit.route === Route.sublingual) {
-                const tier = eventToEdit.extras[ExtraKey.sublingualTier];
-                const theta = eventToEdit.extras[ExtraKey.sublingualTheta];
-                const hasStoredTheta = typeof theta === 'number' && Number.isFinite(theta);
-                if (tier !== undefined) setSlTier(tier);
-                if (hasStoredTheta || (theta !== undefined && tier === undefined)) {
-                    const hold = Math.max(1, Math.min(60, holdFromTheta(hasStoredTheta ? theta : 0.11)));
-                    setSavedCustomHold(hasStoredTheta ? { minutes: hold, theta } : null);
-                    setUseCustomTheta(true);
-                    setCustomHoldValue(hold);
-                    setCustomHoldInput(formatAmount(hold));
-                } else if (tier !== undefined) {
-                    setUseCustomTheta(false);
-                    const tierKey = SL_TIER_ORDER[tier] || 'standard';
-                    const hold = SublingualTierParams[tierKey]?.hold ?? 10;
-                    setCustomHoldValue(hold);
-                    setCustomHoldInput(formatAmount(hold));
-                } else {
-                    setUseCustomTheta(false);
-                    setCustomHoldValue(10);
-                    setCustomHoldInput('10');
-                }
-            } else {
-                setUseCustomTheta(false);
-                setCustomHoldValue(10);
-                setCustomHoldInput('10');
-            }
+            applySublingualExtras(eventToEdit.route === Route.sublingual ? eventToEdit.extras : undefined);
 
             if (eventToEdit.route === Route.gel) {
                 setGelSite(eventToEdit.extras[ExtraKey.gelSite] ?? 0);
@@ -393,11 +373,7 @@ const DoseForm: React.FC<DoseFormProps> = ({
             setPatchMode('rate');
             setPatchRate('');
             setPatchWearDays('');
-            setSlTier(2);
             setGelSite(0);
-            setUseCustomTheta(false);
-            setCustomHoldValue(10);
-            setCustomHoldInput('10');
             setLastEditedField('bio');
 
             // Most people log the same thing again, so a new dose starts on the
@@ -419,6 +395,7 @@ const DoseForm: React.FC<DoseFormProps> = ({
                 null,
             );
             if (last) fillFrom(last, false);
+            else applySublingualExtras();
         }
 
         if (onDraftPresenceChange) setDraftInitialization(value => value + 1);
