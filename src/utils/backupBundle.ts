@@ -29,6 +29,7 @@ import {
     Route,
     isLabAssay,
     isDrugCode,
+    isPlausibleBirthYear,
     isPlausibleBodyWeightKG,
     normalizeCalibrationMethod,
     sanitizePKParams,
@@ -52,8 +53,11 @@ import {
     loadJSONFromStorage,
     modeKeyFor,
     nsFor,
+    readModelSettingsFromStorage,
     readTombstonesFromStorage,
+    sanitizeModelSettings,
     type DoseTemplate,
+    type ModelSettings,
     type QuickDose,
     type StorageLike,
 } from './backupState';
@@ -116,7 +120,15 @@ export interface CompleteBackupCalibration {
     historyMode: CalibrationHistoryMode;
 }
 
-export interface CompleteBackupBundle {
+interface CompleteBackupModelFields {
+    /** Omitted when unknown; null represents an explicit clear. */
+    birthYear?: number | null;
+    birthYearUpdatedAt?: number;
+    modelSettings?: ModelSettings;
+    modelSettingsUpdatedAt?: number;
+}
+
+export interface CompleteBackupBundle extends CompleteBackupModelFields {
     format: typeof COMPLETE_BACKUP_FORMAT;
     formatVersion: typeof COMPLETE_BACKUP_FORMAT_VERSION;
     createdAt: string;
@@ -176,8 +188,10 @@ export interface ScalarPreview<T> {
 export interface CompleteBackupScalarsPreview {
     weight?: ScalarPreview<number>;
     pkParams?: ScalarPreview<PKCustomParams | null>;
+    birthYear?: ScalarPreview<number | null>;
+    modelSettings?: ScalarPreview<ModelSettings>;
     calibration?: {
-        action: 'unchanged' | 'overwrite' | 'blocked';
+        action: 'unchanged' | 'overwrite' | 'skipped' | 'blocked';
         current: CompleteBackupCalibration;
         incoming: CompleteBackupCalibration;
     };
@@ -207,7 +221,7 @@ export interface CompleteBackupDeletionImpact {
  */
 export type CompleteBackupAccountMatch = 'same' | 'other' | 'unknown';
 
-export interface CompleteBackupPreview {
+export interface CompleteBackupPreview extends CompleteBackupModelFields {
     /** False only when the envelope itself cannot be read. */
     ok: boolean;
     /** Structural diagnostics may be logged. Keep record details in issues and conflicts. */
@@ -259,6 +273,8 @@ export interface CompleteBackupMergeResult {
     weight?: number;
     /** Present only when the bundle supplied a value; null means cleared. */
     pkParams?: PKCustomParams | null;
+    birthYear?: number | null;
+    modelSettings?: ModelSettings;
     calibration?: CompleteBackupCalibration;
     /** Allowlisted values only. The caller applies them to React state. */
     preferences: PortablePreferences;
@@ -276,6 +292,8 @@ export function classifyCompleteBackupOutcome(result: CompleteBackupMergeResult)
         result.applied.length > 0 ||
         result.weight !== undefined ||
         result.pkParams !== undefined ||
+        result.birthYear !== undefined ||
+        result.modelSettings !== undefined ||
         result.calibration !== undefined
     ) {
         return 'applied';
@@ -346,7 +364,7 @@ const readStamp = (value: unknown, now?: number): Validation<number> => {
     return { value };
 };
 
-/** What normalizeSyncState gives a weight or PK value that has no stamp. */
+/** The precedence floor for a value that has no timestamp. */
 const UNSTAMPED_SCALAR_AT = 1;
 
 const readStampString = (value: string | null): number | undefined => {
@@ -354,6 +372,23 @@ const readStampString = (value: string | null): number | undefined => {
     const n = Number(value);
     return isStamp(n) ? n : undefined;
 };
+
+const readStoredBirthYear = (raw: string | null, stamp: number | undefined, now: number): number | null | undefined => {
+    if (raw === null) return stamp === undefined ? undefined : null;
+    const year = Number(raw);
+    return isPlausibleBirthYear(year, new Date(now).getFullYear()) ? year : undefined;
+};
+
+const calibrationFrom = ({
+    calibrationMethod,
+    calibrationHistoryMode,
+}: Pick<ModelSettings, 'calibrationMethod' | 'calibrationHistoryMode'>): CompleteBackupCalibration => ({
+    method: calibrationMethod,
+    historyMode: calibrationHistoryMode,
+});
+
+const hasStoredModelMetadata = (storage: StorageLike, owner: string): boolean =>
+    storage.getItem(nsFor(owner, 'age-beta')) !== null || storage.getItem(nsFor(owner, 'model-settings-at')) !== null;
 
 const isIsoDate = (value: unknown): value is string =>
     typeof value === 'string' && value.trim() !== '' && Number.isFinite(Date.parse(value));
@@ -1064,6 +1099,24 @@ export function buildCompleteBackupBundleReportFromStorage(
         // the evidence that this was an explicit clear, not an old device.
         pkParams = null;
     }
+    const birthYearUpdatedAt = readBoundedStampString(
+        storage.getItem(nsFor(owner, 'birth-year-at')),
+        'birthYearUpdatedAt',
+        now,
+        issues,
+    );
+    const birthYear = readStoredBirthYear(storage.getItem(nsFor(owner, 'birth-year')), birthYearUpdatedAt, now);
+    // Older stores may hold only the two calibration keys. Keep using the
+    // legacy mirror in that case, without manufacturing an age setting.
+    const modelSettings = hasStoredModelMetadata(storage, owner)
+        ? readModelSettingsFromStorage(storage, owner, { fallbackToLegacyAgeBeta: false })?.value
+        : undefined;
+    const modelSettingsUpdatedAt = readBoundedStampString(
+        storage.getItem(nsFor(owner, 'model-settings-at')),
+        'modelSettingsUpdatedAt',
+        now,
+        issues,
+    );
 
     return {
         bundle: {
@@ -1077,10 +1130,11 @@ export function buildCompleteBackupBundleReportFromStorage(
             ...(weightUpdatedAt !== undefined ? { weightUpdatedAt } : {}),
             ...(pkParams !== undefined ? { pkParams } : {}),
             ...(pkUpdatedAt !== undefined ? { pkParamsUpdatedAt: pkUpdatedAt } : {}),
-            calibration: {
-                method: active.calibrationMethod,
-                historyMode: active.calibrationHistoryMode,
-            },
+            ...(birthYear !== undefined ? { birthYear } : {}),
+            ...(birthYear !== undefined && birthYearUpdatedAt !== undefined ? { birthYearUpdatedAt } : {}),
+            ...(modelSettings ? { modelSettings } : {}),
+            ...(modelSettings && modelSettingsUpdatedAt !== undefined ? { modelSettingsUpdatedAt } : {}),
+            calibration: calibrationFrom(modelSettings ?? active),
             preferences: readPortablePreferences(storage),
         },
         issues,
@@ -1102,7 +1156,7 @@ export function buildCompleteBackupBundleFromStorage(
     return buildCompleteBackupBundleReportFromStorage(storage, owner, activeMode, active, createdAt, now).bundle;
 }
 
-interface ParsedBundle {
+interface ParsedBundle extends CompleteBackupModelFields {
     errors: string[];
     createdAt?: string;
     formatVersion?: number;
@@ -1285,6 +1339,26 @@ const parseBundle = (raw: unknown, now: number): ParsedBundle => {
         else pkParamsUpdatedAt = stamp.value;
     }
 
+    const birthYear =
+        raw.birthYear === null || isPlausibleBirthYear(raw.birthYear, new Date(now).getFullYear())
+            ? raw.birthYear
+            : undefined;
+    if (raw.birthYear !== undefined && birthYear === undefined)
+        categoryErrors.birthYear = ['birthYear must be null or a plausible year'];
+    const birthYearStamp = readStamp(raw.birthYearUpdatedAt, now);
+    if (birthYearStamp.error) (categoryErrors.birthYear ??= []).push('birthYearUpdatedAt: ' + birthYearStamp.error);
+
+    const modelSettings = sanitizeModelSettings(raw.modelSettings) ?? undefined;
+    if (raw.modelSettings !== undefined && !modelSettings) categoryErrors.modelSettings = ['modelSettings is invalid'];
+    const modelSettingsStamp = readStamp(raw.modelSettingsUpdatedAt, now);
+    if (modelSettingsStamp.error)
+        (categoryErrors.modelSettings ??= []).push('modelSettingsUpdatedAt: ' + modelSettingsStamp.error);
+    else if (modelSettingsStamp.value !== undefined && raw.modelSettings === undefined)
+        categoryErrors.modelSettings = ['modelSettingsUpdatedAt requires modelSettings'];
+    // The calibration field stays readable by legacy clients. On this client
+    // its effective value comes from the tuple when the file supplies one.
+    if (calibration && modelSettings) calibration = calibrationFrom(modelSettings);
+
     return {
         errors,
         createdAt: raw.createdAt as string,
@@ -1307,6 +1381,10 @@ const parseBundle = (raw: unknown, now: number): ParsedBundle => {
         weightUpdatedAt,
         pkParams,
         pkParamsUpdatedAt,
+        birthYear,
+        birthYearUpdatedAt: birthYearStamp.value,
+        modelSettings,
+        modelSettingsUpdatedAt: modelSettingsStamp.value,
     };
 };
 
@@ -1688,22 +1766,33 @@ interface BundleReconcileResult {
     modes: Record<ModeKey, ModeReconcileResult>;
     stats: CompleteBackupPreview['stats'];
     deletionImpact: CompleteBackupDeletionImpact[];
-    scalars: CompleteBackupScalarsPreview;
+    scalarPlan: ReturnType<typeof planScalars>;
 }
 
 const sameCalibration = (a: CompleteBackupCalibration, b: CompleteBackupCalibration): boolean =>
     a.method === b.method && a.historyMode === b.historyMode;
 
+const compareStampedScalar = <T>(current: T | undefined, incoming: T, localAt?: number, incomingAt?: number) => {
+    if (current === undefined) return 'added';
+    const difference = (incomingAt ?? UNSTAMPED_SCALAR_AT) - (localAt ?? UNSTAMPED_SCALAR_AT);
+    if (difference < 0) return 'skipped';
+    if (difference > 0) return 'updated';
+    return canonical(current) === canonical(incoming) ? 'unchanged' : 'conflict';
+};
+
+export const appliesBackupScalar = (preview?: ScalarPreview<unknown>): boolean =>
+    preview?.action === 'added' || preview?.action === 'updated';
+
 const planScalars = (
     parsed: ParsedBundle,
     context: CompleteBackupContext,
     blocked: Set<string>,
+    now: number,
 ): {
     preview: CompleteBackupScalarsPreview;
     conflicts: string[];
     weight?: { action: ScalarPreviewAction; value: number; stamp?: number };
     pkParams?: { action: ScalarPreviewAction; value: PKCustomParams | null; stamp?: number };
-    calibration?: { action: 'unchanged' | 'overwrite' | 'blocked' };
 } => {
     const conflicts: string[] = [];
     const preview: CompleteBackupScalarsPreview = {};
@@ -1790,19 +1879,46 @@ const planScalars = (
         }
     }
 
-    let calibrationPlan: { action: 'unchanged' | 'overwrite' | 'blocked' } | undefined;
-    if (parsed.calibration) {
-        const current: CompleteBackupCalibration = {
-            method: context.active.calibrationMethod,
-            historyMode: context.active.calibrationHistoryMode,
-        };
-        const action: 'unchanged' | 'overwrite' | 'blocked' = blocked.has('calibration')
+    const { storage, owner } = context;
+    if (parsed.birthYear !== undefined) {
+        const stamp = readStampString(storage.getItem(nsFor(owner, 'birth-year-at')));
+        const current = readStoredBirthYear(storage.getItem(nsFor(owner, 'birth-year')), stamp, now);
+        const action = blocked.has('birthYear')
             ? 'blocked'
-            : sameCalibration(current, parsed.calibration)
-              ? 'unchanged'
-              : 'overwrite';
+            : compareStampedScalar(current, parsed.birthYear, stamp, parsed.birthYearUpdatedAt);
+        preview.birthYear = { action, current, incoming: parsed.birthYear };
+    }
+
+    if (parsed.modelSettings) {
+        const current = readModelSettingsFromStorage(storage, owner, { fallbackToLegacyAgeBeta: false })?.value;
+        const stamp = readStampString(storage.getItem(nsFor(owner, 'model-settings-at')));
+        const action =
+            blocked.has('modelSettings') || blocked.has('calibration')
+                ? 'blocked'
+                : compareStampedScalar(current, parsed.modelSettings, stamp, parsed.modelSettingsUpdatedAt);
+        preview.modelSettings = { action, current, incoming: parsed.modelSettings };
+        if (action === 'blocked') blocked.add('modelSettings');
+    }
+
+    for (const field of ['birthYear', 'modelSettings'] as const) {
+        if (preview[field]?.action !== 'conflict') continue;
+        conflicts.push(field + ' has equal updatedAt (or no reliable stamps) but different content');
+        blocked.add(field);
+    }
+
+    // The mirror cannot independently apply a tuple that lost on validation,
+    // timestamp, or conflict. Retain the calibration consent action for a win.
+    if (blocked.has('modelSettings')) blocked.add('calibration');
+    if (parsed.calibration) {
+        const current = calibrationFrom(context.active);
+        const action = blocked.has('calibration')
+            ? 'blocked'
+            : preview.modelSettings?.action === 'skipped'
+              ? 'skipped'
+              : sameCalibration(current, parsed.calibration)
+                ? 'unchanged'
+                : 'overwrite';
         preview.calibration = { action, current, incoming: parsed.calibration };
-        calibrationPlan = { action };
     }
 
     return {
@@ -1810,7 +1926,6 @@ const planScalars = (
         conflicts,
         weight: weightPlan,
         pkParams: pkPlan,
-        calibration: calibrationPlan,
     };
 };
 
@@ -1966,7 +2081,7 @@ const reconcileBundle = (parsed: ParsedBundle, context: CompleteBackupContext, n
         modes[mode] = { categories, tombstones, writeTombstones };
     }
 
-    const scalarPlan = planScalars(parsed, context, blocked);
+    const scalarPlan = planScalars(parsed, context, blocked, now);
     conflicts.push(...scalarPlan.conflicts);
 
     return {
@@ -1976,7 +2091,7 @@ const reconcileBundle = (parsed: ParsedBundle, context: CompleteBackupContext, n
         modes,
         stats: { added, updated, skipped, removed },
         deletionImpact,
-        scalars: scalarPlan.preview,
+        scalarPlan,
     };
 };
 
@@ -2024,8 +2139,12 @@ export function inspectCompleteBackupBundle(raw: unknown, context: CompleteBacku
         weightUpdatedAt: parsed.weightUpdatedAt,
         pkParams: parsed.pkParams,
         pkParamsUpdatedAt: parsed.pkParamsUpdatedAt,
+        birthYear: parsed.birthYear,
+        birthYearUpdatedAt: parsed.birthYearUpdatedAt,
+        modelSettings: parsed.modelSettings,
+        modelSettingsUpdatedAt: parsed.modelSettingsUpdatedAt,
         deletionImpact: reconciled.deletionImpact,
-        scalars: reconciled.scalars,
+        scalars: reconciled.scalarPlan.preview,
     };
 }
 
@@ -2056,6 +2175,10 @@ export function completeBackupPreviewFingerprint(preview: CompleteBackupPreview)
         weightUpdatedAt: preview.weightUpdatedAt,
         pkParams: preview.pkParams,
         pkParamsUpdatedAt: preview.pkParamsUpdatedAt,
+        birthYear: preview.birthYear,
+        birthYearUpdatedAt: preview.birthYearUpdatedAt,
+        modelSettings: preview.modelSettings,
+        modelSettingsUpdatedAt: preview.modelSettingsUpdatedAt,
         deletionImpact: preview.deletionImpact,
         scalars: preview.scalars,
     });
@@ -2065,6 +2188,34 @@ interface PlannedWrite {
     key: string;
     value: string | null;
 }
+
+const birthYearWrites = (owner: string, value: number | null, stamp: number): PlannedWrite[] => [
+    { key: nsFor(owner, 'birth-year'), value: value === null ? null : String(value) },
+    { key: nsFor(owner, 'birth-year-at'), value: String(stamp) },
+];
+
+const calibrationWrites = (owner: string, calibration: CompleteBackupCalibration): PlannedWrite[] => [
+    { key: nsFor(owner, 'cal-method'), value: calibration.method },
+    { key: nsFor(owner, 'cal-history-mode'), value: calibration.historyMode },
+];
+
+const modelSettingsWrites = (owner: string, settings: ModelSettings, stamp: number): PlannedWrite[] => [
+    ...calibrationWrites(owner, calibrationFrom(settings)),
+    { key: nsFor(owner, 'age-beta'), value: String(settings.ageBeta) },
+    { key: nsFor(owner, 'model-settings-at'), value: String(stamp) },
+];
+
+const legacyCalibrationWrites = (
+    context: CompleteBackupContext,
+    calibration: CompleteBackupCalibration,
+    now: number,
+): PlannedWrite[] => {
+    const { owner, storage, active } = context;
+    const writes = calibrationWrites(owner, calibration);
+    if (hasStoredModelMetadata(storage, owner) && !sameCalibration(calibrationFrom(active), calibration))
+        writes.push({ key: nsFor(owner, 'model-settings-at'), value: String(now) });
+    return writes;
+};
 
 /**
  * Merge the safe categories. Writes are snapshotted before the first write and
@@ -2117,7 +2268,8 @@ export function mergeCompleteBackupBundleToStorage(
         result.modes[mode] = modeResult;
     }
 
-    const scalarPlan = planScalars(parsed, context, new Set(reconciled.blocked));
+    const scalarPlan = reconciled.scalarPlan;
+    const scalars = scalarPlan.preview;
     if (scalarPlan.weight) {
         const key = nsFor(context.owner, 'weight');
         writes.push({ key, value: String(scalarPlan.weight.value) });
@@ -2127,7 +2279,7 @@ export function mergeCompleteBackupBundleToStorage(
         });
         result.weight = scalarPlan.weight.value;
         result.applied.push('weight');
-    } else if (reconciled.scalars.weight?.action === 'skipped') {
+    } else if (scalars.weight?.action === 'skipped') {
         result.skipped.push('weight');
     }
     if (scalarPlan.pkParams) {
@@ -2141,15 +2293,38 @@ export function mergeCompleteBackupBundleToStorage(
         });
         result.pkParams = scalarPlan.pkParams.value;
         result.applied.push('pkParams');
-    } else if (reconciled.scalars.pkParams?.action === 'skipped') {
+    } else if (scalars.pkParams?.action === 'skipped') {
         result.skipped.push('pkParams');
     }
-    if (parsed.calibration && scalarPlan.calibration?.action === 'overwrite') {
-        writes.push({ key: nsFor(context.owner, 'cal-method'), value: parsed.calibration.method });
-        writes.push({ key: nsFor(context.owner, 'cal-history-mode'), value: parsed.calibration.historyMode });
+    if (parsed.birthYear !== undefined && appliesBackupScalar(scalars.birthYear)) {
+        // Even an unstamped clear needs a durable marker so the next export
+        // can distinguish it from a birth year that was never set.
+        writes.push(
+            ...birthYearWrites(context.owner, parsed.birthYear, parsed.birthYearUpdatedAt ?? UNSTAMPED_SCALAR_AT),
+        );
+        result.birthYear = parsed.birthYear;
+        result.applied.push('birthYear');
+    } else if (scalars.birthYear?.action === 'skipped') {
+        result.skipped.push('birthYear');
+    }
+    if (parsed.modelSettings && appliesBackupScalar(scalars.modelSettings)) {
+        writes.push(
+            ...modelSettingsWrites(
+                context.owner,
+                parsed.modelSettings,
+                parsed.modelSettingsUpdatedAt ?? UNSTAMPED_SCALAR_AT,
+            ),
+        );
+        result.modelSettings = parsed.modelSettings;
+        result.applied.push('modelSettings');
+    } else if (scalars.modelSettings?.action === 'skipped') {
+        result.skipped.push('modelSettings');
+    }
+    if (parsed.calibration && scalars.calibration?.action === 'overwrite') {
+        if (!parsed.modelSettings) writes.push(...legacyCalibrationWrites(context, parsed.calibration, now));
         result.calibration = parsed.calibration;
         result.applied.push('calibration');
-    } else if (scalarPlan.calibration?.action === 'blocked') {
+    } else if (scalars.calibration?.action === 'blocked') {
         result.skipped.push('calibration');
     }
 
@@ -2230,6 +2405,8 @@ export interface CompleteBackupReplaceResult {
     modes: Partial<Record<ModeKey, CompleteBackupMode>>;
     weight?: number;
     pkParams?: PKCustomParams | null;
+    birthYear?: number | null;
+    modelSettings?: ModelSettings;
     calibration: CompleteBackupCalibration;
     preferences: PortablePreferences;
 }
@@ -2244,7 +2421,7 @@ export interface CompleteBackupReplaceResult {
  * Records this device holds that the bundle leaves out are tombstoned, as a
  * regular replace import does, or cloud sync would merge them straight back.
  *
- * Scalars the bundle omits are left alone. A supplied weight or PK value
+ * Scalars the bundle omits are left alone. A supplied scalar or settings tuple
  * replaces the local value and is stamped now, as setting it by hand would be,
  * so a newer value in the cloud does not win it back on the next sync; a
  * missing scalar does not mean "clear" in the complete-backup contract.
@@ -2343,9 +2520,18 @@ export function replaceCompleteBackupBundleToStorage(
         result.applied.push('pkParams');
     }
 
-    const calibration = parsed.calibration!;
-    writes.push({ key: nsFor(context.owner, 'cal-method'), value: calibration.method });
-    writes.push({ key: nsFor(context.owner, 'cal-history-mode'), value: calibration.historyMode });
+    if (parsed.birthYear !== undefined) {
+        writes.push(...birthYearWrites(context.owner, parsed.birthYear, now));
+        result.birthYear = parsed.birthYear;
+        result.applied.push('birthYear');
+    }
+    if (parsed.modelSettings) {
+        writes.push(...modelSettingsWrites(context.owner, parsed.modelSettings, now));
+        result.modelSettings = parsed.modelSettings;
+        result.applied.push('modelSettings');
+    } else {
+        writes.push(...legacyCalibrationWrites(context, result.calibration, now));
+    }
     result.applied.push('calibration');
 
     applyReplaceJournal(context.storage, context.owner, writes);

@@ -91,10 +91,13 @@ export const sanitizeModelSettings = (raw: unknown): ModelSettings | null => {
 export const readModelSettingsFromStorage = (
     storage: StorageLike,
     owner: string,
+    { fallbackToLegacyAgeBeta = true }: { fallbackToLegacyAgeBeta?: boolean } = {},
 ): { value: ModelSettings; at: number } | undefined => {
     const method = storage.getItem(nsFor(owner, 'cal-method'));
     const history = storage.getItem(nsFor(owner, 'cal-history-mode'));
-    const ageBeta = storage.getItem(nsFor(owner, 'age-beta')) ?? storage.getItem(LEGACY_AGE_BETA_KEY);
+    const ageBeta =
+        storage.getItem(nsFor(owner, 'age-beta')) ??
+        (fallbackToLegacyAgeBeta ? storage.getItem(LEGACY_AGE_BETA_KEY) : null);
     const at = Number(storage.getItem(nsFor(owner, 'model-settings-at'))) || 0;
     if (method === null && history === null && ageBeta === null && at === 0) return undefined;
     return {

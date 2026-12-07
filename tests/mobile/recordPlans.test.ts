@@ -343,6 +343,60 @@ it('keeps omitted PK overrides but removes explicit null in complete restore', (
     );
 });
 
+it('plans complete age settings replacement with both modes and preferences in one revision-checked batch', () => {
+    const input = context({
+        'hrt-birth-year': '1990',
+        'hrt-birth-year-at': String(now - 1000),
+        'hrt-model-settings-at': String(now - 1000),
+        'hrt-cal-method': 'mipd',
+    });
+    const raw = {
+        ...bundle(),
+        birthYear: null,
+        birthYearUpdatedAt: 2,
+        modelSettings: { calibrationMethod: 'ekf', calibrationHistoryMode: 'forward', ageBeta: true },
+        modelSettingsUpdatedAt: 3,
+    };
+    const before = structuredClone(input);
+    const planned = planCompleteBackup(input, raw, 'replace', now);
+    expect(input).toEqual(before);
+    expect(planned.changes.map(change => [change.namespace, change.expectedRevision])).toEqual([
+        [ns, 7],
+        [PREFERENCES_NAMESPACE, 3],
+    ]);
+    expect(planned.changes[0].removes).toContain('hrt-birth-year');
+    expect(planned.changes[0].puts).toMatchObject({
+        'hrt-events': '[]',
+        'hrt-masc-events': '[]',
+        'hrt-birth-year-at': String(now),
+        'hrt-cal-method': 'ekf',
+        'hrt-cal-history-mode': 'forward',
+        'hrt-age-beta': 'true',
+        'hrt-model-settings-at': String(now),
+    });
+    expect(planned.result.applied.calibration).toEqual({ method: 'ekf', historyMode: 'forward' });
+    expect(planned.changes[1].puts).toMatchObject({ 'app-theme': 'dark', 'hrt-lang': 'zh' });
+});
+
+it('permits old complete v1 backups to omit age metadata without touching those values', () => {
+    const input = context({
+        'hrt-birth-year': '1990',
+        'hrt-birth-year-at': '1234',
+        'hrt-age-beta': 'true',
+        'hrt-model-settings-at': '2345',
+        'hrt-cal-method': 'mipd',
+        'hrt-cal-history-mode': 'retrospective',
+    });
+    for (const strategy of ['merge', 'replace'] as const) {
+        const planned = planCompleteBackup(input, bundle(), strategy, now);
+        expect(planned.result.preview.missing).not.toEqual(expect.arrayContaining(['birthYear', 'modelSettings']));
+        for (const key of ['hrt-birth-year', 'hrt-birth-year-at', 'hrt-age-beta', 'hrt-model-settings-at']) {
+            expect(planned.changes[0].puts).not.toHaveProperty(key);
+            expect(planned.changes[0].removes).not.toContain(key);
+        }
+    }
+});
+
 it('keeps sync omissions separate from explicit clears and preserves model-settings stamps', () => {
     const input = context({ 'hrt-birth-year': '1980', 'hrt-pk-params': '{}', 'hrt-plan': '[]' });
     const state = emptySyncState();

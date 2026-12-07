@@ -16,6 +16,7 @@ import { REPLACE_PARTIAL_MESSAGE } from './replaceJournal';
 import {
     COMPLETE_BACKUP_FORMAT_VERSION,
     PARTIAL_WRITE_MESSAGE,
+    appliesBackupScalar,
     type CompleteBackupAccountMatch,
     type CompleteBackupMergeResult,
     type CompleteBackupPreview,
@@ -104,6 +105,8 @@ export function describeCompleteBackupExportWarning(t: Translate): CompleteBacku
  * a missing translation key.
  */
 export function describeBundlePath(path: string, t: Translate): string {
+    if (path === 'birthYear') return t('age.birth_year');
+    if (path === 'modelSettings') return t('settings.section.model');
     const [first, second] = path.split('.');
     const categoryKey = `import.bundle_cat_${second ?? first}`;
     const category = t(categoryKey);
@@ -145,6 +148,21 @@ const describeRecordChanges = ({ added, updated }: CompleteBackupPreview['stats'
     return t('import.bundle_nothing_new');
 };
 
+const describeAgeSettings = (
+    birthYear: number | null | undefined,
+    ageBeta: boolean | undefined,
+    t: Translate,
+): string[] => {
+    const changes: string[] = [];
+    if (birthYear !== undefined)
+        changes.push(t('age.birth_year') + ' → ' + (birthYear ?? t('settings.age_unset')) + '.');
+    if (ageBeta !== undefined)
+        changes.push(
+            t('settings.age_beta') + ' → ' + t(ageBeta ? 'account.2fa_enabled' : 'account.2fa_disabled') + '.',
+        );
+    return changes;
+};
+
 /**
  * The confirmation shown before a complete bundle is merged, in two or three
  * sentences: when it was made and how many records it brings, what it deletes
@@ -161,6 +179,14 @@ export function describeCompleteBackupPreview(
     ];
     if (preview.stats.removed > 0) sentences.push(countText('import.bundle_will_remove', preview.stats.removed, t));
     if (Object.keys(preview.preferences.values).length > 0) sentences.push(t('import.bundle_preferences'));
+    const { birthYear, modelSettings } = preview.scalars;
+    sentences.push(
+        ...describeAgeSettings(
+            appliesBackupScalar(birthYear) ? birthYear?.incoming : undefined,
+            appliesBackupScalar(modelSettings) ? modelSettings?.incoming.ageBeta : undefined,
+            t,
+        ),
+    );
     if (preview.blocked.length) sentences.push(describeBlockedParts(preview.blocked, t));
     sentences.push(...describeCompleteBackupAccountWarning(user, t, preview.account).lines);
     return joinSentences(sentences);
@@ -192,6 +218,7 @@ export function describeCompleteBackupReplace(
             preview.createdAt ? formatBackupDate(preview.createdAt, lang) : '',
         ),
         t('import.replace_complete_message'),
+        ...describeAgeSettings(preview.birthYear, preview.modelSettings?.ageBeta, t),
         accountLine(resolveCompleteBackupTarget(user), preview.account, 'replace', t),
     ]);
 }

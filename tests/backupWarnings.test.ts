@@ -199,6 +199,29 @@ describe('complete-backup preview copy', () => {
         expect(without).not.toContain('display settings');
     });
 
+    it('shows the age changes the merge confirmation actually authorizes', () => {
+        const incoming = { calibrationMethod: 'ekf', calibrationHistoryMode: 'forward', ageBeta: true } as const;
+        const options = { t: translate('en'), lang: 'en', user: null } as const;
+        const pending = preview({
+            birthYear: null,
+            modelSettings: incoming,
+            scalars: {
+                birthYear: { action: 'updated', current: 1984, incoming: null },
+                modelSettings: { action: 'added', incoming },
+            },
+        });
+        const text = describeCompleteBackupPreview(pending, options);
+        expect(text).toContain('Year of birth → Not set');
+        expect(text).toContain('Age adjustment (beta) → Enabled');
+
+        pending.scalars.birthYear!.action = 'skipped';
+        pending.scalars.modelSettings!.action = 'skipped';
+        expect(describeCompleteBackupPreview(pending, options)).not.toMatch(/Year of birth|Age adjustment/);
+        // Replace explicitly applies the supplied values even if merge would skip them.
+        expect(describeCompleteBackupReplace(pending, options)).toContain('Year of birth → Not set');
+        expect(describeCompleteBackupReplace(pending, options)).toContain('Age adjustment (beta) → Enabled');
+    });
+
     it('reads right for one record and for nothing new', () => {
         const en = (stats: Partial<CompleteBackupPreview['stats']>) =>
             describeCompleteBackupPreview(

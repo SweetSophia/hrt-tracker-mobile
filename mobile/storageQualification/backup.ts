@@ -401,7 +401,10 @@ export async function runBackupQualification(store: RecordStore, owner: string) 
         await replace(controller, exported.bundle);
         check(
             `${alias}NativeImport`,
-            canonical(exportComplete(confirmed(controller)).bundle) === canonical(exported.bundle),
+            canonical(exported.bundle.modelSettings) ===
+                canonical({ calibrationMethod: normalized, calibrationHistoryMode: 'retrospective', ageBeta: true }) &&
+                canonical(exportComplete(confirmed(controller)).bundle) ===
+                    canonical({ ...exported.bundle, modelSettingsUpdatedAt: BACKUP_NOW }),
         );
     }
     return { checks, digest: roundTripDigest };
