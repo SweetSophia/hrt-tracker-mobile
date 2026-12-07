@@ -9,10 +9,16 @@ import { clinicalUnit } from './clinicalUnit';
 import { formatRecordSummary } from './recordDecimal';
 
 const analytes = {
-    estradiol: { unit: 'pg/mL', digits: 1, interpolate: interpolateConcentration_E2 },
-    testosterone: { unit: 'ng/dL', digits: 0, interpolate: interpolateConcentration_T },
-    cyproterone: { unit: 'ng/mL', digits: 1, interpolate: interpolateConcentration_CPA },
+    estradiol: { unit: 'pg/mL', digits: 1, minSpan: 20, interpolate: interpolateConcentration_E2 },
+    testosterone: { unit: 'ng/dL', digits: 0, minSpan: 100, interpolate: interpolateConcentration_T },
+    cyproterone: { unit: 'ng/mL', digits: 1, minSpan: 1, interpolate: interpolateConcentration_CPA },
 } as const;
+
+// Keep stable 24-hour curves from stretching minor drift across the full widget
+// height: the vertical axis spans at least 50% of the window midpoint (or the
+// analyte's clinical floor from ResultChart, whichever is larger), centered at
+// mid-height when the observed range is smaller.
+const MIN_RELATIVE_SPAN = 0.5;
 
 export type WidgetAnalyte = keyof typeof analytes;
 export type HormoneWidgetSource = WidgetAnalyte | 'estradiol-lab' | 'testosterone-lab';
@@ -88,6 +94,12 @@ export function hormoneWidgetSeries(
     });
     if (values.some(value => !Number.isFinite(value) || value < 0)) return [];
     const low = Math.min(...values);
-    const span = Math.max(...values) - low;
-    return hours.map((hour, index) => [(hour - start) / 24, span ? (values[index] - low) / span : 0.5]);
+    const high = Math.max(...values);
+    const mid = (low + high) / 2;
+    const actualSpan = high - low;
+    const minSpan = Math.max(analytes[analyte].minSpan, mid * MIN_RELATIVE_SPAN);
+    return hours.map((hour, index) => {
+        const raw = actualSpan >= minSpan ? (values[index] - low) / actualSpan : 0.5 + (values[index] - mid) / minSpan;
+        return [(hour - start) / 24, Math.min(1, Math.max(0, raw))];
+    });
 }

@@ -344,6 +344,14 @@ public final class HormoneWidgetHostTest {
             HormoneWidgetGraph.description(new JSONArray("[[0,1],[1,0]]")));
         assertEquals(R.string.hormone_widget_history_same,
             HormoneWidgetGraph.description(new JSONArray("[[0,1],[0.5,0],[1,1]]")));
+        assertEquals(R.string.hormone_widget_history_same,
+            HormoneWidgetGraph.description(new JSONArray("[[0,0.505],[1,0.495]]")));
+        assertEquals(R.string.hormone_widget_history_same,
+            HormoneWidgetGraph.description(new JSONArray("[[0,0.495],[1,0.505]]")));
+        assertEquals(R.string.hormone_widget_history_lower,
+            HormoneWidgetGraph.description(new JSONArray("[[0,0.55],[1,0.45]]")));
+        assertEquals(R.string.hormone_widget_history_higher,
+            HormoneWidgetGraph.description(new JSONArray("[[0,0.45],[1,0.55]]")));
     }
 
     @Test public void completedModelWithoutAnEstimateShowsStatusUntilItsRefreshDeadline() throws Exception {
