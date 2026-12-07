@@ -1,5 +1,6 @@
 include ':app'
 include ':native-storage'
+include ':passphrase-lock'
 if (providers.gradleProperty('offlineBeta').isPresent()) {
     include ':capacitor-android', ':capacitor-app'
     project(':capacitor-android').projectDir = file('../node_modules/@capacitor/android/capacitor')

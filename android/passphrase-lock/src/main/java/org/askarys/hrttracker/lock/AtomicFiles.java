@@ -1,0 +1,84 @@
+package org.askarys.hrttracker.lock;
+
+import android.system.ErrnoException;
+import android.system.Os;
+import android.system.OsConstants;
+
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileDescriptor;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.IOException;
+
+final class AtomicFiles {
+    private AtomicFiles() {}
+
+    static byte[] read(File file, int maximum) throws IOException {
+        if (!file.isFile()) {
+            return null;
+        }
+        try (FileInputStream input = new FileInputStream(file);
+                ByteArrayOutputStream output = new ByteArrayOutputStream()) {
+            byte[] buffer = new byte[1024];
+            int count;
+            while ((count = input.read(buffer)) != -1) {
+                if (output.size() > maximum - count) {
+                    throw new IOException("Vault file is too large");
+                }
+                output.write(buffer, 0, count);
+            }
+            return output.toByteArray();
+        }
+    }
+
+    static void replace(File file, byte[] value) throws IOException {
+        File parent = file.getParentFile();
+        if (parent == null) {
+            throw new IOException("Vault path has no parent");
+        }
+        if (!parent.isDirectory() && !parent.mkdirs() && !parent.isDirectory()) {
+            throw new IOException("Cannot create vault directory");
+        }
+        File temporary = File.createTempFile(".pending-", ".vault", parent);
+        try {
+            try (FileOutputStream output = new FileOutputStream(temporary)) {
+                output.write(value);
+                output.getFD().sync();
+            }
+            try {
+                Os.rename(temporary.getAbsolutePath(), file.getAbsolutePath());
+            } catch (ErrnoException error) {
+                throw new IOException("Cannot replace vault file", error);
+            }
+            syncDirectory(parent);
+        } finally {
+            if (temporary.exists() && !temporary.delete()) {
+                // The pending file is harmless and is removed on the next delete.
+            }
+        }
+    }
+
+    static void remove(File file) throws IOException {
+        if (file.exists() && !file.delete()) {
+            throw new IOException("Cannot delete vault file");
+        }
+        File parent = file.getParentFile();
+        if (parent != null && parent.isDirectory()) {
+            syncDirectory(parent);
+        }
+    }
+
+    static void syncDirectory(File directory) throws IOException {
+        try {
+            FileDescriptor descriptor = Os.open(directory.getAbsolutePath(), OsConstants.O_RDONLY, 0);
+            try {
+                Os.fsync(descriptor);
+            } finally {
+                Os.close(descriptor);
+            }
+        } catch (ErrnoException error) {
+            throw new IOException("Cannot sync vault directory", error);
+        }
+    }
+}
