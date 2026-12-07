@@ -254,6 +254,20 @@ final class VaultEnvelope {
         }
     }
 
+    static boolean hasDuress(byte[] envelope) throws VaultException {
+        if (envelope == null || envelope.length != ENVELOPE_LENGTH) {
+            throw new VaultException("Vault envelope has an invalid length");
+        }
+        for (int index = HEADER_BASE_LENGTH + VERIFIER_LENGTH;
+                index < HEADER_BASE_LENGTH + (VERIFIER_LENGTH * 2);
+                index++) {
+            if (envelope[index] != 0) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private static byte[] headerBase(byte[] salt, byte[] nonce, int iterations) {
         ByteBuffer output = ByteBuffer.allocate(HEADER_BASE_LENGTH);
         output.put(MAGIC);

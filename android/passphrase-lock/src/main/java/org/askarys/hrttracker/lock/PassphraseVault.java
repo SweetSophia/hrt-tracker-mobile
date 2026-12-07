@@ -1,0 +1,238 @@
+package org.askarys.hrttracker.lock;
+
+import android.content.Context;
+
+import java.io.IOException;
+import java.security.GeneralSecurityException;
+import java.util.Arrays;
+
+public final class PassphraseVault {
+    private final VaultStore store;
+    private final Kdf kdf;
+    private final RandomSource random;
+    private final int iterations;
+    private WipeTarget wipeTarget;
+    private boolean closed;
+
+    public PassphraseVault(Context context, String id) {
+        this(new FileVaultStore(context, id), new Pbkdf2Sha256(), new SecureRandomSource(),
+                VaultEnvelope.DEFAULT_ITERATIONS);
+    }
+
+    PassphraseVault(VaultStore store, Kdf kdf, RandomSource random, int iterations) {
+        this.store = store;
+        this.kdf = kdf;
+        this.random = random;
+        this.iterations = iterations;
+    }
+
+    public synchronized boolean isConfigured() {
+        return store.exists();
+    }
+
+    public synchronized void setWipeTarget(WipeTarget target) {
+        this.wipeTarget = target;
+    }
+
+    public synchronized void create(char[] passphrase, char[] duress) throws VaultException {
+        ensureOpen();
+        byte[] databaseKey = new byte[VaultEnvelope.KEY_LENGTH];
+        try {
+            random.nextBytes(databaseKey);
+            createWithKey(passphrase, duress, databaseKey);
+        } finally {
+            zero(databaseKey);
+        }
+    }
+
+    public synchronized void createWithKey(char[] passphrase, char[] duress, byte[] databaseKey)
+            throws VaultException {
+        ensureOpen();
+        if (store.exists()) {
+            throw new VaultException("Vault is already configured");
+        }
+        requirePassphrase(passphrase);
+        if (databaseKey == null || databaseKey.length != VaultEnvelope.KEY_LENGTH) {
+            throw new VaultException("Database key must be 32 bytes");
+        }
+        requireWipeTargetForDuress(duress);
+
+        byte[] envelope = null;
+        try {
+            envelope = VaultEnvelope.seal(passphrase, duress, databaseKey, kdf, random, iterations);
+            store.write(envelope);
+        } catch (GeneralSecurityException error) {
+            throw new VaultException("Unable to create vault", error);
+        } catch (IOException error) {
+            throw new VaultException("Unable to store vault", error);
+        } finally {
+            zero(envelope);
+        }
+    }
+
+    public synchronized UnlockedKey unlock(char[] passphrase) throws VaultException {
+        ensureOpen();
+        if (passphrase == null || passphrase.length == 0) {
+            throw new InvalidPassphraseException();
+        }
+        byte[] envelope = null;
+        try {
+            envelope = store.read();
+            if (envelope == null) {
+                throw new VaultException("Vault is not configured");
+            }
+            VaultEnvelope.OpenResult result = VaultEnvelope.open(passphrase, envelope, kdf);
+            if (result.duress) {
+                throw wipeForDuress();
+            }
+            if (result.key == null) {
+                throw new VaultException("Vault did not return a database key");
+            }
+            return new UnlockedKey(result.key);
+        } catch (InvalidPassphraseException error) {
+            throw error;
+        } catch (VaultException error) {
+            throw error;
+        } catch (GeneralSecurityException error) {
+            throw new VaultException("Unable to unlock vault", error);
+        } catch (IOException error) {
+            throw new VaultException("Unable to read vault", error);
+        } finally {
+            zero(envelope);
+        }
+    }
+
+    public synchronized void changePassphrase(char[] current, char[] next) throws VaultException {
+        ensureOpen();
+        byte[] envelope = null;
+        try {
+            envelope = store.read();
+            if (envelope == null) {
+                throw new VaultException("Vault is not configured");
+            }
+            if (VaultEnvelope.hasDuress(envelope)) {
+                throw new VaultException("Duress passphrase must be supplied to change the passphrase");
+            }
+        } catch (IOException error) {
+            throw new VaultException("Unable to read vault", error);
+        } finally {
+            zero(envelope);
+        }
+        changePassphrase(current, next, null);
+    }
+
+    public synchronized void changePassphrase(char[] current, char[] next, char[] duress)
+            throws VaultException {
+        ensureOpen();
+        requirePassphrase(current);
+        requirePassphrase(next);
+        requireWipeTargetForDuress(duress);
+
+        UnlockedKey unlocked = null;
+        byte[] key = null;
+        byte[] envelope = null;
+        try {
+            unlocked = unlock(current);
+            key = unlocked.copyKey();
+            envelope = VaultEnvelope.seal(next, duress, key, kdf, random, iterations);
+            store.write(envelope);
+        } catch (InvalidPassphraseException error) {
+            throw error;
+        } catch (GeneralSecurityException error) {
+            throw new VaultException("Unable to change passphrase", error);
+        } catch (IOException error) {
+            throw new VaultException("Unable to store vault", error);
+        } finally {
+            zero(key);
+            zero(envelope);
+            if (unlocked != null) {
+                unlocked.close();
+            }
+        }
+    }
+
+    public synchronized void disable(char[] current, KeyConsumer consumer) throws VaultException {
+        ensureOpen();
+        requirePassphrase(current);
+        if (consumer == null) {
+            throw new VaultException("Key consumer is required");
+        }
+
+        UnlockedKey unlocked = null;
+        byte[] key = null;
+        try {
+            unlocked = unlock(current);
+            key = unlocked.copyKey();
+            try {
+                consumer.accept(key);
+            } catch (Exception error) {
+                throw new VaultException("Key consumer failed", error);
+            }
+            try {
+                store.delete();
+            } catch (IOException error) {
+                throw new VaultException("Unable to remove vault", error);
+            }
+        } finally {
+            zero(key);
+            if (unlocked != null) {
+                unlocked.close();
+            }
+        }
+    }
+
+    public synchronized void destroy() throws VaultException {
+        ensureOpen();
+        try {
+            store.delete();
+        } catch (IOException error) {
+            throw new VaultException("Unable to remove vault", error);
+        }
+    }
+
+    public synchronized void close() {
+        closed = true;
+        wipeTarget = null;
+    }
+
+    private DuressException wipeForDuress() {
+        DuressException result = new DuressException();
+        try {
+            store.delete();
+        } catch (IOException error) {
+            result.addSuppressed(error);
+        }
+        if (wipeTarget != null) {
+            try {
+                wipeTarget.wipe();
+            } catch (Exception error) {
+                result.addSuppressed(error);
+            }
+        }
+        return result;
+    }
+
+    private void ensureOpen() {
+        if (closed) {
+            throw new IllegalStateException("Vault is closed");
+        }
+    }
+
+    private void requireWipeTargetForDuress(char[] duress) throws VaultException {
+        if (duress != null && duress.length > 0 && wipeTarget == null) {
+            throw new VaultException("Duress passphrase requires a wipe target");
+        }
+    }
+
+    private static void requirePassphrase(char[] passphrase) throws VaultException {
+        if (passphrase == null || passphrase.length == 0) {
+            throw new VaultException("Passphrase is required");
+        }
+    }
+
+    private static void zero(byte[] value) {
+        if (value != null) {
+            Arrays.fill(value, (byte) 0);
+        }
+    }
+}
