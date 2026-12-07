@@ -23,6 +23,7 @@ import {
 } from '../domain/engine';
 import {
     DoseTemplate,
+    MAX_IMPORT_ENTRIES,
     StorageLike,
     loadJSONFromStorage,
     modeKeyFor,
@@ -71,6 +72,40 @@ export interface MergeImportedDataResult {
 }
 
 const otherModeFor = (mode: ModeKey): ModeKey => (mode === 'transmasc' ? 'transfem' : 'transmasc');
+
+function assertUniqueImportIds(records: unknown) {
+    if (!Array.isArray(records)) return;
+    if (records.length > MAX_IMPORT_ENTRIES) throw new Error('Too many entries');
+    const seen = new Set<string>();
+    for (const record of records) {
+        if (typeof record?.id !== 'string') continue; // Older exports can omit the ID.
+        if (seen.has(record.id)) throw new Error('Duplicate record ID');
+        seen.add(record.id);
+    }
+}
+
+function validateLegacyImport(input: unknown) {
+    if (Array.isArray(input)) {
+        assertUniqueImportIds(input);
+        return;
+    }
+    if (!input || typeof input !== 'object') return;
+    type RecordBlock = Partial<Record<RecordKind, unknown>>;
+    const payload = input as RecordBlock & {
+        meta?: { version?: unknown };
+        modes?: Partial<Record<ModeKey, RecordBlock>>;
+    };
+    const version = payload.meta?.version;
+    if (version != null && version !== 1 && version !== 2) throw new Error('Unsupported backup version');
+    const blocks =
+        payload.modes && typeof payload.modes === 'object' ? MODE_KEYS.map(mode => payload.modes?.[mode]) : [payload];
+    for (const block of blocks) {
+        if (!block) continue;
+        assertUniqueImportIds(block.events);
+        assertUniqueImportIds(block.labResults);
+        assertUniqueImportIds(block.doseTemplates);
+    }
+}
 
 /** Mirrors the hook's historical `forgetDeletions`, with storage injected. */
 const forgetTombstones = (
@@ -184,6 +219,7 @@ export function processImportedDataToStorage(
     context: ImportStorageContext,
     { check = false, now }: { check?: boolean; now?: number } = {},
 ): ProcessImportedDataResult {
+    validateLegacyImport(parsed);
     const { storage, owner, mode, active } = context;
     // Only the injected clock is fixed; otherwise each write is stamped when
     // it happens, as the inline code did.
@@ -416,6 +452,7 @@ export function mergeImportedDataToStorage(
     context: ImportStorageContext,
     { now }: { now?: number } = {},
 ): MergeImportedDataResult {
+    validateLegacyImport(parsed);
     const { storage, owner, mode, active } = context;
     const clock = () => now ?? Date.now();
     const otherMode = otherModeFor(mode);
