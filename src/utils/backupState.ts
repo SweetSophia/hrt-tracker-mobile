@@ -63,6 +63,13 @@ export interface ModelSettings {
 /** Before the age beta was per account it lived under this one global key. */
 export const LEGACY_AGE_BETA_KEY = 'app-age-beta';
 
+export const readStoredAgeBeta = (storage: StorageLike, owner: string): boolean | undefined => {
+    const scoped = storage.getItem(nsFor(owner, 'age-beta'));
+    if (scoped !== null) return scoped === 'true';
+    const legacy = storage.getItem(LEGACY_AGE_BETA_KEY);
+    return legacy === 'true' || legacy === 'false' ? legacy === 'true' : undefined;
+};
+
 export const sanitizeModelSettings = (raw: unknown): ModelSettings | null => {
     if (!raw || typeof raw !== 'object') return null;
     const r = raw as Record<string, unknown>;
@@ -94,14 +101,14 @@ export const readModelSettingsFromStorage = (
 ): { value: ModelSettings; at: number } | undefined => {
     const method = storage.getItem(nsFor(owner, 'cal-method'));
     const history = storage.getItem(nsFor(owner, 'cal-history-mode'));
-    const ageBeta = storage.getItem(nsFor(owner, 'age-beta')) ?? storage.getItem(LEGACY_AGE_BETA_KEY);
+    const ageBeta = readStoredAgeBeta(storage, owner);
     const at = Number(storage.getItem(nsFor(owner, 'model-settings-at'))) || 0;
-    if (method === null && history === null && ageBeta === null && at === 0) return undefined;
+    if (method === null && history === null && ageBeta === undefined && at === 0) return undefined;
     return {
         value: {
             calibrationMethod: normalizeCalibrationMethod(method),
             calibrationHistoryMode: history === 'forward' ? 'forward' : 'retrospective',
-            ageBeta: ageBeta === 'true',
+            ageBeta: ageBeta ?? false,
         },
         at: at || 1,
     };

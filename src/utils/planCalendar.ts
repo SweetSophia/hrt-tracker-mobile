@@ -1,10 +1,11 @@
-import { DoseEvent } from '../../logic';
-import { PlanItem, matchesItem, planStatus } from './plan';
+import type { DoseEvent } from '../../logic';
+import { untimedPlanProgress, type PlanItem } from './plan';
 import {
     followingPlanDay,
     handledPlanSlots,
     localPlanDay,
     nextClockSlot,
+    nextUntimedPlanDoseH,
     planAgenda,
     planClockSeries,
     planScheduleOn,
@@ -68,10 +69,7 @@ function fold(line: string): string {
     return parts.join('\r\n ');
 }
 
-const dayStart = (ms: number) => {
-    const d = new Date(ms);
-    return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
-};
+const HOUR_MS = 3_600_000;
 
 /** `days` on from a time by the clock on the wall, so a change to or from
  *  summer time doesn't move the hour: 3.5 days from Monday 09:00 is Thursday
@@ -83,27 +81,6 @@ const later = (d: Date, days: number) => {
     return next;
 };
 
-/** When the first reminder for an item should ring, and at what time of day the rest follow. */
-function firstDose(item: PlanItem, events: DoseEvent[], nowMs: number): Date {
-    const nowH = nowMs / 3600000;
-    const taken = events.filter(e => matchesItem(item, e) && e.timeH <= nowH).map(e => e.timeH * 3600000);
-    const last = taken.length ? Math.max(...taken) : null;
-    // The next dose comes round at the time of day the rhythm brings it to:
-    // the last one's, or twelve hours on for a patch changed every 3.5 days.
-    const due = last !== null ? later(new Date(last), item.everyDays > 1 ? item.everyDays : 0) : null;
-    const status = planStatus(item, events, nowH);
-    const today = dayStart(nowMs);
-    let day: number;
-    if (status.kind === 'due') day = today;
-    else if (status.kind === 'rest') day = dayStart(status.nextH * 3600000);
-    // Taken today: tomorrow, or the day the rhythm comes round to, counted as
-    // the plan counts it.
-    else day = due && item.everyDays > 1 ? dayStart(due.getTime()) : dayStart(today + 25 * 3600000);
-    const first = new Date(day);
-    first.setHours(due ? due.getHours() : 9, due ? due.getMinutes() : 0, 0, 0);
-    return first;
-}
-
 interface CalendarSeries {
     start: string;
     rule?: string;
@@ -112,7 +89,22 @@ interface CalendarSeries {
 }
 
 function untimedSeries(item: PlanItem, events: DoseEvent[], nowMs: number): { start: Date; rule: string }[] {
-    const first = firstDose(item, events, nowMs);
+    const { status, lastDoseH, priorDoseH } = untimedPlanProgress(item, events, nowMs / HOUR_MS);
+    const halfDay = Number.isInteger(item.everyDays * 2) && !Number.isInteger(item.everyDays);
+    const today = localPlanDay(nowMs);
+    let due: Date | undefined;
+    if (lastDoseH !== undefined) {
+        due = halfDay
+            ? new Date(nextUntimedPlanDoseH(item.everyDays, lastDoseH, priorDoseH) * HOUR_MS)
+            : later(new Date(lastDoseH * HOUR_MS), item.everyDays > 1 ? item.everyDays : 0);
+    }
+    let firstDay = today;
+    if (status.kind === 'rest') firstDay = localPlanDay(status.nextH * HOUR_MS);
+    else if (status.kind === 'taken') {
+        firstDay = due && item.everyDays > 1 ? localPlanDay(due.getTime()) : followingPlanDay(today);
+    }
+    const first = new Date(`${firstDay}T00:00:00`);
+    first.setHours(due?.getHours() ?? 9, due?.getMinutes() ?? 0, 0, 0);
     if (item.everyDays <= 1) {
         // Spread the doses around the logged time on the first due day.
         const count = Math.max(1, item.timesPerDay);
@@ -123,11 +115,19 @@ function untimedSeries(item: PlanItem, events: DoseEvent[], nowMs: number): { st
             return { start, rule: 'FREQ=DAILY' };
         });
     }
-    if (Math.abs(item.everyDays * 2 - Math.round(item.everyDays * 2)) < 1e-9 && item.everyDays % 1 !== 0) {
-        const rule = `FREQ=DAILY;INTERVAL=${Math.round(item.everyDays * 2)}`;
+    if (halfDay) {
+        const rule = `FREQ=DAILY;INTERVAL=${item.everyDays * 2}`;
+        // Keep the full precision of an on-time reminder when continuing its pair.
+        // Moving an overdue reminder to today starts a fresh rotation.
+        const pairedStart = due && firstDay === localPlanDay(due.getTime()) ? due : undefined;
+        const secondH = nextUntimedPlanDoseH(
+            item.everyDays,
+            (pairedStart ?? first).getTime() / HOUR_MS,
+            pairedStart ? lastDoseH : undefined,
+        );
         return [
             { start: first, rule },
-            { start: later(first, item.everyDays), rule },
+            { start: new Date(secondH * HOUR_MS), rule },
         ];
     }
     return [{ start: first, rule: `FREQ=DAILY;INTERVAL=${Math.max(1, Math.round(item.everyDays))}` }];

@@ -3,6 +3,7 @@ import type { PlanItem } from './plan';
 
 const DAY_MS = 86_400_000;
 const HOUR_MS = 3_600_000;
+const HALF_DAY_PAIR_TOLERANCE_MS = 4 * HOUR_MS;
 const doseTimeMs = (event: DoseEvent): number => Math.round(event.timeH * HOUR_MS);
 const pad = (n: number) => String(n).padStart(2, '0');
 
@@ -14,8 +15,46 @@ export function localPlanDay(ms: number): string {
 
 const dayNumber = (day: string): number => Date.parse(`${day}T00:00:00Z`) / DAY_MS;
 const dayString = (day: number): string => new Date(day * DAY_MS).toISOString().slice(0, 10);
-export const followingPlanDay = (day: string): string => dayString(dayNumber(day) + 1);
-export const previousPlanDay = (day: string): string => dayString(dayNumber(day) - 1);
+export const shiftPlanDay = (day: string, days: number): string => dayString(dayNumber(day) + days);
+export const followingPlanDay = (day: string): string => shiftPlanDay(day, 1);
+export const previousPlanDay = (day: string): string => shiftPlanDay(day, -1);
+
+/** Advance a day-based plan in local time. Two compatible logs anchor an alternating half-day rhythm. */
+export function nextUntimedPlanDoseH(everyDays: number, lastH: number, priorH?: number): number {
+    const pairDays = everyDays * 2;
+    if (!Number.isInteger(pairDays)) return lastH + everyDays * 24;
+    const wholeDays = Math.floor(everyDays);
+    const halfDay = !Number.isInteger(everyDays);
+    const last = new Date(Math.round(lastH * HOUR_MS));
+    let paired: Date | null = null;
+    if (halfDay && priorH !== undefined) {
+        const prior = new Date(Math.round(priorH * HOUR_MS));
+        const daysApart = dayNumber(localPlanDay(last.getTime())) - dayNumber(localPlanDay(prior.getTime()));
+        const longLeg = wholeDays + 1;
+        // Check the dates as well as the wall-clock gap so the next phase stays on a later day.
+        const offsetChange = (prior.getTimezoneOffset() - last.getTimezoneOffset()) * 60_000;
+        const gapMs = last.getTime() - prior.getTime() + offsetChange;
+        if (
+            (daysApart === wholeDays || daysApart === longLeg) &&
+            gapMs >= wholeDays * DAY_MS - HALF_DAY_PAIR_TOLERANCE_MS &&
+            gapMs <= longLeg * DAY_MS + HALF_DAY_PAIR_TOLERANCE_MS
+        ) {
+            paired = prior;
+        }
+    }
+    const anchor = paired ?? last;
+    return (
+        new Date(
+            anchor.getFullYear(),
+            anchor.getMonth(),
+            anchor.getDate() + (paired ? pairDays : wholeDays),
+            anchor.getHours() + (halfDay && !paired ? 12 : 0),
+            anchor.getMinutes(),
+            anchor.getSeconds(),
+            anchor.getMilliseconds(),
+        ).getTime() / HOUR_MS
+    );
+}
 
 const isPlanDay = (value: unknown): value is string => {
     if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;

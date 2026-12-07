@@ -23,7 +23,7 @@ import {
     type CompleteBackupBundle,
     type CompleteBackupContext,
 } from '../src/utils/backupBundle';
-import { MAX_IMPORT_ENTRIES, modeKeyFor } from '../src/utils/backupState';
+import { MAX_IMPORT_ENTRIES, modeKeyFor, nsFor } from '../src/utils/backupState';
 import {
     TOMBSTONE_MAX_PER_KIND,
     TOMBSTONE_TTL_MS,
@@ -243,6 +243,260 @@ const planningContext = async (store: WebRecordStore): Promise<RecordContext> =>
 };
 
 describe('complete backup bundle data layer', () => {
+    it.each([
+        ['local', 'true', true],
+        ['local', 'false', false],
+        ['synthetic-account', 'true', true],
+        ['synthetic-account', 'false', false],
+    ] as const)('exports the explicit legacy device age flag for %s when it is %s', (owner, legacy, ageBeta) => {
+        const source = new MemoryStorage();
+        const other = owner === 'local' ? 'synthetic-account' : 'local';
+        source.setItem('app-age-beta', legacy);
+        source.setItem(nsFor(owner, 'cal-history-mode'), 'forward');
+        source.setItem(nsFor(other, 'age-beta'), String(!ageBeta));
+        source.setItem(nsFor(other, 'birth-year'), '1999');
+        source.setItem(nsFor(other, 'cal-method'), 'off');
+        source.setItem(nsFor(other, 'model-settings-at'), '9000');
+        const active = { ...activeFrom(new MemoryStorage(), 'transfem'), calibrationHistoryMode: 'forward' } as const;
+        const before = new Map(source.map);
+        const bundle = buildCompleteBackupBundleFromStorage(source, owner, 'transfem', active, CREATED_AT, NOW);
+        expect(bundle.modelSettings).toEqual({ calibrationMethod: 'mipd', calibrationHistoryMode: 'forward', ageBeta });
+        expect(bundle.calibration).toEqual({ method: 'mipd', historyMode: 'forward' });
+        expect(bundle).not.toHaveProperty('birthYear');
+        expect(bundle).not.toHaveProperty('modelSettingsUpdatedAt');
+        expect(source.map).toEqual(before);
+
+        const restored = new MemoryStorage();
+        mergeCompleteBackupBundleToStorage(bundle, { ...context(restored), owner });
+        expect(restored.getItem(nsFor(owner, 'age-beta'))).toBe(legacy);
+        expect(restored.getItem(nsFor(owner, 'model-settings-at'))).toBe('1');
+        expect(restored.getItem(nsFor(other, 'age-beta'))).toBeNull();
+        expect(restored.getItem('app-age-beta')).toBeNull();
+    });
+
+    it('applies the same unstamped precedence to legacy age in export and merge', () => {
+        const target = new MemoryStorage();
+        target.setItem('app-age-beta', 'true');
+        const raw = {
+            ...build(new MemoryStorage()),
+            modelSettings: { calibrationMethod: 'ekf', calibrationHistoryMode: 'forward', ageBeta: false },
+            calibration: { method: 'off', historyMode: 'retrospective' },
+        };
+        const preview = inspectCompleteBackupBundle(raw, context(target));
+        expect(preview.scalars.modelSettings).toMatchObject({ action: 'conflict', current: { ageBeta: true } });
+        expect(preview.scalars.calibration?.action).toBe('blocked');
+        mergeCompleteBackupBundleToStorage(raw, context(target));
+        expect(target.getItem('hrt-age-beta')).toBeNull();
+        expect(target.getItem('hrt-cal-method')).toBeNull();
+        const exported = build(target);
+        expect(exported.modelSettings?.ageBeta).toBe(true);
+        expect(inspectCompleteBackupBundle(exported, context(target)).scalars.modelSettings?.action).toBe('unchanged');
+
+        mergeCompleteBackupBundleToStorage({ ...raw, modelSettingsUpdatedAt: 200 }, context(target));
+        expect(target.getItem('app-age-beta')).toBe('true');
+        expect(build(target)).toMatchObject({
+            modelSettings: { calibrationMethod: 'ekf', calibrationHistoryMode: 'forward', ageBeta: false },
+            modelSettingsUpdatedAt: 200,
+            calibration: { method: 'ekf', historyMode: 'forward' },
+        });
+    });
+
+    it('omits modelSettings when the only legacy age key has no boolean choice', () => {
+        const source = new MemoryStorage();
+        source.setItem('app-age-beta', '');
+        expect(build(source)).not.toHaveProperty('modelSettings');
+    });
+
+    it('round-trips the exporting owner’s birth year and model settings through complete v1 merge', () => {
+        const owner = 'synthetic-owner';
+        const source = new MemoryStorage();
+        source.setItem('hrt-birth-year', '1999');
+        source.setItem('app-age-beta', 'false');
+        for (const [suffix, value] of Object.entries({
+            'birth-year': '1984',
+            'birth-year-at': '1234',
+            'cal-method': 'ekf',
+            'cal-history-mode': 'forward',
+            'age-beta': 'true',
+            'model-settings-at': '2345',
+        })) {
+            source.setItem(nsFor(owner, suffix), value);
+        }
+        const active = { ...activeFrom(source, 'transfem'), calibrationMethod: 'ekf' } as const;
+        const bundle = buildCompleteBackupBundleFromStorage(source, owner, 'transfem', active, CREATED_AT, NOW);
+        const expected = {
+            formatVersion: 1,
+            birthYear: 1984,
+            birthYearUpdatedAt: 1234,
+            modelSettings: { calibrationMethod: 'ekf', calibrationHistoryMode: 'forward', ageBeta: true },
+            modelSettingsUpdatedAt: 2345,
+            calibration: { method: 'ekf', historyMode: 'forward' },
+        };
+        expect(bundle).toMatchObject(expected);
+
+        const target = new MemoryStorage();
+        const result = mergeCompleteBackupBundleToStorage(bundle, context(target));
+        expect(result.applied).toEqual(expect.arrayContaining(['birthYear', 'modelSettings']));
+        expect(build(target)).toMatchObject(expected);
+    });
+
+    it.each([
+        [NOW - 3_000, 'skipped', '1990', 'true', 'mipd', 'retrospective'],
+        [undefined, 'skipped', '1990', 'true', 'mipd', 'retrospective'],
+        [NOW - 2_000, 'conflict', '1990', 'true', 'mipd', 'retrospective'],
+        [NOW - 1_000, 'updated', null, 'false', 'ekf', 'forward'],
+    ] as const)(
+        'uses the timestamp %s for birth year and the whole model tuple',
+        (incomingAt, action, year, ageBeta, method, historyMode) => {
+            const target = new MemoryStorage();
+            const localAt = String(NOW - 2_000);
+            target.setItem('hrt-birth-year', '1990');
+            target.setItem('hrt-birth-year-at', localAt);
+            target.setItem('hrt-age-beta', 'true');
+            target.setItem('hrt-cal-method', 'mipd');
+            target.setItem('hrt-cal-history-mode', 'retrospective');
+            target.setItem('hrt-model-settings-at', localAt);
+            const raw = {
+                ...build(new MemoryStorage()),
+                birthYear: null,
+                birthYearUpdatedAt: incomingAt,
+                modelSettings: { calibrationMethod: 'ekf', calibrationHistoryMode: 'forward', ageBeta: false },
+                modelSettingsUpdatedAt: incomingAt,
+                calibration: { method: 'mipd', historyMode: 'retrospective' },
+            };
+
+            const preview = inspectCompleteBackupBundle(raw, context(target));
+            expect(preview.scalars.birthYear).toMatchObject({ action, current: 1990, incoming: null });
+            expect(preview.scalars.modelSettings?.action).toBe(action);
+            expect(preview.scalars.calibration).toMatchObject({
+                action: action === 'updated' ? 'overwrite' : action === 'conflict' ? 'blocked' : 'skipped',
+                incoming: { method: 'ekf', historyMode: 'forward' },
+            });
+            const result = mergeCompleteBackupBundleToStorage(raw, context(target));
+            expect(target.getItem('hrt-birth-year')).toBe(year);
+            expect(target.getItem('hrt-age-beta')).toBe(ageBeta);
+            expect(target.getItem('hrt-cal-method')).toBe(method);
+            expect(target.getItem('hrt-cal-history-mode')).toBe(historyMode);
+            expect(target.getItem('hrt-birth-year-at')).toBe(action === 'updated' ? String(incomingAt) : localAt);
+            expect(target.getItem('hrt-model-settings-at')).toBe(action === 'updated' ? String(incomingAt) : localAt);
+            if (action === 'updated') {
+                expect(result.birthYear).toBeNull();
+                expect(build(target)).toMatchObject({ birthYear: null, birthYearUpdatedAt: incomingAt });
+            } else if (action === 'skipped') {
+                expect(result.skipped).toEqual(expect.arrayContaining(['birthYear', 'modelSettings', 'calibration']));
+                expect(result.calibration).toBeUndefined();
+            }
+        },
+    );
+
+    it.each([undefined, null])('keeps an explicit birth-year clear with stamp %s distinct from omission', stamp => {
+        const target = new MemoryStorage();
+        expect(build(target)).not.toHaveProperty('birthYear');
+        mergeCompleteBackupBundleToStorage(
+            { ...build(target), birthYear: null, birthYearUpdatedAt: stamp },
+            context(target),
+        );
+        expect(build(target)).toMatchObject({ birthYear: null, birthYearUpdatedAt: 1 });
+    });
+
+    it('blocks an orphan birth-year timestamp in merge and refuses replace', () => {
+        const target = new MemoryStorage();
+        target.setItem('hrt-birth-year', '1984');
+        target.setItem('hrt-birth-year-at', '2345');
+        const raw = {
+            ...build(new MemoryStorage()),
+            birthYearUpdatedAt: NOW - 1_000,
+            weight: 65,
+        };
+        expect(raw).not.toHaveProperty('birthYear');
+        const preview = inspectCompleteBackupBundle(raw, context(target));
+        expect(preview.ok).toBe(true);
+        expect(preview.blocked).toContain('birthYear');
+        expect(preview.issues).toContain('birthYearUpdatedAt requires birthYear');
+
+        const before = new Map(target.map);
+        expect(() => replaceCompleteBackupBundleToStorage(raw, context(target))).toThrow(
+            /Invalid complete backup for replace: birthYear: birthYearUpdatedAt requires birthYear/,
+        );
+        expect(target.map).toEqual(before);
+
+        const merged = mergeCompleteBackupBundleToStorage(raw, context(target));
+        expect(merged.blocked).toContain('birthYear');
+        expect(merged.applied).toContain('weight');
+        expect(target.getItem('hrt-birth-year')).toBe('1984');
+        expect(target.getItem('hrt-birth-year-at')).toBe('2345');
+    });
+
+    it.each([
+        {
+            modelSettings: { calibrationMethod: 'ekf', calibrationHistoryMode: 'forward', ageBeta: false },
+            modelSettingsUpdatedAt: NOW + ALLOWED_CLOCK_SKEW_MS + 1,
+        },
+        { modelSettings: { calibrationMethod: 'ekf', calibrationHistoryMode: 'forward', ageBeta: 'false' } },
+        { modelSettingsUpdatedAt: NOW - 1_000 },
+    ])('blocks malformed age metadata without applying its legacy calibration mirror (%j)', metadata => {
+        const target = new MemoryStorage();
+        target.setItem('hrt-cal-method', 'mipd');
+        const raw = {
+            ...build(new MemoryStorage()),
+            birthYear: '1984',
+            ...metadata,
+            calibration: { method: 'off', historyMode: 'forward' },
+        };
+        const preview = inspectCompleteBackupBundle(raw, context(target));
+        expect(preview.blocked).toEqual(expect.arrayContaining(['birthYear', 'modelSettings', 'calibration']));
+        expect(preview.issues).toEqual(expect.arrayContaining([expect.stringContaining('modelSettings')]));
+        mergeCompleteBackupBundleToStorage(raw, context(target));
+        expect(target.getItem('hrt-cal-method')).toBe('mipd');
+        expect(target.getItem('hrt-age-beta')).toBeNull();
+        expect(target.getItem('hrt-birth-year')).toBeNull();
+        const before = new Map(target.map);
+        expect(() => replaceCompleteBackupBundleToStorage(raw, context(target))).toThrow(/Invalid complete backup/);
+        expect(target.map).toEqual(before);
+    });
+
+    it('binds changes in the age fields and their precedence to the preview fingerprint', () => {
+        const target = new MemoryStorage();
+        const raw = {
+            ...build(target),
+            birthYear: 1984,
+            birthYearUpdatedAt: 1234,
+            modelSettings: { calibrationMethod: 'mipd', calibrationHistoryMode: 'retrospective', ageBeta: true },
+            modelSettingsUpdatedAt: 2345,
+        };
+        const before = completeBackupPreviewFingerprint(inspectCompleteBackupBundle(raw, context(target)));
+        const changedInput = { ...raw, birthYear: null, modelSettingsUpdatedAt: 2346 };
+        expect(completeBackupPreviewFingerprint(inspectCompleteBackupBundle(changedInput, context(target)))).not.toBe(
+            before,
+        );
+        target.setItem('hrt-age-beta', 'false');
+        target.setItem('hrt-model-settings-at', '2346');
+        expect(completeBackupPreviewFingerprint(inspectCompleteBackupBundle(raw, context(target)))).not.toBe(before);
+    });
+
+    it.each([
+        ['merge', 'hrt-age-beta'],
+        ['replace', 'hrt-age-beta'],
+        ['merge', 'app-age-beta'],
+        ['replace', 'app-age-beta'],
+    ] as const)('stamps a legacy calibration change during %s without changing %s', (action, ageKey) => {
+        const target = new MemoryStorage();
+        target.setItem(ageKey, 'true');
+        target.setItem('hrt-birth-year', '1984');
+        if (ageKey === 'hrt-age-beta') target.setItem('hrt-model-settings-at', '2345');
+        const raw = { ...build(new MemoryStorage()), calibration: { method: 'ekf', historyMode: 'forward' } };
+        const apply = action === 'merge' ? mergeCompleteBackupBundleToStorage : replaceCompleteBackupBundleToStorage;
+
+        apply(raw, context(target));
+
+        expect(target.getItem(ageKey)).toBe('true');
+        expect(build(target)).toMatchObject({
+            birthYear: 1984,
+            modelSettings: { calibrationMethod: 'ekf', calibrationHistoryMode: 'forward', ageBeta: true },
+            modelSettingsUpdatedAt: NOW,
+        });
+    });
+
     it('round-trips both modes, all Supply.pack branches, calibration, scalars, and preferences', () => {
         const source = seed();
         const bundle = build(source);

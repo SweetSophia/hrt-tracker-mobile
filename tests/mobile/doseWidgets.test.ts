@@ -7,7 +7,7 @@ import type { RecordContext, RecordPlan } from '../../src/records/snapshot';
 import { reminderDay, scheduleDoseReminders } from '../../src/utils/doseReminders';
 import { draftToItem, freshDraft, planEvent, type PlanItem } from '../../src/utils/plan';
 import { followingPlanDay, localPlanDay, planAgenda } from '../../src/utils/planOccurrences';
-import { quickLogSlot } from '../../src/utils/quickDoseWidget';
+import { quickLogProgress, quickLogProjection, quickLogSlot } from '../../src/utils/quickDoseWidget';
 import { widgetItems, widgetKey, type WidgetMutation } from '../../src/utils/doseWidgets';
 
 const day = '2026-03-05';
@@ -58,6 +58,26 @@ function quickLog(before: RecordContext, item: PlanItem, now: number): WidgetMut
 }
 
 describe('untimed Quick Log widgets', () => {
+    it('projects both prior doses when a half-day log is slightly early', () => {
+        const time = (local: string) => new Date(local).getTime();
+        const item = draftToItem({ ...freshDraft(Route.oral, Ester.E2), freq: 'e1.5' }, 'rotation')!;
+        const events = [
+            planEvent(item, 'one', time('2026-03-28T08:00:20')),
+            planEvent(item, 'two', time('2026-03-29T08:00')),
+        ];
+        const now = time('2026-03-30T08:00');
+        const nextAt = time('2026-03-31T00:00');
+        expect(quickLogProgress(item, events, now)).toEqual({ state: 'rest', nextAt });
+        expect(quickLogProjection(item, events, now, 7)).toMatchObject({
+            version: 3,
+            revision: 7,
+            states: [
+                { at: time('2026-03-30T00:00'), state: 'rest' },
+                { at: nextAt, state: 'ready' },
+            ],
+        });
+    });
+
     it('offers an untimed plan, logs the actual time once and undoes only its unchanged record', () => {
         const now = at('19:00');
         const item = draftToItem({ ...freshDraft(Route.oral, Ester.E2), freq: 'd1' }, 'untimed', undefined, now)!;
@@ -66,7 +86,7 @@ describe('untimed Quick Log widgets', () => {
         expect(tile).toMatchObject({
             key: widgetKey('transfem', item),
             times: [],
-            quickLog: { revision: 1, states: [{ at: at('00:00'), state: 'ready' }] },
+            quickLog: { version: 3, revision: 1, states: [{ at: at('00:00'), state: 'ready' }] },
         });
 
         const tap = quickLog(before, item, now);
@@ -407,6 +427,7 @@ describe('scheduled dose widgets', () => {
             ['08:00', '20:00'],
             ['08:00', '20:00'],
         ]);
+        expect(items[0]).not.toHaveProperty('quickLog');
         expect(new Set(items.map(i => i.key)).size).toBe(2);
         expect(widgetKey('transmasc', pill)).not.toBe(key);
         expect(widgetKey('transfem', { ...pill, ester: Ester.CPA })).not.toBe(key);

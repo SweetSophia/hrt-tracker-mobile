@@ -76,7 +76,8 @@ const NumberPart: React.FC<NumberPartProps> = ({
     };
     const commit = (text: string) => {
         const n = parseInt(text, 10);
-        if (!Number.isNaN(n)) onChange(Math.max(min, Math.min(max, n)));
+        const next = Math.max(min, Math.min(max, n));
+        if (Number.isFinite(next) && next !== value) onChange(next);
         updateDraft(null);
     };
     // Left half typed: an hour or a minute is a number already ("5"), but a
@@ -193,7 +194,8 @@ const DateTimePicker: React.FC<DateTimePickerProps> = ({
     const firstYear = Math.min(MIN_YEAR, selectedDate.getFullYear());
 
     const apply = (next: Date) => {
-        next.setSeconds(0, 0);
+        // Trim subminute precision on the instant so a repeated local hour keeps its offset.
+        next.setTime(next.getTime() - next.getSeconds() * 1000 - next.getMilliseconds());
         setSelectedDate(next);
         // Inline, each change goes straight into the form; closing stays the
         // caller's.
@@ -202,7 +204,9 @@ const DateTimePicker: React.FC<DateTimePickerProps> = ({
 
     const pickDay = (year: number, month: number, day: number) => {
         const next = new Date(selectedDate);
-        next.setFullYear(year, month, day);
+        if (next.getFullYear() !== year || next.getMonth() !== month || next.getDate() !== day) {
+            next.setFullYear(year, month, day);
+        }
         setView({ year, month });
         setInkKey(k => k + 1);
         apply(next);

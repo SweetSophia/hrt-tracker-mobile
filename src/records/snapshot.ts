@@ -1,5 +1,5 @@
 import type { StoreChange, StoreSnapshots } from '../platform/contracts';
-import type { StorageLike } from '../utils/backupState';
+import { LEGACY_AGE_BETA_KEY, type StorageLike } from '../utils/backupState';
 import { REPLACE_JOURNAL_KEY } from '../utils/replaceJournal';
 import { allowedKeys, namespacesFor, validateSnapshot, type RecordScope } from './scope';
 
@@ -37,6 +37,9 @@ export function planRecordOperation<T>(context: RecordContext, operation: (stora
     };
     const result = operation({
         getItem(key) {
+            // Backup helpers also read older browser storage. Confirmed snapshots
+            // only carry the age preference already assigned to this owner.
+            if (key === LEGACY_AGE_BETA_KEY) return null;
             check(key);
             return values.get(key) ?? null;
         },

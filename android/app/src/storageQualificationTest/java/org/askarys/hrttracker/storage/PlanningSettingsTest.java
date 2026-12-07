@@ -111,7 +111,7 @@ public final class PlanningSettingsTest {
         }
     }
     private static void switchMode(ActivityScenario<MainActivity> a,String label) throws Exception {
-        button(a,"Settings");if("true".equals(js(a,nodes("General",true)+".length===1")))button(a,"General",true);
+        button(a,"Settings");button(a,"General",true);
         button(a,"HRT mode",true);button(a,label,true);
         waitFor(a,nodes(label,true)+"[0]?.getAttribute('aria-pressed')==='true'");
     }
@@ -176,7 +176,7 @@ public final class PlanningSettingsTest {
                 numeric(a,0,fem?"4.25":"60");button(a,"Next");button(a,"Weekly");button(a,"Add");
                 waitFor(a,nodes("Add a drug",false)+".length===1");JSONObject afterPlan=state(a);
                 assertEquals(1,mode(afterPlan,name).getJSONArray("plan").length());onlyTargetChanged(before,afterPlan,name,"plan");
-                button(a,"Settings");if("true".equals(js(a,nodes("General",true)+".length===1")))button(a,"General",true);
+                button(a,"Settings");button(a,"General",true);
                 button(a,"Supplies",true);button(a,"Add supply");supplyDrug(a,fem?"Estradiol valerate":"Testosterone cypionate");
                 waitFor(a,"[...document.querySelectorAll('input[type=number]')].filter(n=>n.getClientRects().length&&!n.closest('[inert],[hidden]')).length===3");
                 numeric(a,0,"5");numeric(a,1,fem?"20":"100");numeric(a,2,fem?"2":"3");button(a,"Add");
@@ -219,7 +219,7 @@ public final class PlanningSettingsTest {
                 boolean fem=name.equals("transfem");String drug=fem?"estradiol valerate":"testosterone cypionate";
                 switchMode(a,fem?"Feminizing HRT":"Masculinizing HRT");button(a,"Overview");button(a,"Medication plan");
                 waitFor(a,nodes(fem?"4.25 mg":"60 mg",true)+".length===1");
-                button(a,"Settings");if("true".equals(js(a,nodes("General",true)+".length===1")))button(a,"General",true);
+                button(a,"Settings");button(a,"General",true);
                 button(a,"Supplies",true);supplyRowControls(a,drug);
                 saved(state(a));expected(a);
             }

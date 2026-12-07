@@ -15,10 +15,12 @@ import {
     handledPlanSlots,
     localPlanDay,
     matchPlanDoses,
+    nextUntimedPlanDoseH,
     planAgenda,
     planOccurrencesOn,
 } from '../src/utils/planOccurrences';
 import { planToCalendar } from '../src/utils/planCalendar';
+import { quickLogProgress } from '../src/utils/quickDoseWidget';
 import { adherenceOf, dosesAhead } from '../src/utils/regimen';
 
 const initialTimezone = process.env.TZ;
@@ -215,6 +217,7 @@ describe('timed medication plan', () => {
 
             expect(untimedPlanProgress(item, [carried], logged)).toEqual({
                 status: { kind: 'rest', nextH, yesterday: false },
+                lastDoseH: carried.timeH,
             });
             expect(planStatus(item, [carried], clock('2026-03-30', '00:01'))).toMatchObject({
                 kind: 'rest',
@@ -223,6 +226,8 @@ describe('timed medication plan', () => {
             expect(untimedPlanProgress(item, [carried, earlierUntimed], logged)).toEqual({
                 status: { kind: 'taken' },
                 latestToday: earlierUntimed,
+                lastDoseH: carried.timeH,
+                priorDoseH: earlierUntimed.timeH,
             });
         });
 
@@ -483,6 +488,171 @@ describe('timed medication plan', () => {
             clock('2026-03-03', '19:30'),
             clock('2026-03-04', '07:15'),
             clock('2026-03-04', '19:30'),
+        ]);
+    });
+
+    it('projects an untimed half-day plan on the same local dose days as Overview and Quick Log', () => {
+        process.env.TZ = 'Europe/Berlin';
+        const from = clock('2026-03-30', '12:00');
+        const item = draftToItem({ ...oral, freq: 'e1.5' }, 'rotation')!;
+        const events = [
+            planEvent(item, 'one', at('2026-03-28', '08:00')),
+            planEvent(item, 'two', at('2026-03-29', '08:00')),
+        ];
+        const regimens = regimensFromPlan([item], events, from);
+        expect(dosesAhead(regimens, from, clock('2026-03-30', '23:59'))).toEqual([]);
+        expect(regimens[0].nextH).toBe(clock('2026-03-31', '08:00'));
+        expect(dosesAhead(regimens, from, clock('2026-04-03', '12:00')).map(dose => dose.timeH)).toEqual([
+            clock('2026-03-31', '08:00'),
+            clock('2026-04-01', '08:00'),
+            clock('2026-04-03', '08:00'),
+        ]);
+    });
+
+    it.each([
+        ['08:00', '2026-03-29', '2026-03-29', ['20260331T080000', '20260401T080000']],
+        ['08:00', '2026-03-29', '2026-03-30', ['20260331T080000', '20260401T080000']],
+        ['21:00', '2026-03-30', '2026-03-30', ['20260331T210000', '20260402T080000']],
+    ])(
+        'exports both recurring calendar dates after a %s dose and a dose on %s, from %s',
+        (priorTime, lastDay, from, expected) => {
+            process.env.TZ = 'Europe/Berlin';
+            const item = draftToItem({ ...oral, freq: 'e1.5' }, 'rotation')!;
+            const events = [
+                planEvent(item, 'one', at('2026-03-28', priorTime)),
+                planEvent(item, 'two', at(lastDay, '08:00')),
+            ];
+            const ics = planToCalendar([item], events, { title: () => 'Medicine', note: 'Plan' }, at(from, '12:00'));
+
+            expect(ics.match(/(?<=DTSTART:)\w+/g)).toEqual(expected);
+            expect(ics.match(/RRULE:FREQ=DAILY;INTERVAL=3/g)).toHaveLength(2);
+        },
+    );
+
+    it.each([
+        ['e1.5', '2026-03-28T08:00', '2026-03-30T20:00', '2026-04-01T08:00', '2026-04-02T20:00'],
+        ['e1.5', '2026-03-28T00:05', '2026-03-30T23:55', '2026-04-01T11:55', '2026-04-02T23:55'],
+        ['e3.5', '2026-03-24T08:00', '2026-03-28T20:00', '2026-04-01T08:00', '2026-04-04T20:00'],
+    ])('restarts an untimed %s cadence after a late dose at %s / %s', (freq, prior, last, next, second) => {
+        process.env.TZ = 'Europe/Berlin';
+        const item = draftToItem({ ...oral, freq }, 'late-rotation')!;
+        const events = [
+            planEvent(item, 'prior', new Date(prior).getTime()),
+            planEvent(item, 'late', new Date(last).getTime()),
+        ];
+        const now = at('2026-03-31', '07:00');
+        const nextDay = next.slice(0, 10);
+        const nextH = new Date(next).getTime() / 3600000;
+        const secondH = new Date(second).getTime() / 3600000;
+        expect(nextUntimedPlanDoseH(item.everyDays, events[1].timeH, events[0].timeH)).toBe(nextH);
+        expect(planStatus(item, events, now / 3600000)).toMatchObject({
+            kind: 'rest',
+            nextH: clock(nextDay, '00:00'),
+        });
+        expect(quickLogProgress(item, events, now)).toEqual({ state: 'rest', nextAt: at(nextDay, '00:00') });
+        const forecast = regimensFromPlan([item], events, now / 3600000);
+        expect(dosesAhead(forecast, now / 3600000, secondH + 1).map(event => event.timeH)).toEqual([nextH, secondH]);
+        const calendar = planToCalendar([item], events, { title: () => 'Medicine', note: 'Plan' }, now);
+        expect(calendar.match(/(?<=DTSTART:)\w+/g)).toEqual(
+            [next, second].map(value => value.replace(/[-:]/g, '') + '00'),
+        );
+    });
+
+    it('keeps a two-day civil leg even when the fall DST change adds an elapsed hour', () => {
+        process.env.TZ = 'Europe/Berlin';
+        const prior = clock('2026-10-24', '08:00');
+        const last = clock('2026-10-26', '08:00');
+        expect(last - prior).toBe(49);
+        expect(nextUntimedPlanDoseH(1.5, last, prior)).toBe(clock('2026-10-27', '08:00'));
+    });
+
+    it.each([
+        ['2026-03-23T08:00:10', '2026-03-26T07:59:50', '2026-03-29', '2026-03-30T08:00:10', '2026-04-02T07:59:50'],
+        ['2026-03-23T08:00', '2026-03-26T07:45', '2026-03-29', '2026-03-30T08:00', '2026-04-02T07:45'],
+        ['2026-03-26T08:00', '2026-03-30T08:15', '2026-04-01', '2026-04-02T08:00', '2026-04-06T08:15'],
+    ])('keeps both phases of a twice-weekly patch after logs at %s and %s', (prior, last, from, next, second) => {
+        process.env.TZ = 'Europe/Berlin';
+        const item = draftToItem({ ...freshDraft(Route.patchApply, Ester.E2), freq: 'e3.5' }, 'rotation')!;
+        const events = [
+            planEvent(item, 'prior', new Date(prior).getTime()),
+            planEvent(item, 'latest', new Date(last).getTime()),
+        ];
+        const now = at(from, '12:00');
+        const nowH = now / 3600000;
+        const nextDay = next.slice(0, 10);
+        const nextH = new Date(next).getTime() / 3600000;
+        const secondH = new Date(second).getTime() / 3600000;
+
+        expect(nextUntimedPlanDoseH(item.everyDays, events[1].timeH, events[0].timeH)).toBe(nextH);
+        expect(planStatus(item, events, nowH)).toMatchObject({ kind: 'rest', nextH: clock(nextDay, '00:00') });
+        expect(quickLogProgress(item, events, now)).toEqual({ state: 'rest', nextAt: at(nextDay, '00:00') });
+        expect(dosesAhead(regimensFromPlan([item], events, nowH), nowH, secondH + 1).map(event => event.timeH)).toEqual(
+            [nextH, secondH],
+        );
+        const calendar = planToCalendar([item], events, { title: () => 'Medicine', note: 'Plan' }, now);
+        expect(calendar.match(/(?<=DTSTART:)\w+/g)).toEqual(
+            [next, second].map(value => value.slice(0, 16).replace(/[-:]/g, '') + '00'),
+        );
+        expect(calendar.match(/RRULE:FREQ=DAILY;INTERVAL=7/g)).toHaveLength(2);
+    });
+
+    it.each([
+        ['2026-03-28T08:00:30', '2026-03-29T08:00:10', '2026-03-31T08:00:30'],
+        ['2026-03-28T08:00:19.584', '2026-03-30T08:00:19.585', '2026-03-31T08:00:19.584'],
+        ['2026-03-28T08:00', '2026-03-30T08:05', '2026-03-31T08:00'],
+        ['2026-10-24T08:00', '2026-10-26T08:10', '2026-10-27T08:00'],
+        ['2026-03-28T08:00', '2026-03-30T12:00', '2026-03-31T08:00'],
+    ])('pairs one-and-a-half-day logs with clock variation at %s and %s', (prior, last, next) => {
+        process.env.TZ = 'Europe/Berlin';
+        const hours = (value: string) => new Date(value).getTime() / 3600000;
+        expect(nextUntimedPlanDoseH(1.5, hours(last), hours(prior))).toBe(hours(next));
+    });
+
+    it.each([
+        ['2026-03-28T23:00', '2026-03-29T01:00', '2026-03-30T13:00'],
+        ['2026-03-28T23:00', '2026-03-31T01:00', '2026-04-01T13:00'],
+        ['2026-03-28T08:00', '2026-03-30T12:00:00.001', '2026-04-01T00:00:00.001'],
+    ])('restarts one-and-a-half-day rhythms outside the date or clock window at %s and %s', (prior, last, next) => {
+        process.env.TZ = 'Europe/Berlin';
+        const hours = (value: string) => new Date(value).getTime() / 3600000;
+        expect(nextUntimedPlanDoseH(1.5, hours(last), hours(prior))).toBe(hours(next));
+    });
+
+    it('keeps both phases when exporting a paired cadence logged with seconds', () => {
+        process.env.TZ = 'Europe/Berlin';
+        const item = draftToItem({ ...oral, freq: 'e1.5' }, 'rotation')!;
+        const events = ['2026-03-28T08:00:19.584', '2026-03-30T08:00:19.584'].map(value =>
+            planEvent(item, value, new Date(value).getTime()),
+        );
+        const calendar = planToCalendar(
+            [item],
+            events,
+            { title: () => 'Medicine', note: 'Plan' },
+            at('2026-03-30', '12:00'),
+        );
+        expect(calendar.match(/(?<=DTSTART:)\w+/g)).toEqual(['20260331T080000', '20260402T080000']);
+    });
+
+    it.each([
+        ['e1.5', ['2026-03-28T08:00'], '2026-03-30', ['20260330T200000', '20260401T080000']],
+        ['e1.5', ['2026-03-28T21:00', '2026-03-30T08:00'], '2026-04-01', ['20260401T210000', '20260403T090000']],
+        ['e1.5', ['2026-03-28T08:00', '2026-03-30T08:00'], '2026-04-01', ['20260401T080000', '20260402T200000']],
+        ['e3.5', ['2026-03-23T08:00'], '2026-03-27', ['20260327T200000', '20260331T080000']],
+    ])('anchors an overdue %s calendar to the new first reminder for %j on %s', (freq, recorded, from, expected) => {
+        process.env.TZ = 'Europe/Berlin';
+        const item = draftToItem({ ...oral, freq }, 'overdue-rotation')!;
+        const events = recorded.map(value => planEvent(item, value, new Date(value).getTime()));
+        const calendar = planToCalendar([item], events, { title: () => 'Medicine', note: 'Plan' }, at(from, '12:00'));
+        expect(calendar.match(/(?<=DTSTART:)\w+/g)).toEqual(expected);
+        expect(calendar.match(new RegExp(`RRULE:FREQ=DAILY;INTERVAL=${item.everyDays * 2}`, 'g'))).toHaveLength(2);
+    });
+
+    it('starts a planned rotation from a future recorded dose when there is no past dose', () => {
+        const from = clock('2026-03-30', '04:00');
+        const item = draftToItem({ ...oral, freq: 'e1.5' }, 'rotation')!;
+        const regimen = regimensFromPlan([item], [planEvent(item, 'future', at('2026-03-30', '08:00'))], from);
+        expect(dosesAhead(regimen, from, clock('2026-04-01', '12:00')).map(dose => dose.timeH)).toEqual([
+            clock('2026-03-31', '20:00'),
         ]);
     });
 

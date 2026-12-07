@@ -1,4 +1,14 @@
-import { DOSE_MG_MAX, DoseEvent, Ester, ExtraKey, GNRH_AGONISTS, Route, isDrugCode } from '../domain/engine';
+import {
+    DOSE_MG_MAX,
+    DoseEvent,
+    Ester,
+    ExtraKey,
+    GNRH_AGONISTS,
+    Route,
+    isDrugCode,
+    sublingualHoldFromTheta,
+    sublingualThetaFromHold,
+} from '../domain/engine';
 import { cleanDoseMG } from './cleanDose';
 import { Regimen, hormoneOf, lapseH } from './regimen';
 import {
@@ -6,9 +16,11 @@ import {
     handledPlanSlots,
     localPlanDay,
     nextPlanOccurrence,
+    nextUntimedPlanDoseH,
     planAgenda,
     planClockCount,
     planScheduleOn,
+    previousPlanDay,
     readPlanOutcomes,
     readPlanSchedule,
     readWidgetUndoReceipt,
@@ -78,8 +90,8 @@ export const MAX_TIMES_PER_DAY = 8;
 
 /**
  * The rhythm a key stands for: one of the presets, or one typed in on the
- * plan ("e4" every 4 days, "d5" five times a day). A typed rhythm is a whole
- * number, so a dose day is always a calendar day; a value saved before or
+ * plan ("e4" every 4 days, "e1.5" every 1.5 days, "d5" five times a day).
+ * A typed gap advances in half days. A value saved before or
  * imported (4.123456) is read as it is, not rounded, so opening and saving an
  * item never changes it. Anything else, including the marker a half-typed
  * custom field leaves, is no rhythm at all.
@@ -104,15 +116,14 @@ export const parseFrequency = (key: string): Frequency | null => {
 export const isPresetFrequency = (key: string) => FREQUENCIES.some(f => f.key === key);
 
 /**
- * Where "another rhythm" starts when it's opened: from the rhythm chosen so
- * far, as a whole number, so switching to it changes as little as possible.
+ * Where "another rhythm" starts when it's opened: from the rhythm chosen so far.
  * From once a day it starts on every 4 days, the gap people most often ask
  * the list for.
  */
 export const customSeed = (key: string): string => {
     const f = parseFrequency(key);
     if (f && f.timesPerDay > 1) return `d${f.timesPerDay}`;
-    if (f && f.everyDays > 1) return `e${Math.max(2, Math.round(f.everyDays))}`;
+    if (f && f.everyDays > 1) return `e${f.everyDays}`;
     return 'e4';
 };
 
@@ -164,6 +175,10 @@ export interface PlanDraft {
     dose: string;
     freq: string;
     slTier: number;
+    /** A custom sublingual hold in minutes, or null for a preset tier. */
+    slHold: number | null;
+    /** The hold shown when an existing custom plan was opened. */
+    initialSlHold?: number;
     /** Index into GEL_SITE_ORDER. */
     gelSite: number;
     clockTimes?: string[];
@@ -176,6 +191,7 @@ export const freshDraft = (route: Route, ester: Ester): PlanDraft => ({
     route,
     ester,
     slTier: 2,
+    slHold: null,
     gelSite: 0,
     ...usualFor(route, ester),
 });
@@ -193,6 +209,21 @@ export function patchPlanDraft(draft: PlanDraft, patch: Partial<PlanDraft>): Pla
 
 /** Whether the amount typed is one a plan can hold. */
 export const draftDoseOk = (d: Pick<PlanDraft, 'dose'>) => parseFloat(d.dose) > 0;
+
+export const SL_HOLD_MIN = 1;
+export const SL_HOLD_MAX = 60;
+export const draftHoldOk = (d: Pick<PlanDraft, 'route' | 'slHold'>) =>
+    d.route !== Route.sublingual ||
+    d.slHold === null ||
+    (Number.isFinite(d.slHold) && d.slHold >= SL_HOLD_MIN && d.slHold <= SL_HOLD_MAX);
+
+export function draftSublingualExtras(d: PlanDraft, original?: PlanItem): PlanItem['extras'] {
+    if (d.slHold === null) return { [ExtraKey.sublingualTier]: d.slTier };
+    const stored = original?.extras[ExtraKey.sublingualTheta];
+    if (stored !== undefined && Number.isFinite(stored) && d.initialSlHold === d.slHold)
+        return { [ExtraKey.sublingualTheta]: stored };
+    return { [ExtraKey.sublingualTheta]: sublingualThetaFromHold(d.slHold) };
+}
 
 /**
  * A patch plan saved by an import or an older version can carry its own
@@ -216,14 +247,14 @@ const preservedPatchExtras = (
 export const draftToItem = (d: PlanDraft, id: string, original?: PlanItem, nowMs = Date.now()): PlanItem | null => {
     const dose = parseFloat(d.dose);
     const f = parseFrequency(d.freq);
-    if (!(dose > 0) || !f) return null;
+    if (!(dose > 0) || !f || !draftHoldOk(d)) return null;
     const schedule = revisePlanSchedule(f, d.clockTimes, d.firstDay, original?.schedule, nowMs);
     if (schedule === null) return null;
     const isPatch = d.route === Route.patchApply;
     const extras: PlanItem['extras'] = isPatch
         ? { [ExtraKey.releaseRateUGPerDay]: dose, [ExtraKey.patchWearH]: f.everyDays * 24 }
         : d.route === Route.sublingual
-          ? { [ExtraKey.sublingualTier]: d.slTier }
+          ? draftSublingualExtras(d, original)
           : d.route === Route.gel
             ? { [ExtraKey.gelSite]: d.gelSite }
             : {};
@@ -246,6 +277,11 @@ export const draftToItem = (d: PlanDraft, id: string, original?: PlanItem, nowMs
 
 export const itemToDraft = (i: PlanItem): PlanDraft => {
     const latest = i.schedule?.[i.schedule.length - 1];
+    const theta = i.extras[ExtraKey.sublingualTheta];
+    const slHold =
+        i.route === Route.sublingual && theta !== undefined && Number.isFinite(theta)
+            ? sublingualHoldFromTheta(theta)
+            : null;
     return {
         route: i.route,
         ester: i.ester,
@@ -254,6 +290,8 @@ export const itemToDraft = (i: PlanItem): PlanDraft => {
         ),
         freq: frequencyKey(i),
         slTier: i.extras[ExtraKey.sublingualTier] ?? 2,
+        slHold,
+        ...(slHold !== null ? { initialSlHold: slHold } : {}),
         gelSite: i.extras[ExtraKey.gelSite] ?? 0,
         ...(latest?.clockTimes.length ? { clockTimes: [...latest.clockTimes] } : {}),
         ...(i.replacePreviousPatch === true ? { replacePreviousPatch: true } : {}),
@@ -350,7 +388,7 @@ export function untimedPlanProgress(
     events: DoseEvent[],
     nowH: number,
     agenda?: ReturnType<typeof planAgenda>,
-): { status: PlanStatus; latestToday?: DoseEvent } {
+): { status: PlanStatus; latestToday?: DoseEvent; lastDoseH?: number; priorDoseH?: number } {
     const nowMs = nowH * 3600000;
     const day = localPlanDay(nowMs);
     const active = planScheduleOn(item.schedule, day);
@@ -363,26 +401,41 @@ export function untimedPlanProgress(
     const todayH = dayStartH(nowH);
     let done = 0;
     let last: DoseEvent | undefined;
+    let prior: DoseEvent | undefined;
     let latestToday: DoseEvent | undefined;
     for (const event of events) {
         if (!matchesItem(item, event) || !(event.timeH <= nowH)) continue;
         // A carried dose anchors the interval, and its timed row owns the progress and edit actions.
-        if (!last || event.timeH > last.timeH) last = event;
+        if (!last || event.timeH > last.timeH) {
+            prior = last;
+            last = event;
+        } else if (!prior || event.timeH > prior.timeH) {
+            prior = event;
+        }
         if (event.timeH < todayH || carriedDoseIds.has(event.id)) continue;
         done++;
         if (!latestToday || event.timeH > latestToday.timeH) latestToday = event;
     }
 
+    let status: PlanStatus;
     if (rhythm.everyDays <= 1) {
-        const status: PlanStatus =
-            done >= rhythm.timesPerDay ? { kind: 'taken' } : { kind: 'due', done, total: rhythm.timesPerDay };
-        return { status, latestToday };
+        status = done >= rhythm.timesPerDay ? { kind: 'taken' } : { kind: 'due', done, total: rhythm.timesPerDay };
+    } else if (latestToday) {
+        status = { kind: 'taken' };
+    } else if (last) {
+        const nextDayH = dayStartH(nextUntimedPlanDoseH(rhythm.everyDays, last.timeH, prior?.timeH));
+        status =
+            todayH >= nextDayH
+                ? { kind: 'due', done: 0, total: 1 }
+                : {
+                      kind: 'rest',
+                      nextH: nextDayH,
+                      yesterday: localPlanDay(last.timeH * 3600000) === previousPlanDay(day),
+                  };
+    } else {
+        status = { kind: 'due', done: 0, total: 1 };
     }
-    if (latestToday) return { status: { kind: 'taken' }, latestToday };
-    if (!last) return { status: { kind: 'due', done: 0, total: 1 } };
-    const nextDayH = dayStartH(last.timeH + rhythm.everyDays * 24);
-    if (todayH >= nextDayH) return { status: { kind: 'due', done: 0, total: 1 } };
-    return { status: { kind: 'rest', nextH: nextDayH, yesterday: last.timeH < todayH && last.timeH >= todayH - 24 } };
+    return { status, latestToday, lastDoseH: last?.timeH, priorDoseH: prior?.timeH };
 }
 
 /** A patch can be recorded by rate or, for older plans, by total dose. */
@@ -483,6 +536,7 @@ export function regimensFromPlan(plan: PlanItem[], events: DoseEvent[], nowH: nu
             const past = all.filter(t => t <= nowH);
             const scheduledH = all.filter(t => t > nowH);
             const lastH = past.length ? past[past.length - 1] : nowH - intervalH;
+            const priorH = past.at(-2);
             let sinceH = past.length ? lastH : nowH;
             for (let i = past.length - 2; i >= 0; i--) {
                 if (past[i + 1] - past[i] > lapseH(intervalH)) break;
@@ -507,6 +561,10 @@ export function regimensFromPlan(plan: PlanItem[], events: DoseEvent[], nowH: nu
                 (agenda.today.find(row => row.status === 'pending') ??
                     agenda.next ??
                     nextPlanOccurrence(item, followingPlanDay(today)));
+            const nextUntimedH =
+                past.length && rhythm.everyDays > 1
+                    ? nextUntimedPlanDoseH(rhythm.everyDays, lastH, priorH)
+                    : lastH + intervalH;
             return {
                 key: `plan|${item.id}`,
                 loose: true,
@@ -517,10 +575,11 @@ export function regimensFromPlan(plan: PlanItem[], events: DoseEvent[], nowH: nu
                 hormone: hormoneOf(item.ester),
                 intervalH,
                 lastH,
+                ...(priorH !== undefined ? { priorH } : {}),
                 sinceH,
                 scheduledH,
                 ...(planSchedule ? { planSchedule } : {}),
-                nextH: scheduledH[0] ?? (next ? next.ms / 3600000 : Math.max(nowH, lastH + intervalH)),
+                nextH: scheduledH[0] ?? (next ? next.ms / 3600000 : Math.max(nowH, nextUntimedH)),
             };
         })
         .sort((a, b) => a.nextH - b.nextH);

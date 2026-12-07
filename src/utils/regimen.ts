@@ -11,11 +11,12 @@ import {
     computeCalibration,
     isTestosteroneEster,
     isKnownEster,
-    UNMODELLED_DRUGS,
+    hasNoE2Equivalent,
 } from '../domain/engine';
 import {
     localPlanDay,
     matchPlanDoses,
+    nextUntimedPlanDoseH,
     planClockSlotsBetween,
     planScheduleOn,
     type PlanOccurrenceOutcome,
@@ -50,7 +51,9 @@ export interface Regimen {
     intervalH: number;
     /** Most recent dose actually taken. */
     lastH: number;
-    /** Next due: the earliest dose already scheduled in the log, else last + interval. May be in the past (overdue). */
+    /** Previous dose used to keep an untimed plan's half-day cadence. */
+    priorH?: number;
+    /** Next due: a dose already logged for the future or the next point in the regimen. */
     nextH: number;
     /** Doses already logged for the future. */
     scheduledH: number[];
@@ -84,7 +87,7 @@ export const hormoneOf = (ester: Ester): Hormone =>
         ? 'other'
         : ester === Ester.RLX
           ? 'SERM'
-          : ester === Ester.CPA || UNMODELLED_DRUGS.has(ester)
+          : hasNoE2Equivalent(ester)
             ? 'AA'
             : isTestosteroneEster(ester)
               ? 'T'
@@ -213,8 +216,28 @@ export function detectRegimens(events: DoseEvent[], nowH: number): Regimen[] {
 
 const planDayStartH = (day: string) => new Date(`${day}T00:00:00`).getTime() / 3600000;
 
-const lastRecordedBefore = (r: Regimen, endH: number) =>
-    r.scheduledH.reduce((last, timeH) => (timeH < endH ? Math.max(last, timeH) : last), r.lastH);
+const isSyntheticStart = (r: Regimen, timeH: number) => timeH === r.lastH && r.sinceH > r.lastH;
+
+function recordedBefore(r: Regimen, endH: number) {
+    let last = r.lastH;
+    let prior = r.priorH;
+    for (const timeH of r.scheduledH) {
+        if (!(timeH < endH)) continue;
+        if (timeH > last) {
+            prior = isSyntheticStart(r, last) ? undefined : last;
+            last = timeH;
+        } else if (timeH < last && (prior === undefined || timeH > prior)) {
+            prior = timeH;
+        }
+    }
+    return [last, prior] as const;
+}
+
+function advanceUntimed(r: Regimen, intervalH: number, last: number, prior?: number): number {
+    return r.loose && intervalH > 24 && !isSyntheticStart(r, last)
+        ? nextUntimedPlanDoseH(intervalH / 24, last, prior)
+        : last + intervalH;
+}
 
 /**
  * Project pending clock slots in the requested window. Untimed regimens
@@ -230,14 +253,21 @@ function continuation(r: Regimen, untilH: number, fromH: number): DoseEvent[] {
         doseMG: r.doseMG,
         extras: r.extras,
     });
-    const appendUntimed = (lastLogged: number, intervalH: number, startH: number, endH: number) => {
-        for (let timeH = lastLogged + intervalH; timeH <= untilH && timeH < endH; timeH += intervalH) {
+    const appendUntimed = (intervalH: number, startH: number, endH: number) => {
+        let [last, prior] = recordedBefore(r, endH);
+        for (
+            let timeH = advanceUntimed(r, intervalH, last, prior);
+            timeH > last && timeH <= untilH && timeH < endH;
+            timeH = advanceUntimed(r, intervalH, last, prior)
+        ) {
             if (timeH >= startH) out.push(asDose(timeH, timeH));
+            prior = isSyntheticStart(r, last) ? undefined : last;
+            last = timeH;
         }
     };
     const timing = r.planSchedule;
     if (!timing) {
-        appendUntimed(lastRecordedBefore(r, Infinity), r.intervalH, fromH, Infinity);
+        appendUntimed(r.intervalH, fromH, Infinity);
         return out;
     }
     const handled = new Set(timing.handled);
@@ -250,7 +280,7 @@ function continuation(r: Regimen, untilH: number, fromH: number): DoseEvent[] {
         const startH = Math.max(fromH, planDayStartH(revision.effectiveOn));
         const endH = next ? planDayStartH(next.effectiveOn) : Infinity;
         if (startH >= endH || startH > untilH) continue;
-        appendUntimed(lastRecordedBefore(r, endH), (revision.everyDays * 24) / revision.timesPerDay, startH, endH);
+        appendUntimed((revision.everyDays * 24) / revision.timesPerDay, startH, endH);
     }
     return out.sort((a, b) => a.timeH - b.timeH);
 }
@@ -274,7 +304,8 @@ export const dosesAhead = (regimens: Regimen[], nowH: number, untilH: number): D
         }
         const pending = revisions?.find(revision => planDayStartH(revision.effectiveOn) > nowH);
         const endH = pending ? planDayStartH(pending.effectiveOn) : Infinity;
-        const dueH = lastRecordedBefore(r, endH) + r.intervalH;
+        const [last, prior] = recordedBefore(r, endH);
+        const dueH = advanceUntimed(r, r.intervalH, last, prior);
         const atH = Math.min(Math.ceil(nowH), endH);
         if (dueH < nowH && atH <= untilH && !(out.length && out[0].timeH - atH < r.intervalH / 2)) {
             out.unshift({

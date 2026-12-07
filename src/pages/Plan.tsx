@@ -16,12 +16,14 @@ import { useApplicationRuntime } from '../contexts/RecordsContext';
 import { useHRTMode } from '../contexts/HRTModeContext';
 import { useDialog } from '../contexts/DialogContext';
 import CustomRhythm from '../components/CustomRhythm';
+import HoldMinutes from '../components/HoldMinutes';
 import {
     PlanItem,
     PlanDraft,
     FREQUENCIES,
     PLAN_DRUGS,
     customSeed,
+    draftSublingualExtras,
     draftToItem,
     isPresetFrequency,
     itemToDraft,
@@ -46,14 +48,19 @@ const scheduleLabel = (
 /** Amount, rhythm and, for a gel, where it goes; for a sublingual dose, how long it is held. */
 const AmountFields: React.FC<{
     draft: PlanDraft;
+    original: PlanItem;
     onChange: (patch: Partial<PlanDraft>) => void;
     t: (k: string) => string;
-}> = ({ draft, onChange, t }) => {
+}> = ({ draft, original, onChange, t }) => {
     // A rhythm the list doesn't offer opens the typed-in fields, and so does
     // choosing "Another rhythm"; choosing one of the list closes them.
     const [custom, setCustom] = useState(() => !isPresetFrequency(draft.freq));
+    const [announcement, setAnnouncement] = useState('');
     return (
         <>
+            <span className="sr-only" role="status">
+                {announcement}
+            </span>
             <label className="block">
                 <span className={labelCls}>
                     {draft.route === Route.patchApply ? t('field.patch_rate') : `${t('plan.dose')} (mg)`}
@@ -88,6 +95,7 @@ const AmountFields: React.FC<{
                         return;
                     }
                     setCustom(false);
+                    setAnnouncement('');
                     onChange({ freq });
                 }}
                 options={[
@@ -97,7 +105,12 @@ const AmountFields: React.FC<{
             />
             {custom && (
                 <div className="col-span-2 m-appear">
-                    <CustomRhythm freq={draft.freq} onChange={freq => onChange({ freq })} t={t} />
+                    <CustomRhythm
+                        freq={draft.freq}
+                        onChange={freq => onChange({ freq })}
+                        announceError={setAnnouncement}
+                        t={t}
+                    />
                 </div>
             )}
             {draft.route === Route.gel && (
@@ -114,14 +127,39 @@ const AmountFields: React.FC<{
                 <div className="col-span-2">
                     <CustomSelect
                         label={t('field.sl_absorption')}
-                        value={String(draft.slTier)}
-                        onChange={v => onChange({ slTier: Number(v) })}
-                        options={SL_TIER_ORDER.map((tier, i) => ({
-                            value: String(i),
-                            label: t(`sl.tier.${tier}`),
-                            description: `${SublingualTierParams[tier].hold} min`,
-                        }))}
+                        value={draft.slHold === null ? String(draft.slTier) : 'own'}
+                        onChange={v => {
+                            setAnnouncement('');
+                            onChange(
+                                v === 'own'
+                                    ? {
+                                          slHold:
+                                              draft.slHold ??
+                                              SublingualTierParams[SL_TIER_ORDER[draft.slTier] ?? SL_TIER_ORDER[2]]
+                                                  .hold,
+                                      }
+                                    : { slTier: Number(v), slHold: null },
+                            );
+                        }}
+                        options={[
+                            ...SL_TIER_ORDER.map((tier, i) => ({
+                                value: String(i),
+                                label: t(`sl.tier.${tier}`),
+                                description: `${SublingualTierParams[tier].hold} min`,
+                            })),
+                            { value: 'own', label: t('plan.hold_custom'), description: t('plan.hold_custom_desc') },
+                        ]}
                     />
+                    {draft.slHold !== null && (
+                        <div className="mt-3">
+                            <HoldMinutes
+                                value={draft.slHold}
+                                theta={draftSublingualExtras(draft, original)[ExtraKey.sublingualTheta]}
+                                onChange={slHold => onChange({ slHold })}
+                                announceError={setAnnouncement}
+                            />
+                        </div>
+                    )}
                 </div>
             )}
         </>
@@ -290,6 +328,7 @@ const Plan: React.FC<PlanProps> = ({ onBack, plan, onSave, onDelete, events, now
                                                     <div className="grid grid-cols-2 gap-3">
                                                         <AmountFields
                                                             draft={edit}
+                                                            original={item}
                                                             onChange={patch =>
                                                                 setEdit(d => (d ? patchPlanDraft(d, patch) : d))
                                                             }

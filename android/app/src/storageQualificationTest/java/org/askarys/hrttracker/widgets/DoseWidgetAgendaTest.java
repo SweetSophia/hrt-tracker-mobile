@@ -2,6 +2,7 @@ package org.askarys.hrttracker.widgets;
 
 import static org.junit.Assert.*;
 
+import android.content.Intent;
 import java.util.TimeZone;
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -32,12 +33,50 @@ public class DoseWidgetAgendaTest {
         return row;
     }
 
+    @Test public void onlyCurrentQuickLogProjectionsCanAuthorizeALogTap() throws Exception {
+        TimeZone.setDefault(TimeZone.getTimeZone("UTC"));
+        long now = 20540 * DAY;
+        JSONObject quickLog = new JSONObject().put("revision", 6).put("timeZone", "Etc/UTC")
+            .put("states", new JSONArray().put(new JSONObject().put("at", now).put("state", "ready")));
+        JSONObject item = new JSONObject().put("quickLog", quickLog);
+        JSONObject binding = new JSONObject().put("generation", "same-binding");
+        Intent tap = new Intent().putExtra("kind", "log").putExtra("generation", "same-binding")
+            .putExtra("slot", "quick:20540:6");
+
+        for (Object version : new Object[] {null, JSONObject.NULL, 1, 2, 4, "3", 3.5}) {
+            quickLog.put("version", version);
+            assertTrue(DoseWidgetState.hasQuickLog(item));
+            JSONObject row = DoseWidgetState.row(item, DoseWidgetState.QUICK_LOG, now);
+            assertNull("Quick Log version " + version + " must need a refresh", row);
+            assertNull(DoseWidgetState.requestedAction(tap, binding, row, now));
+        }
+
+        quickLog.put("version", 3);
+        JSONObject current = at(item, DoseWidgetState.QUICK_LOG, now);
+        assertEquals("log", DoseWidgetState.requestedAction(tap, binding, current, now));
+    }
+
+    @Test public void scheduledTapsRemainCompatibleWithAndWithoutALegacyQuickLogProjection() throws Exception {
+        TimeZone.setDefault(TimeZone.getTimeZone("UTC"));
+        long now = 20540 * DAY + 8 * 60 * MINUTE;
+        String slot = "2026-03-28T08:00";
+        JSONObject binding = new JSONObject().put("generation", "same-binding");
+        Intent tap = new Intent().putExtra("kind", "log").putExtra("generation", "same-binding").putExtra("slot", slot);
+        JSONObject scheduled = new JSONObject().put("rows", new JSONArray().put(pending(slot, now)));
+        assertEquals("log", DoseWidgetState.requestedAction(tap, binding, at(scheduled, "08:00", now), now));
+
+        scheduled.put("quickLog", new JSONObject().put("revision", 6).put("timeZone", "Etc/UTC")
+            .put("states", new JSONArray().put(new JSONObject().put("at", now).put("state", "rest"))));
+        assertEquals("log", DoseWidgetState.requestedAction(tap, binding, at(scheduled, "08:00", now), now));
+    }
+
     @Test public void quickTilesUseTheProjectedFrequencyAfterMidnightAndRestDays() throws Exception {
         TimeZone.setDefault(TimeZone.getTimeZone("UTC"));
         int day = 20540;
         long start = day * DAY;
         long logged = start + 8 * 60 * MINUTE;
-        JSONObject item = new JSONObject().put("quickLog", new JSONObject().put("revision", 6).put("timeZone", "Etc/UTC")
+        JSONObject item = new JSONObject().put("quickLog", new JSONObject().put("version", 3)
+            .put("revision", 6).put("timeZone", "Etc/UTC")
             .put("states", new JSONArray()
                 .put(new JSONObject().put("at", start).put("state", "ready"))
                 .put(new JSONObject().put("at", logged).put("state", "taken"))
@@ -66,7 +105,7 @@ public class DoseWidgetAgendaTest {
     @Test public void quickTilesAcceptAMatchingFixedOffsetAndRejectADifferentOne() throws Exception {
         TimeZone.setDefault(TimeZone.getTimeZone("GMT+02:00"));
         long now = 20540 * DAY;
-        JSONObject quickLog = new JSONObject().put("revision", 6).put("timeZone", "GMT+02:00")
+        JSONObject quickLog = new JSONObject().put("version", 3).put("revision", 6).put("timeZone", "GMT+02:00")
             .put("states", new JSONArray().put(new JSONObject().put("at", now).put("state", "ready")));
         JSONObject item = new JSONObject().put("quickLog", quickLog);
         assertEquals("log", DoseWidgetState.primary(at(item, "quick-log", now), now));

@@ -85,7 +85,11 @@ export const TR = {
     'plan.freq_kind_daily': 'Günde birkaç kez',
     'plan.freq_every_label': 'Dozlar arasındaki gün',
     'plan.freq_daily_label': 'Günlük doz sayısı',
-    'plan.freq_range_every': '2 ile {max} arasında tam bir gün sayısı',
+    'plan.freq_range_every':
+        'Dozlar arasındaki gün, 1,5 ile {max} arasında, yarım gün adımlarla. 3 günde 2 kez 1,5 eder',
+    'plan.hold_custom': 'Kendi tutma süreniz',
+    'plan.hold_custom_desc': 'Dil altında kaç dakika tuttuğunuzu yazın',
+    'plan.hold_range': '{min} ile {max} arasında dakika',
     'plan.freq_range_daily': '2 ile {max} arasında bir tam sayı',
     'plan.calendar_title': 'Takvimimde hatırlat',
     'plan.calendar_desc':

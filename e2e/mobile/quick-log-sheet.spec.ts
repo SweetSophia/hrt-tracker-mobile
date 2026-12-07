@@ -1016,6 +1016,7 @@ for (const draft of ['an entered dose', 'a retained patch rate', 'an uncommitted
             // Restoring the original two-digit hour clears the pending draft while the sheet stays open.
             await hour.fill(initialHour);
             await expect(hour).toHaveValue(initialHour);
+            await expect(timeButton).toHaveAccessibleName('Time Now');
             let warningAfterRestore: string | undefined;
             page.once('dialog', async d => {
                 warningAfterRestore = d.type();

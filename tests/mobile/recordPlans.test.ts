@@ -228,13 +228,18 @@ it('reads only the selected mode’s doses and labs for a report', () => {
     expect(() => read('other-owner', 'transmasc')).toThrow('Record key outside scope');
 });
 
-it.each(['token', 'hrt-cloud-key', 'hrt-u123-events', 'hrt-replace-journal-v1', '__proto__', 'app-theme'])(
-    'rejects non-record key %s',
-    key => {
-        expect(() => validateSnapshot(ns, { revision: 0, entries: { [key]: 'synthetic' } })).toThrow();
-        expect(() => validateChange({ namespace: ns, expectedRevision: 0, puts: {}, removes: [key] })).toThrow();
-    },
-);
+it.each([
+    'token',
+    'hrt-cloud-key',
+    'hrt-u123-events',
+    'hrt-replace-journal-v1',
+    '__proto__',
+    'app-theme',
+    'app-age-beta',
+])('rejects non-record key %s', key => {
+    expect(() => validateSnapshot(ns, { revision: 0, entries: { [key]: 'synthetic' } })).toThrow();
+    expect(() => validateChange({ namespace: ns, expectedRevision: 0, puts: {}, removes: [key] })).toThrow();
+});
 it('validates revisions, namespace encoding, values and conflicting mutations', () => {
     for (const revision of [-1, NaN, 0.5, Number.MAX_SAFE_INTEGER + 1]) {
         expect(() => validateSnapshot(ns, { revision, entries: {} })).toThrow();
@@ -343,6 +348,60 @@ it('keeps omitted PK overrides but removes explicit null in complete restore', (
     );
 });
 
+it('plans complete age settings replacement with both modes and preferences in one revision-checked batch', () => {
+    const input = context({
+        'hrt-birth-year': '1990',
+        'hrt-birth-year-at': String(now - 1000),
+        'hrt-model-settings-at': String(now - 1000),
+        'hrt-cal-method': 'mipd',
+    });
+    const raw = {
+        ...bundle(),
+        birthYear: null,
+        birthYearUpdatedAt: 2,
+        modelSettings: { calibrationMethod: 'ekf', calibrationHistoryMode: 'forward', ageBeta: true },
+        modelSettingsUpdatedAt: 3,
+    };
+    const before = structuredClone(input);
+    const planned = planCompleteBackup(input, raw, 'replace', now);
+    expect(input).toEqual(before);
+    expect(planned.changes.map(change => [change.namespace, change.expectedRevision])).toEqual([
+        [ns, 7],
+        [PREFERENCES_NAMESPACE, 3],
+    ]);
+    expect(planned.changes[0].removes).toContain('hrt-birth-year');
+    expect(planned.changes[0].puts).toMatchObject({
+        'hrt-events': '[]',
+        'hrt-masc-events': '[]',
+        'hrt-birth-year-at': String(now),
+        'hrt-cal-method': 'ekf',
+        'hrt-cal-history-mode': 'forward',
+        'hrt-age-beta': 'true',
+        'hrt-model-settings-at': String(now),
+    });
+    expect(planned.result.applied.calibration).toEqual({ method: 'ekf', historyMode: 'forward' });
+    expect(planned.changes[1].puts).toMatchObject({ 'app-theme': 'dark', 'hrt-lang': 'zh' });
+});
+
+it('permits old complete v1 backups to omit age metadata without touching those values', () => {
+    const input = context({
+        'hrt-birth-year': '1990',
+        'hrt-birth-year-at': '1234',
+        'hrt-age-beta': 'true',
+        'hrt-model-settings-at': '2345',
+        'hrt-cal-method': 'mipd',
+        'hrt-cal-history-mode': 'retrospective',
+    });
+    for (const strategy of ['merge', 'replace'] as const) {
+        const planned = planCompleteBackup(input, bundle(), strategy, now);
+        expect(planned.result.preview.missing).not.toEqual(expect.arrayContaining(['birthYear', 'modelSettings']));
+        for (const key of ['hrt-birth-year', 'hrt-birth-year-at', 'hrt-age-beta', 'hrt-model-settings-at']) {
+            expect(planned.changes[0].puts).not.toHaveProperty(key);
+            expect(planned.changes[0].removes).not.toContain(key);
+        }
+    }
+});
+
 it('keeps sync omissions separate from explicit clears and preserves model-settings stamps', () => {
     const input = context({ 'hrt-birth-year': '1980', 'hrt-pk-params': '{}', 'hrt-plan': '[]' });
     const state = emptySyncState();
@@ -358,6 +417,19 @@ it('keeps sync omissions separate from explicit clears and preserves model-setti
     expect(cleared.changes[0].puts['hrt-model-settings-at']).toBe(String(now));
     expect(cleared.changes[0].puts['hrt-age-beta']).toBe('true');
     expect(cleared.changes[0].puts['hrt-plan']).toBeUndefined();
+});
+
+it('treats the retired device age preference as absent in a confirmed snapshot', () => {
+    const input = context();
+    const read = planRecordOperation(input, storage => storage.getItem('app-age-beta'));
+    expect(read.result).toBeNull();
+    expect(read.changes.every(change => !Object.keys(change.puts).length && !change.removes.length)).toBe(true);
+    expect(() => planRecordOperation(input, storage => storage.setItem('app-age-beta', 'true'))).toThrow(
+        'Record key outside scope',
+    );
+    expect(() => planRecordOperation(input, storage => storage.removeItem('app-age-beta'))).toThrow(
+        'Record key outside scope',
+    );
 });
 
 it('requires normalized sync IDs and template dates instead of generating nondeterministic values', () => {

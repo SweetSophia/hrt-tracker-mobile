@@ -1,5 +1,5 @@
 import { useNativeBackOwner } from '../hooks/useNativeBackOwner';
-import React, { useState, useEffect, useLayoutEffect, useRef, useMemo } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useRef, useMemo, useCallback } from 'react';
 import { v4 as uuidv4 } from 'uuid';
 import { useTranslation } from '../contexts/LanguageContext';
 import { useDialog } from '../contexts/DialogContext';
@@ -191,7 +191,8 @@ const DoseForm: React.FC<DoseFormProps> = ({
     }, [showSaveTemplateInput]);
 
     // Form State
-    const [dateStr, setDateStr] = useState('');
+    // A blank selection follows the clock until the user picks a specific time or saves.
+    const [selectedTimeH, setSelectedTimeH] = useState<number | null>(eventToEdit?.timeH ?? null);
     const { isTransmasc } = useHRTMode();
     const [route, setRoute] = useState<Route>(Route.injection);
     const [ester, setEster] = useState<Ester>(isTransmasc ? Ester.TC : Ester.EV);
@@ -215,19 +216,25 @@ const DoseForm: React.FC<DoseFormProps> = ({
     const [useCustomTheta, setUseCustomTheta] = useState(false);
     const [customHoldInput, setCustomHoldInput] = useState<string>('10');
     const [customHoldValue, setCustomHoldValue] = useState<number>(10);
+    const [savedCustomHold, setSavedCustomHold] = useState<{ minutes: number; theta: number } | null>(null);
     const [lastEditedField, setLastEditedField] = useState<'raw' | 'bio'>('bio');
     const [draftInitialization, setDraftInitialization] = useState(0);
     const [hasPendingTimeDraft, setHasPendingTimeDraft] = useState(false);
     const initialDraft = useRef<{ initialization: number; values: string } | null>(null);
 
+    // The displayed hold can be rounded or capped, so keep its stored fraction while it is unchanged.
+    const thetaForCustomHold = useCallback(
+        (minutes: number) => (savedCustomHold?.minutes === minutes ? savedCustomHold.theta : thetaFromHold(minutes)),
+        [savedCustomHold],
+    );
+
     const slExtras = useMemo(() => {
         if (route !== Route.sublingual) return null;
         if (useCustomTheta) {
-            const theta = thetaFromHold(customHoldValue);
-            return { [ExtraKey.sublingualTheta]: theta };
+            return { [ExtraKey.sublingualTheta]: thetaForCustomHold(customHoldValue) };
         }
         return { [ExtraKey.sublingualTier]: slTier };
-    }, [route, useCustomTheta, customHoldValue, slTier]);
+    }, [route, useCustomTheta, customHoldValue, slTier, thetaForCustomHold]);
 
     const bioMultiplier = useMemo(() => {
         const extrasForCalc: Record<string, unknown> = slExtras ?? {};
@@ -236,6 +243,24 @@ const DoseForm: React.FC<DoseFormProps> = ({
         }
         return getBioavailabilityMultiplier(route, ester, extrasForCalc);
     }, [route, ester, slExtras, gelSite]);
+
+    const applySublingualExtras = (extras: DoseEvent['extras'] = {}) => {
+        const tier = extras[ExtraKey.sublingualTier];
+        const theta = extras[ExtraKey.sublingualTheta];
+        const storedTheta = typeof theta === 'number' && Number.isFinite(theta) ? theta : undefined;
+        const custom = storedTheta !== undefined || (theta !== undefined && tier === undefined);
+        const tierIndex = tier ?? 2;
+        const tierKey = SL_TIER_ORDER[tierIndex] ?? 'standard';
+        const hold = custom
+            ? Math.max(1, Math.min(60, holdFromTheta(storedTheta ?? 0.11)))
+            : (SublingualTierParams[tierKey]?.hold ?? 10);
+
+        setSlTier(tierIndex);
+        setUseCustomTheta(custom);
+        setCustomHoldValue(hold);
+        setCustomHoldInput(formatAmount(hold));
+        setSavedCustomHold(storedTheta === undefined ? null : { minutes: hold, theta: storedTheta });
+    };
 
     // Puts a saved dose back into the form: a template, or for a new dose the
     // last one taken. withAmount: false keeps the route, drug and how it was
@@ -272,18 +297,7 @@ const DoseForm: React.FC<DoseFormProps> = ({
             );
         }
 
-        if (preset.route === Route.sublingual) {
-            if (preset.extras[ExtraKey.sublingualTier] !== undefined) {
-                setSlTier(preset.extras[ExtraKey.sublingualTier]);
-                setUseCustomTheta(false);
-            } else if (preset.extras[ExtraKey.sublingualTheta] !== undefined) {
-                const theta = preset.extras[ExtraKey.sublingualTheta];
-                const hold = Math.max(1, Math.min(60, holdFromTheta(typeof theta === 'number' ? theta : 0.11)));
-                setCustomHoldValue(hold);
-                setCustomHoldInput(formatAmount(hold));
-                setUseCustomTheta(true);
-            }
-        }
+        applySublingualExtras(preset.route === Route.sublingual ? preset.extras : undefined);
 
         if (preset.route === Route.gel && preset.extras[ExtraKey.gelSite] !== undefined) {
             setGelSite(preset.extras[ExtraKey.gelSite]);
@@ -308,9 +322,7 @@ const DoseForm: React.FC<DoseFormProps> = ({
     useEffect(() => {
         isInitializingRef.current = true;
         if (eventToEdit) {
-            const d = new Date(eventToEdit.timeH * 3600000);
-            const iso = new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
-            setDateStr(iso);
+            setSelectedTimeH(eventToEdit.timeH);
             setRoute(eventToEdit.route);
             setEster(eventToEdit.ester);
             setForeignDrug(
@@ -332,31 +344,7 @@ const DoseForm: React.FC<DoseFormProps> = ({
                 setLastEditedField(eventToEdit.ester === Ester.E2 ? 'bio' : 'raw');
             }
 
-            if (eventToEdit.route === Route.sublingual) {
-                if (eventToEdit.extras[ExtraKey.sublingualTier] !== undefined) {
-                    setSlTier(eventToEdit.extras[ExtraKey.sublingualTier]);
-                    setUseCustomTheta(false);
-                    const tierKey = SL_TIER_ORDER[eventToEdit.extras[ExtraKey.sublingualTier]] || 'standard';
-                    const hold = SublingualTierParams[tierKey]?.hold ?? 10;
-                    setCustomHoldValue(hold);
-                    setCustomHoldInput(formatAmount(hold));
-                } else if (eventToEdit.extras[ExtraKey.sublingualTheta] !== undefined) {
-                    const thetaVal = eventToEdit.extras[ExtraKey.sublingualTheta];
-                    setUseCustomTheta(true);
-                    const safeTheta = typeof thetaVal === 'number' && Number.isFinite(thetaVal) ? thetaVal : 0.11;
-                    const hold = Math.max(1, Math.min(60, holdFromTheta(safeTheta)));
-                    setCustomHoldValue(hold);
-                    setCustomHoldInput(formatAmount(hold));
-                } else {
-                    setUseCustomTheta(false);
-                    setCustomHoldValue(10);
-                    setCustomHoldInput('10');
-                }
-            } else {
-                setUseCustomTheta(false);
-                setCustomHoldValue(10);
-                setCustomHoldInput('10');
-            }
+            applySublingualExtras(eventToEdit.route === Route.sublingual ? eventToEdit.extras : undefined);
 
             if (eventToEdit.route === Route.gel) {
                 setGelSite(eventToEdit.extras[ExtraKey.gelSite] ?? 0);
@@ -376,9 +364,7 @@ const DoseForm: React.FC<DoseFormProps> = ({
                 setPatchWearDays('');
             }
         } else {
-            const now = new Date();
-            const iso = new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
-            setDateStr(iso);
+            setSelectedTimeH(null);
             setRoute(isTransmasc ? Route.injection : Route.sublingual);
             setEster(isTransmasc ? Ester.TC : Ester.EV);
             setForeignDrug(null);
@@ -387,11 +373,7 @@ const DoseForm: React.FC<DoseFormProps> = ({
             setPatchMode('rate');
             setPatchRate('');
             setPatchWearDays('');
-            setSlTier(2);
             setGelSite(0);
-            setUseCustomTheta(false);
-            setCustomHoldValue(10);
-            setCustomHoldInput('10');
             setLastEditedField('bio');
 
             // Most people log the same thing again, so a new dose starts on the
@@ -413,6 +395,7 @@ const DoseForm: React.FC<DoseFormProps> = ({
                 null,
             );
             if (last) fillFrom(last, false);
+            else applySublingualExtras();
         }
 
         if (onDraftPresenceChange) setDraftInitialization(value => value + 1);
@@ -496,7 +479,7 @@ const DoseForm: React.FC<DoseFormProps> = ({
     // before entering any amount. Prefilled values are the baseline.
     const draftValues = onDraftPresenceChange
         ? JSON.stringify([
-              dateStr,
+              selectedTimeH,
               route,
               ester,
               rawDose,
@@ -644,11 +627,6 @@ const DoseForm: React.FC<DoseFormProps> = ({
             isSavingRef.current = false;
             setIsSaving(false);
         };
-        let timeH = new Date(dateStr).getTime() / 3600000;
-        if (isNaN(timeH)) {
-            timeH = new Date().getTime() / 3600000;
-        }
-
         const error = validateDose(false);
         if (error) {
             setDoseError({ ...error, key: valuesKey });
@@ -665,7 +643,7 @@ const DoseForm: React.FC<DoseFormProps> = ({
                         ? Ester.T
                         : Ester.E2
                     : ester,
-            timeH,
+            timeH: selectedTimeH ?? Date.now() / 3600000,
             doseMG: savedDoseMG,
             extras: doseExtras(),
         };
@@ -986,8 +964,8 @@ const DoseForm: React.FC<DoseFormProps> = ({
                         <span className="text-sm text-[var(--text)]">{t('field.time')}</span>
                         <div className="flex items-center gap-1.5 text-[var(--text-muted)]">
                             <span className="text-sm tabular-nums">
-                                {dateStr
-                                    ? new Date(dateStr).toLocaleString(LOCALE_MAP[lang] || 'en-US', {
+                                {selectedTimeH !== null
+                                    ? new Date(selectedTimeH * 3600000).toLocaleString(LOCALE_MAP[lang] || 'en-US', {
                                           month: 'short',
                                           day: 'numeric',
                                           year: 'numeric',
@@ -995,7 +973,7 @@ const DoseForm: React.FC<DoseFormProps> = ({
                                           minute: '2-digit',
                                           hour12: false,
                                       })
-                                    : '—'}
+                                    : t('time.now')}
                             </span>
                             <SelectChevron open={isDatePickerOpen} />
                         </div>
@@ -1005,13 +983,13 @@ const DoseForm: React.FC<DoseFormProps> = ({
                         inline
                         onClose={closeDatePicker}
                         onConfirm={date => {
-                            const iso = new Date(date.getTime() - date.getTimezoneOffset() * 60000)
-                                .toISOString()
-                                .slice(0, 16);
-                            setDateStr(iso);
+                            const next = date.getTime() / 3600000;
+                            setSelectedTimeH(current =>
+                                current !== null && Math.floor(current * 60) === Math.floor(next * 60) ? current : next,
+                            );
                         }}
                         onPendingDraftChange={setHasPendingTimeDraft}
-                        initialDate={dateStr ? new Date(dateStr) : new Date()}
+                        initialDate={selectedTimeH === null ? undefined : new Date(selectedTimeH * 3600000)}
                         mode="datetime"
                         title={t('field.time')}
                     />
@@ -1109,7 +1087,7 @@ const DoseForm: React.FC<DoseFormProps> = ({
                                     setCustomHoldInput={setCustomHoldInput}
                                     customHoldValue={customHoldValue}
                                     setCustomHoldValue={setCustomHoldValue}
-                                    thetaFromHold={thetaFromHold}
+                                    thetaFromHold={thetaForCustomHold}
                                     route={route}
                                     errorField={shownIssue?.field}
                                     errorId={doseErrorId}

@@ -105,6 +105,7 @@ final class DoseWidgetState {
         return false;
     }
     static boolean hasQuickLog(JSONObject item) {
+        // A binding still refers to this item while its projection needs a refresh.
         return item != null && item.optJSONObject("quickLog") != null;
     }
 

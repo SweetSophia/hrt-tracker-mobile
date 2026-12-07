@@ -80,6 +80,37 @@ const seedTombstones = (storage: MemoryStorage, mode: ModeKey, tombstones: Tombs
 
 describe('production import reconciliation', () => {
     it.each([
+        ['replace', processImportedDataToStorage],
+        ['merge', mergeImportedDataToStorage],
+    ] as const)(
+        'refuses duplicate IDs and unsupported versions before a %s import writes',
+        (_strategy, importRecords) => {
+            const storage = new MemoryStorage();
+            const records = active({ events: [event('kept')] });
+            seedMode(storage, 'transfem', { events: records.events });
+            const before = storage.snapshot();
+            const target = context(storage, 'transfem', records);
+
+            expect(() => importRecords({ meta: { version: 3 }, events: [event('incoming')] }, target)).toThrow(
+                'Unsupported backup version',
+            );
+            expect(() =>
+                importRecords(
+                    {
+                        modes: {
+                            transmasc: {
+                                labResults: [tLab('duplicate'), tLab('duplicate', { concValue: 320 })],
+                            },
+                        },
+                    },
+                    target,
+                ),
+            ).toThrow('Duplicate record ID');
+            expect(storage.snapshot()).toEqual(before);
+        },
+    );
+
+    it.each([
         ['transfem', 'transmasc', event('existing-dose'), lab('existing-lab'), tEvent('imported'), tLab('imported')],
         ['transmasc', 'transfem', tEvent('existing-dose'), tLab('existing-lab'), event('imported'), lab('imported')],
     ] as const)(
@@ -365,31 +396,13 @@ describe('production import reconciliation', () => {
         expect(storage.snapshot()).toBe(afterFirst);
     });
 
-    it('does not deduplicate duplicate ids inside a payload (current behavior)', () => {
-        // Characterization: current sanitizers and import paths preserve
-        // duplicates. This is a known limitation, not a desired invariant.
+    it('rejects duplicate dose IDs within a mode on replace and merge', () => {
         const storage = new MemoryStorage();
         const duplicated = event('dup');
-        const result = processImportedDataToStorage(
-            {
-                modes: {
-                    transfem: { events: [duplicated, duplicated] },
-                },
-            },
-            context(storage, 'transfem'),
-            { now: NOW },
-        );
-        expect(result.events).toHaveLength(2);
-        expect(result.events!.map(record => record.id)).toEqual(['dup', 'dup']);
-
-        const mergeStorage = new MemoryStorage();
-        const merged = mergeImportedDataToStorage(
-            { modes: { transfem: { events: [duplicated, duplicated] } } },
-            context(mergeStorage, 'transfem'),
-            { now: NOW },
-        );
-        expect(merged.events).toHaveLength(2);
-        expect(merged.mergedCount).toBe(2);
+        const payload = { modes: { transfem: { events: [duplicated, duplicated] } } };
+        const target = context(storage, 'transfem');
+        expect(() => processImportedDataToStorage(payload, target, { now: NOW })).toThrow('Duplicate record ID');
+        expect(() => mergeImportedDataToStorage(payload, target, { now: NOW })).toThrow('Duplicate record ID');
     });
 
     it('rejects malformed and oversized input before any write; check mode never writes', () => {
@@ -478,7 +491,7 @@ describe('production import reconciliation', () => {
         const storage = new MemoryStorage();
         const result = processImportedDataToStorage(
             {
-                meta: { version: 999, exportedAt: 'synthetic' },
+                meta: { version: 2, exportedAt: 'synthetic' },
                 futureCriticalField: { anything: true },
                 modes: {
                     transfem: { events: [{ ...event('known'), mystery: 'drop-me' }] },

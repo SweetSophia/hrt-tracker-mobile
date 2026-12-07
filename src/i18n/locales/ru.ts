@@ -77,7 +77,10 @@ export const RU = {
     'plan.freq_kind_daily': 'Несколько раз в день',
     'plan.freq_every_label': 'Дней между дозами',
     'plan.freq_daily_label': 'Доз в день',
-    'plan.freq_range_every': 'Целое число дней, от 2 до {max}',
+    'plan.freq_range_every': 'Дней между дозами, от 1,5 до {max}, с шагом в полдня. Дважды за 3 дня — это 1,5',
+    'plan.hold_custom': 'Своё время удержания',
+    'plan.hold_custom_desc': 'Сколько минут держите под языком',
+    'plan.hold_range': 'Минуты, от {min} до {max}',
     'plan.freq_range_daily': 'Целое число, от 2 до {max}',
     'plan.calendar_title': 'Напоминать в календаре',
     'plan.calendar_desc':

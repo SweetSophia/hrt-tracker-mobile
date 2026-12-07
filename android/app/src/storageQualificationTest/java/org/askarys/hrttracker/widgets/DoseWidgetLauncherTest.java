@@ -218,7 +218,7 @@ public class DoseWidgetLauncherTest {
     }
 
     private static JSONObject quickSnapshot(long now, String projectedState, boolean undoable) throws JSONException {
-        JSONObject quick = new JSONObject().put("revision", 6).put("timeZone", TimeZone.getDefault().getID())
+        JSONObject quick = new JSONObject().put("version", 3).put("revision", 6).put("timeZone", TimeZone.getDefault().getID())
             .put("states", new JSONArray().put(new JSONObject().put("at", now).put("state", projectedState)));
         if (undoable)
             quick.put("undo", new JSONObject().put("eventId", "widget-dose").put("eventAt", now));
@@ -517,6 +517,37 @@ public class DoseWidgetLauncherTest {
                 assertEquals("Später fällig", status.getText().toString());
                 assertEquals(View.VISIBLE, host.findViewById(R.id.widget_actions).getVisibility());
             });
+        }
+    }
+
+    @Test
+    @SdkSuppress(minSdkVersion = 31)
+    public void cachedQuickLogFromAnOlderApkOffersOpenUntilTheWebViewPublishes() throws Exception {
+        try (WidgetFixture tile = new WidgetFixture()) {
+            tile.bindToProvider();
+            tile.state.bind(tile.id, "quick-dose", DoseWidgetState.QUICK_LOG);
+            long now = System.currentTimeMillis();
+            JSONObject cached = quickSnapshot(now, "rest", false);
+            cached.getJSONObject("labels").put("quickRest", "No dose today");
+            cached.getJSONArray("items").getJSONObject(0).getJSONObject("quickLog").put("version", 2);
+            tile.publish(cached);
+
+            // Package replacement uses the same persisted snapshot render path.
+            DoseWidgetProvider.renderWidgets(tile.context, tile.manager, new int[] {tile.id}, () -> now);
+            InstrumentationRegistry.getInstrumentation().runOnMainSync(() -> {
+                AppWidgetHostView host = tile.host.createView(tile.context, tile.id, tile.manager.getAppWidgetInfo(tile.id));
+                TextView action = host.findViewById(R.id.widget_primary);
+                assertEquals(View.VISIBLE, action.getVisibility());
+                assertEquals("Open test tracker", action.getText().toString());
+                assertTrue(action.isClickable());
+                assertEquals(View.GONE, host.findViewById(R.id.widget_actions).getVisibility());
+            });
+
+            JSONObject current = quickSnapshot(now, "ready", false);
+            current.getJSONObject("labels").put("log", "Log test dose");
+            tile.publish(current);
+            assertEquals("Log test dose", tile.renderedAction(now));
+            assertEquals(DoseWidgetState.QUICK_LOG, DoseWidgetState.timeChoice(tile.state.binding(tile.id)));
         }
     }
 
