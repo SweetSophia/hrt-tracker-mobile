@@ -425,6 +425,39 @@ public final class PassphraseMigrationTest {
         assertFalse(new File(root, "initialized").exists());
     }
 
+    @Test public void providerWipeAfterMarkerPreservesExistingDatabase() throws Exception {
+        byte[] key = new byte[32];
+        Arrays.fill(key, (byte) 7);
+        try (EncryptedRecordStore seed = new EncryptedRecordStore(
+                context, id, "offline", () -> key.clone())) {
+            seed.initialize();
+            seed.commit(Collections.singletonList(new Change(LOCAL, 0,
+                Collections.singletonMap("hrt-events", "synthetic-marker-only"), Collections.emptyList())));
+        }
+        File marker = new File(root, "initialized");
+        assertTrue(marker.delete());
+
+        AtomicInteger generationCalls = new AtomicInteger();
+        store = new EncryptedRecordStore(context, id, "offline", new RecordKeyProvider() {
+            @Override public byte[] key() {
+                return key.clone();
+            }
+
+            @Override public long generation() {
+                return generationCalls.incrementAndGet() >= 5 ? 1L : 0L;
+            }
+        });
+        IOException refused = assertThrows(IOException.class, store::initialize);
+        assertTrue(refused.getMessage().contains("Record storage changed"));
+        assertTrue(new File(root, "records.db").isFile());
+        assertFalse(marker.exists());
+
+        store = new EncryptedRecordStore(context, id, "offline", () -> key.clone());
+        store.initialize();
+        assertEquals("synthetic-marker-only", store.read(LOCAL).entries.get("hrt-events"));
+        Arrays.fill(key, (byte) 0);
+    }
+
     @Test public void anotherActorDatabaseIsPreservedWhenGenerationChanges() throws Exception {
         byte[] sharedKey = new byte[32];
         Arrays.fill(sharedKey, (byte) 7);
@@ -465,6 +498,7 @@ public final class PassphraseMigrationTest {
             assertTrue(failure.getCause() instanceof IOException);
             assertTrue(failure.getCause().getMessage().contains("Record storage changed"));
             assertArrayEquals(before, DurableFiles.read(databaseFile, 4 * 1024 * 1024));
+            assertTrue(new File(root, "initialized").isFile());
 
             store = new EncryptedRecordStore(context, id, "offline", () -> sharedKey.clone());
             store.initialize();
@@ -560,6 +594,60 @@ public final class PassphraseMigrationTest {
         store.initialize();
         assertEquals(0, store.read(LOCAL).revision);
         assertTrue(store.read(LOCAL).entries.isEmpty());
+    }
+
+    @Test public void providerOpenDuringBlockedDisableFailsClosed() throws Exception {
+        vault.create(passphrase(), null);
+        byte[] databaseKey;
+        try (UnlockedKey unlocked = vault.unlock(passphrase())) {
+            databaseKey = unlocked.copyKey();
+        }
+        CountDownLatch consumerEntered = new CountDownLatch(1);
+        CountDownLatch releaseConsumer = new CountDownLatch(1);
+        CountDownLatch providerCalled = new CountDownLatch(1);
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        try {
+            Future<?> disabling = executor.submit(() -> {
+                vault.disable(passphrase(), key -> {
+                    consumerEntered.countDown();
+                    if (!releaseConsumer.await(5, TimeUnit.SECONDS)) {
+                        throw new IOException("timed out waiting for consumer release");
+                    }
+                });
+                return null;
+            });
+            assertTrue(consumerEntered.await(5, TimeUnit.SECONDS));
+            store = new EncryptedRecordStore(context, id, "offline", new RecordKeyProvider() {
+                @Override public byte[] key() {
+                    providerCalled.countDown();
+                    return databaseKey.clone();
+                }
+
+                @Override public boolean isStillConfigured() {
+                    return vault.isConfigured();
+                }
+
+                @Override public long generation() {
+                    return PassphraseVault.wipeGeneration();
+                }
+            });
+            Future<?> opening = executor.submit(() -> {
+                store.initialize();
+                return null;
+            });
+            assertTrue(providerCalled.await(5, TimeUnit.SECONDS));
+            releaseConsumer.countDown();
+            ExecutionException failure = assertThrows(
+                    ExecutionException.class, () -> opening.get(5, TimeUnit.SECONDS));
+            assertTrue(failure.getCause() instanceof IOException);
+            assertFalse(new File(root, "records.db").exists());
+            disabling.get(5, TimeUnit.SECONDS);
+            assertFalse(vault.isConfigured());
+        } finally {
+            releaseConsumer.countDown();
+            executor.shutdownNow();
+            Arrays.fill(databaseKey, (byte) 0);
+        }
     }
 
     @Test public void disableRestoresLegacyKey() throws Exception {
