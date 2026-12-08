@@ -250,7 +250,7 @@ public final class EncryptedRecordStore implements AutoCloseable {
                     KeystoreEnvelope envelope = new KeystoreEnvelope(identity);
                     String keyIdentity = identity + ":" + RecordProtocol.quote(backend);
                     byte[] key = null, rawKey = null;
-                    boolean discardCreatedDatabase = false;
+                    boolean createdDatabase = false, createdMarker = false;
                     try {
                         if (keyProvider != null) {
                             key = resolvedProviderKey;
@@ -272,7 +272,8 @@ public final class EncryptedRecordStore implements AutoCloseable {
                         for (int i = 0; i < 32; i++) { rawKey[2 + 2 * i] = hex[(key[i] & 255) >>> 4]; rawKey[3 + 2 * i] = hex[key[i] & 15]; }
                         System.loadLibrary("sqlcipher");
                         int flags = SQLiteDatabase.OPEN_READWRITE | SQLiteDatabase.NO_LOCALIZED_COLLATORS;
-                        if (!dbFile.exists()) flags |= SQLiteDatabase.CREATE_IF_NECESSARY;
+                        createdDatabase = !dbFile.exists();
+                        if (createdDatabase) flags |= SQLiteDatabase.CREATE_IF_NECESSARY;
                         // SQLCipher's default corruption handler can delete files. Always preserve them here.
                         database = SQLiteDatabase.openDatabase(dbFile.getAbsolutePath(), rawKey, null, flags,
                             (db, cause) -> { throw new android.database.sqlite.SQLiteException("Encrypted database unavailable; data preserved", cause); }, null);
@@ -281,7 +282,6 @@ public final class EncryptedRecordStore implements AutoCloseable {
                             throw new IOException("Store closed during initialization");
                         }
                         if (keyProvider != null && keyProvider.generation() != resolvedProviderGeneration) {
-                            discardCreatedDatabase = !hadDatabase;
                             throw new IOException("Record storage changed during key resolution; data preserved");
                         }
                         scalar("SELECT count(*) FROM sqlite_master"); // Authenticate an existing database before changing it.
@@ -306,9 +306,11 @@ public final class EncryptedRecordStore implements AutoCloseable {
                         try (Cursor ignored = database.rawQuery("SELECT n.name,n.revision,e.key,e.value FROM namespaces n LEFT JOIN entries e ON e.namespace=n.name LIMIT 0", (String[]) null)) {
                             ignored.getCount();
                         }
-                        if (!marker.exists()) DurableFiles.replace(marker, INITIALIZED);
+                        if (!marker.exists()) {
+                            createdMarker = true;
+                            DurableFiles.replace(marker, INITIALIZED);
+                        }
                         if (keyProvider != null && keyProvider.generation() != resolvedProviderGeneration) {
-                            discardCreatedDatabase = !hadDatabase;
                             throw new IOException("Record storage changed during key resolution; data preserved");
                         }
                         DurableFiles.cleanupPending(root);
@@ -318,7 +320,9 @@ public final class EncryptedRecordStore implements AutoCloseable {
                             try { database.close(); } catch (Exception closeFailure) { failure.addSuppressed(closeFailure); }
                             database = null;
                         }
-                        if (discardCreatedDatabase) discardNewDatabase(dbFile);
+                        if (createdDatabase || createdMarker) {
+                            discardNewArtifacts(dbFile, createdDatabase, createdMarker, failure);
+                        }
                         throw failure;
                     } finally {
                         if (key != null) Arrays.fill(key, (byte) 0);
@@ -337,20 +341,27 @@ public final class EncryptedRecordStore implements AutoCloseable {
         return combined == 0;
     }
 
-    private static void discardNewDatabase(File dbFile) {
+    private static void discardNewArtifacts(
+            File dbFile, boolean createdDatabase, boolean createdMarker, Throwable failure) {
         File parent = dbFile.getParentFile();
-        removeIfPresent(dbFile);
-        removeIfPresent(new File(parent, dbFile.getName() + "-journal"));
-        removeIfPresent(new File(parent, dbFile.getName() + "-wal"));
-        removeIfPresent(new File(parent, dbFile.getName() + "-shm"));
-        removeIfPresent(new File(parent, "initialized"));
+        if (createdDatabase) {
+            removeIfPresent(dbFile, failure);
+            removeIfPresent(new File(parent, dbFile.getName() + "-journal"), failure);
+            removeIfPresent(new File(parent, dbFile.getName() + "-wal"), failure);
+            removeIfPresent(new File(parent, dbFile.getName() + "-shm"), failure);
+        }
+        if (createdMarker) {
+            removeIfPresent(new File(parent, "initialized"), failure);
+        }
     }
 
-    private static void removeIfPresent(File file) {
+    private static void removeIfPresent(File file, Throwable failure) {
         try {
             DurableFiles.remove(file);
-        } catch (Exception ignored) {
-            // The duress target may already have removed the directory; preserve its failure.
+        } catch (Exception cleanupFailure) {
+            // The duress target may already have removed the directory. Keep the original failure
+            // primary, but record that the newly created artifact may still exist.
+            failure.addSuppressed(cleanupFailure);
         }
     }
 

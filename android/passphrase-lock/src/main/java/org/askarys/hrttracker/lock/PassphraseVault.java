@@ -36,9 +36,10 @@ public final class PassphraseVault implements AutoCloseable {
     }
 
     /**
-     * Returns a process-wide, non-blocking token that advances whenever any vault accepts a duress
-     * passphrase. Record-store adapters expose this through {@code RecordKeyProvider.generation()}
-     * so an open that races a wipe can fail closed without taking the vault monitor.
+     * Returns a process-wide, non-blocking token that advances whenever any vault removes its key
+     * ownership: a duress wipe, {@link #disable(char[], KeyConsumer)}, or {@link #destroy()}.
+     * Record-store adapters expose this through {@code RecordKeyProvider.generation()} so an open
+     * that races a destructive change can fail closed without taking the vault monitor.
      */
     public static long wipeGeneration() {
         return WIPE_GENERATION.get();
@@ -201,7 +202,9 @@ public final class PassphraseVault implements AutoCloseable {
 
     /**
      * Hands a copy of the database key to {@code consumer}, then deletes the vault. The consumer
-     * must durably persist the key before returning; the vault is kept if it throws.
+     * must durably persist the key before returning; the vault is kept if it throws. The consumer
+     * runs while this instance's monitor is held, so it must not synchronously call another
+     * {@link PassphraseVault}.
      */
     public synchronized void disable(char[] current, KeyConsumer consumer) throws VaultException {
         ensureOpen();
@@ -221,6 +224,7 @@ public final class PassphraseVault implements AutoCloseable {
             } catch (Exception error) {
                 throw new VaultException("Key consumer failed", error);
             }
+            WIPE_GENERATION.incrementAndGet();
             synchronized (MUTATION_LOCK) {
                 try {
                     store.delete();
@@ -238,6 +242,7 @@ public final class PassphraseVault implements AutoCloseable {
 
     public synchronized void destroy() throws VaultException {
         ensureOpen();
+        WIPE_GENERATION.incrementAndGet();
         synchronized (MUTATION_LOCK) {
             try {
                 store.delete();

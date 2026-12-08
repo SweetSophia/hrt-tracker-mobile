@@ -403,6 +403,82 @@ public final class PassphraseMigrationTest {
         assertFalse(new File(root, "initialized").exists());
     }
 
+    @Test public void providerWipeAfterMarkerPreventsFirstOpen() throws Exception {
+        AtomicInteger generationCalls = new AtomicInteger();
+        AtomicReference<byte[]> handed = new AtomicReference<>();
+        store = new EncryptedRecordStore(context, id, "offline", new RecordKeyProvider() {
+            @Override public byte[] key() {
+                byte[] key = new byte[32];
+                Arrays.fill(key, (byte) 7);
+                handed.set(key);
+                return key;
+            }
+
+            @Override public long generation() {
+                return generationCalls.incrementAndGet() >= 5 ? 1L : 0L;
+            }
+        });
+        IOException refused = assertThrows(IOException.class, store::initialize);
+        assertTrue(refused.getMessage().contains("Record storage changed"));
+        assertArrayEquals(new byte[32], handed.get());
+        assertFalse(new File(root, "records.db").exists());
+        assertFalse(new File(root, "initialized").exists());
+    }
+
+    @Test public void anotherActorDatabaseIsPreservedWhenGenerationChanges() throws Exception {
+        byte[] firstKey = new byte[32];
+        byte[] secondKey = new byte[32];
+        Arrays.fill(firstKey, (byte) 7);
+        Arrays.fill(secondKey, (byte) 8);
+        CountDownLatch providerEntered = new CountDownLatch(1);
+        CountDownLatch releaseProvider = new CountDownLatch(1);
+        AtomicLong generation = new AtomicLong();
+        store = new EncryptedRecordStore(context, id, "offline", new RecordKeyProvider() {
+            @Override public byte[] key() throws Exception {
+                providerEntered.countDown();
+                if (!releaseProvider.await(5, TimeUnit.SECONDS)) {
+                    throw new IOException("timed out");
+                }
+                return firstKey.clone();
+            }
+
+            @Override public long generation() {
+                return generation.get();
+            }
+        }, generation::incrementAndGet);
+        ExecutorService executor = Executors.newSingleThreadExecutor();
+        try {
+            Future<?> opening = executor.submit(() -> {
+                store.initialize();
+                return null;
+            });
+            assertTrue(providerEntered.await(5, TimeUnit.SECONDS));
+
+            EncryptedRecordStore other = new EncryptedRecordStore(
+                    context, id, "offline", () -> secondKey.clone());
+            other.initialize();
+            other.close();
+            File databaseFile = new File(root, "records.db");
+            byte[] before = DurableFiles.read(databaseFile, 4 * 1024 * 1024);
+
+            releaseProvider.countDown();
+            ExecutionException failure = assertThrows(
+                    ExecutionException.class, () -> opening.get(5, TimeUnit.SECONDS));
+            assertTrue(failure.getCause() instanceof IOException);
+            assertTrue(failure.getCause().getMessage().contains("Record storage changed"));
+            assertArrayEquals(before, DurableFiles.read(databaseFile, 4 * 1024 * 1024));
+
+            store = new EncryptedRecordStore(context, id, "offline", () -> secondKey.clone());
+            store.initialize();
+            assertEquals(0, store.read(LOCAL).entries.size());
+        } finally {
+            releaseProvider.countDown();
+            executor.shutdownNow();
+            Arrays.fill(firstKey, (byte) 0);
+            Arrays.fill(secondKey, (byte) 0);
+        }
+    }
+
     @Test public void providerRejectsInvalidKeysWithoutCreatingFiles() throws Exception {
         store = new EncryptedRecordStore(context, id, "offline", () -> new byte[31]);
         IOException shortKey = assertThrows(IOException.class, store::initialize);

@@ -168,6 +168,28 @@ public class PassphraseVaultTest {
     }
 
     @Test
+    public void disableAdvancesWipeGeneration() throws Exception {
+        vault.create(PASSPHRASE, null);
+        long generationBefore = PassphraseVault.wipeGeneration();
+
+        vault.disable(PASSPHRASE, key -> {});
+
+        assertTrue(PassphraseVault.wipeGeneration() > generationBefore);
+        assertFalse(vault.isConfigured());
+    }
+
+    @Test
+    public void destroyAdvancesWipeGeneration() throws Exception {
+        vault.create(PASSPHRASE, null);
+        long generationBefore = PassphraseVault.wipeGeneration();
+
+        vault.destroy();
+
+        assertTrue(PassphraseVault.wipeGeneration() > generationBefore);
+        assertFalse(vault.isConfigured());
+    }
+
+    @Test
     public void duressDeleteWaitsForInFlightChangeWrite() throws Exception {
         BlockingVaultStore blocking = new BlockingVaultStore();
         PassphraseVault first = new PassphraseVault(blocking, new TestKdf(),
