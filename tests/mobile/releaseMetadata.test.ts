@@ -27,7 +27,7 @@ function readVersion(file: string) {
 }
 
 const version = readVersion('mobile/version.json');
-const release = 'https://github.com/SweetSophia/hrt-tracker-mobile/releases';
+const release = 'https://github.com/SweetSophia/miaotracker/releases';
 const releaseTag = `android-v${version.versionName}`;
 const releasePage = `${release}/tag/${releaseTag}`;
 const apk = `${release}/download/${releaseTag}/hrt-tracker-${version.versionName}.apk`;

@@ -11,17 +11,17 @@
 
   For a regular JSON import, **Replace** overwrites the corresponding dose records, lab results, and dose templates on this device. It can also update body weight, birth year, and custom model parameters if the file includes them. The separate **Replace this device from a complete backup** option replaces records in both modes and restores settings from the backup, including calibration.
 
-Requires Android 7.0 or later. To update from 1.5.0, open the signed APK and tap **Update**. Your records carry over. [Download the signed Android APK](https://github.com/SweetSophia/hrt-tracker-mobile/releases/download/android-v1.6.0/hrt-tracker-1.6.0.apk).
+Requires Android 7.0 or later. To update from 1.5.0, open the signed APK and tap **Update**. Your records carry over. [Download the signed Android APK](https://github.com/SweetSophia/miaotracker/releases/download/android-v1.6.0/hrt-tracker-1.6.0.apk).
 
 <details>
 <summary>English screenshots</summary>
 
 These examples use synthetic records.
 
-<img src="https://raw.githubusercontent.com/SweetSophia/hrt-tracker-mobile/android-v1.6.0/docs/releases/images/android-1.6.0/dose-times-en.png" width="300" alt="An existing medication plan expanded to show two scheduled dose times">
-<img src="https://raw.githubusercontent.com/SweetSophia/hrt-tracker-mobile/android-v1.6.0/docs/releases/images/android-1.6.0/android-dose-reminders-en.png" width="300" alt="Android dose reminders in Settings">
-<img src="https://raw.githubusercontent.com/SweetSophia/hrt-tracker-mobile/android-v1.6.0/docs/releases/images/android-1.6.0/overview-dose-edit-en.png" width="300" alt="Editing one dose from Overview">
-<img src="https://raw.githubusercontent.com/SweetSophia/hrt-tracker-mobile/android-v1.6.0/docs/releases/images/android-1.6.0/protected-complete-backup-en.png" width="300" alt="Password-protected complete backup ready to save in Export data">
+<img src="https://raw.githubusercontent.com/SweetSophia/miaotracker/android-v1.6.0/docs/releases/images/android-1.6.0/dose-times-en.png" width="300" alt="An existing medication plan expanded to show two scheduled dose times">
+<img src="https://raw.githubusercontent.com/SweetSophia/miaotracker/android-v1.6.0/docs/releases/images/android-1.6.0/android-dose-reminders-en.png" width="300" alt="Android dose reminders in Settings">
+<img src="https://raw.githubusercontent.com/SweetSophia/miaotracker/android-v1.6.0/docs/releases/images/android-1.6.0/overview-dose-edit-en.png" width="300" alt="Editing one dose from Overview">
+<img src="https://raw.githubusercontent.com/SweetSophia/miaotracker/android-v1.6.0/docs/releases/images/android-1.6.0/protected-complete-backup-en.png" width="300" alt="Password-protected complete backup ready to save in Export data">
 
 </details>
 
@@ -36,16 +36,16 @@ These examples use synthetic records.
 
   导入记录类 JSON 文件时，点「替换」会用文件里的用药记录、检查结果和用药模板覆盖本机对应的内容。文件里如果还有体重、出生年份或自定义模型参数，也会一并更新。单独的「用完整备份替换本机」选项会替换两种模式的记录，并从备份恢复设置，包括校准设置。
 
-支持 Android 7.0 及以上版本。从 1.5.0 升级时，打开安装包点「更新」，原有记录会保留。[下载已签名的安卓安装包](https://github.com/SweetSophia/hrt-tracker-mobile/releases/download/android-v1.6.0/hrt-tracker-1.6.0.apk)。
+支持 Android 7.0 及以上版本。从 1.5.0 升级时，打开安装包点「更新」，原有记录会保留。[下载已签名的安卓安装包](https://github.com/SweetSophia/miaotracker/releases/download/android-v1.6.0/hrt-tracker-1.6.0.apk)。
 
 <details>
 <summary>简体中文截图</summary>
 
 截图使用虚构的示例记录。
 
-<img src="https://raw.githubusercontent.com/SweetSophia/hrt-tracker-mobile/android-v1.6.0/docs/releases/images/android-1.6.0/dose-times-zh-cn.png" width="300" alt="展开已有用药方案，显示两次用药时间">
-<img src="https://raw.githubusercontent.com/SweetSophia/hrt-tracker-mobile/android-v1.6.0/docs/releases/images/android-1.6.0/android-dose-reminders-zh-cn.png" width="300" alt="设置页面中的安卓用药提醒">
-<img src="https://raw.githubusercontent.com/SweetSophia/hrt-tracker-mobile/android-v1.6.0/docs/releases/images/android-1.6.0/overview-dose-edit-zh-cn.png" width="300" alt="从概览编辑单次用药记录">
-<img src="https://raw.githubusercontent.com/SweetSophia/hrt-tracker-mobile/android-v1.6.0/docs/releases/images/android-1.6.0/protected-complete-backup-zh-cn.png" width="300" alt="导出数据页面中可保存的密码保护完整备份">
+<img src="https://raw.githubusercontent.com/SweetSophia/miaotracker/android-v1.6.0/docs/releases/images/android-1.6.0/dose-times-zh-cn.png" width="300" alt="展开已有用药方案，显示两次用药时间">
+<img src="https://raw.githubusercontent.com/SweetSophia/miaotracker/android-v1.6.0/docs/releases/images/android-1.6.0/android-dose-reminders-zh-cn.png" width="300" alt="设置页面中的安卓用药提醒">
+<img src="https://raw.githubusercontent.com/SweetSophia/miaotracker/android-v1.6.0/docs/releases/images/android-1.6.0/overview-dose-edit-zh-cn.png" width="300" alt="从概览编辑单次用药记录">
+<img src="https://raw.githubusercontent.com/SweetSophia/miaotracker/android-v1.6.0/docs/releases/images/android-1.6.0/protected-complete-backup-zh-cn.png" width="300" alt="导出数据页面中可保存的密码保护完整备份">
 
 </details>

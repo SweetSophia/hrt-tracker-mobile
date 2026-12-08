@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 import { TRANSLATIONS } from '../../src/i18n/translations';
 import { baseStorage, confirmDialog, seedStorage } from '../helpers';
 
-const mobileRepo = 'https://github.com/SweetSophia/hrt-tracker-mobile';
+const mobileRepo = 'https://github.com/SweetSophia/miaotracker';
 const webRepo = 'https://github.com/xunxunProjects/Oyama-s-HRT-Tracker';
 
 test('mobile About and Credits identify both projects and their contributor links', async ({ page, context }) => {
@@ -44,7 +44,7 @@ test('mobile About and Credits identify both projects and their contributor link
         'https://github.com/SweetSophia',
     );
     const repositoryLink = page.getByRole('link', { name: /^Mobile GitHub repository/ });
-    await expect(repositoryLink).toHaveText(/SweetSophia\/hrt-tracker-mobile/);
+    await expect(repositoryLink).toHaveText(/SweetSophia\/miaotracker/);
     await expect(repositoryLink).toHaveAttribute('href', mobileRepo);
     await expect(page.getByRole('heading', { name: 'Join us', exact: true })).toBeVisible();
     for (const [name, repo] of [

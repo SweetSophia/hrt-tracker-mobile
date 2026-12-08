@@ -16,7 +16,7 @@ final class ReleaseCatalog {
     // The repository ID stays the same when its owner or name changes.
     private static final String API_RELEASES = "https://api.github.com/repositories/1466639463/releases";
     // View release is a browser handoff. GitHub redirects the old web address after a rename.
-    private static final String BROWSER_RELEASES = "https://github.com/SweetSophia/hrt-tracker-mobile/releases";
+    private static final String BROWSER_RELEASES = "https://github.com/SweetSophia/miaotracker/releases";
     static final String RELEASES_URL = API_RELEASES + "?per_page=100";
     private static final String TAG_PREFIX = "android-v";
     private static final String APK_PREFIX = "hrt-tracker-";

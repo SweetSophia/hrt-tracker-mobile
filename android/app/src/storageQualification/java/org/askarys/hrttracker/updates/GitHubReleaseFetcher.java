@@ -17,7 +17,7 @@ import okhttp3.ResponseBody;
 /** One bounded GET using a client isolated from Capacitor's process-wide cookie handler. */
 final class GitHubReleaseFetcher implements ReleaseUpdateEngine.ReleaseFetcher {
     static final int MAX_BYTES = 10 * 1024 * 1024;
-    private static final String USER_AGENT = "hrt-tracker-mobile-android";
+    private static final String USER_AGENT = "miaotracker-android";
     private final Call.Factory transport;
 
     GitHubReleaseFetcher() { this(request -> Connection.CLIENT.newCall(request)); }

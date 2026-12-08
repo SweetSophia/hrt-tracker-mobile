@@ -21,7 +21,7 @@ The complete backup exported through Android's file picker contained two doses, 
 
 After clearing the synthetic tracker, we also selected the same file and tapped **Merge**. After another offline cold launch, the empty tracker had recovered both doses, the lab result, the three-day plan, and German.
 
-The German dose picker and Calibration both displayed **Nasenspray**, **Subkutane Injektion**, and **Pellet**. Both screens showed the same three routes as **噴鼻劑**, **皮下注射**, and **皮下植入劑** in Cantonese. The language tests cover every dose-form route and every route that can have a calibration factor in all ten languages. The empty dose field uses the same `0.0` placeholder across languages. The signed release checks used emulators. The earlier Pixel 8 shortcut check is recorded in [PR #23](https://github.com/SweetSophia/hrt-tracker-mobile/pull/23).
+The German dose picker and Calibration both displayed **Nasenspray**, **Subkutane Injektion**, and **Pellet**. Both screens showed the same three routes as **噴鼻劑**, **皮下注射**, and **皮下植入劑** in Cantonese. The language tests cover every dose-form route and every route that can have a calibration factor in all ten languages. The empty dose field uses the same `0.0` placeholder across languages. The signed release checks used emulators. The earlier Pixel 8 shortcut check is recorded in [PR #23](https://github.com/SweetSophia/miaotracker/pull/23).
 
 ## Automated checks
 

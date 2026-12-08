@@ -1,8 +1,8 @@
-# 喵值（MiaoTracker）
+# 喵值 / MiaoTracker
 
 [English](./README.md) · 简体中文
 
-**喵值**是一款离线 Android HRT 记录工具，可以记录用药和化验结果，也能查看激素水平估算值。它是 Oyama's HRT Tracker 的独立移植版，由 Askarys 的 SweetSophia 维护。应用和所需资源都随 APK 安装，第一次打开就能离线使用，无需服务器、账号、局域网或 Tailscale 连接。也可以看看[上游项目与致谢](#上游项目与致谢)和 [SweetSophia 的 GitHub 主页](https://github.com/SweetSophia)。
+**喵值**是一款支持离线使用的 Android 激素治疗（HRT）记录工具，可以记录用药和化验结果、查看激素水平估算值，还能设置用药提醒。它是 Oyama's HRT Tracker 的独立移植版，由 Askarys 的 SweetSophia 维护。应用和所需资源都随 APK 安装，第一次打开就能离线使用，无需服务器、账号、局域网或 Tailscale 连接。也可以看看[上游项目与致谢](#上游项目与致谢)和 [SweetSophia 的 GitHub 主页](https://github.com/SweetSophia)。
 
 [下载喵值 2.0.2 Android 版](#下载-android-版)
 
@@ -49,7 +49,7 @@
 
 ## 下载 Android 版
 
-[下载已签名的 Android 安装包（喵值 2.0.2）](https://github.com/SweetSophia/hrt-tracker-mobile/releases/download/android-v2.0.2/hrt-tracker-2.0.2.apk) · [查看更新说明](https://github.com/SweetSophia/hrt-tracker-mobile/releases/tag/android-v2.0.2)
+[下载已签名的 Android 安装包（喵值 2.0.2）](https://github.com/SweetSophia/miaotracker/releases/download/android-v2.0.2/hrt-tracker-2.0.2.apk) · [查看更新说明](https://github.com/SweetSophia/miaotracker/releases/tag/android-v2.0.2)
 
 应用支持 Android 7.0 及以上版本。桌面快捷方式需要 Android 7.1 及以上版本，且手机桌面需支持应用快捷方式。如果已经装过正式版或 **HRT Tracker** 签名测试版，打开安装包，点「更新」即可。喵值沿用 Android 包名 `org.askarys.hrttracker`。iPhone 版计划在后续阶段推出。
 
@@ -66,7 +66,7 @@ npm run build:mobile:offline-beta
 
 预览版 APK 位于 `android/app/build/outputs/apk/offlineBeta/app-offlineBeta.apk`，以调试包名 `org.askarys.hrttracker.spike.offlinebeta` 安装。以上命令只构建调试预览版。正式版（`org.askarys.hrttracker`）的对齐与签名步骤见 [Android 签名指南](./docs/mobile/15-offline-beta-preview.md#build-and-sign-the-release-apk)。运行 `npm test` 执行单元测试，运行 `npm run test:e2e:mobile` 在浏览器中验证移动版构建。
 
-欢迎参与 Android 测试、报告问题、翻译、反馈无障碍问题，也欢迎贡献设计、文档和代码。请参阅[贡献指南](./CONTRIBUTING.md)或[提交问题](https://github.com/SweetSophia/hrt-tracker-mobile/issues/new/choose)。反馈问题时请使用示例数据。
+欢迎参与 Android 测试、报告问题、翻译、反馈无障碍问题，也欢迎贡献设计、文档和代码。请参阅[贡献指南](./CONTRIBUTING.md)或[提交问题](https://github.com/SweetSophia/miaotracker/issues/new/choose)。反馈问题时请使用示例数据。
 
 ## 上游项目与致谢
 

@@ -4,7 +4,7 @@ HRT Tracker can now check for new Android releases. In **Settings → About**, *
 
 With automatic checks enabled, the update notice offers **View release** and **Later**. **View release** opens the GitHub release page so you can download the APK when you're ready. **Later** hides the notice for that version, and you can still check manually.
 
-To update from 1.1.0, open the signed APK and choose **Update**. Your saved records carry over. [Download the Android APK](https://github.com/SweetSophia/hrt-tracker-mobile/releases/download/android-v1.2.0/hrt-tracker-1.2.0.apk)
+To update from 1.1.0, open the signed APK and choose **Update**. Your saved records carry over. [Download the Android APK](https://github.com/SweetSophia/miaotracker/releases/download/android-v1.2.0/hrt-tracker-1.2.0.apk)
 
 ## 简体中文
 
@@ -12,6 +12,6 @@ HRT Tracker 现在可以检查 Android 版有没有更新了。打开「设置 �
 
 开启自动检查后，发现新版本时会有一条提醒。点「查看发布」会打开 GitHub 的发布页面，想更新时再下载并安装就好。点「稍后再说」可以收起这个版本的提醒，之后仍然可以手动检查。
 
-从 1.1.0 升级，打开安装包后点「更新」就行，原来的记录会保留。[下载安卓安装包](https://github.com/SweetSophia/hrt-tracker-mobile/releases/download/android-v1.2.0/hrt-tracker-1.2.0.apk)
+从 1.1.0 升级，打开安装包后点「更新」就行，原来的记录会保留。[下载安卓安装包](https://github.com/SweetSophia/miaotracker/releases/download/android-v1.2.0/hrt-tracker-1.2.0.apk)
 
 **APK SHA-256** `4619cc0599cae8a7bc2bb065cf0cdcac1d98ef81b370bd01a6116b6ee256d91a`
