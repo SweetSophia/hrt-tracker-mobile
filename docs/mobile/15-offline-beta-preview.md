@@ -63,7 +63,9 @@ In the release PR, update both READMEs to link to the signed APK and release pag
 
 The checker compares Android versions within the first 100 releases returned by GitHub. It reads one response with a 10 MiB limit after decompression. Keep the latest stable Android release in that window as other platforms are added.
 
-Starting with 2.0.2, the updater requests releases by GitHub repository ID and uses the canonical release and asset URLs in that repository's response. Publish a compatible build before renaming the repository. Keep the old name unused so shared links can redirect. Users on 2.0.1 and earlier who miss the compatible release can install the latest signed APK as an in-place update after the rename.
+Starting with 2.0.2, the updater requests releases by GitHub repository ID and validates the canonical APK URL against the release page in that repository's response. **View release** opens the browser directly. Keep the old repository name unused so GitHub can redirect that button and other shared links. Publish a compatible build before renaming the repository. Users on 2.0.1 and earlier who miss the compatible release can install the latest signed APK as an in-place update after the rename.
+
+The pinned ID `1466639463` is the value of `gh api repos/SweetSophia/hrt-tracker-mobile --jq .id`. When checking it after a rename, use the repository's current owner and name in that command.
 
 If the release notes include screenshots, verify that each image loads from the release tag before publishing.
 

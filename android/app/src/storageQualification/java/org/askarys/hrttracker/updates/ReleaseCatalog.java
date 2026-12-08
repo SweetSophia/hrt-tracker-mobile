@@ -15,6 +15,8 @@ final class ReleaseCatalog {
     // Read one page at GitHub's maximum page size. Compare versions within that window.
     // The repository ID stays the same when its owner or name changes.
     private static final String API_RELEASES = "https://api.github.com/repositories/1466639463/releases";
+    // View release is a browser handoff. GitHub redirects the old web address after a rename.
+    private static final String BROWSER_RELEASES = "https://github.com/SweetSophia/hrt-tracker-mobile/releases";
     static final String RELEASES_URL = API_RELEASES + "?per_page=100";
     private static final String TAG_PREFIX = "android-v";
     private static final String APK_PREFIX = "hrt-tracker-";
@@ -27,14 +29,12 @@ final class ReleaseCatalog {
 
     static final class ApkAsset {
         final String version;
-        final String pageUrl;
         final String downloadUrl;
         final long size;
         final byte[] sha256;
 
-        ApkAsset(String version, String pageUrl, String downloadUrl, long size, byte[] sha256) {
+        ApkAsset(String version, String downloadUrl, long size, byte[] sha256) {
             this.version = version;
-            this.pageUrl = pageUrl;
             this.downloadUrl = downloadUrl;
             this.size = size;
             this.sha256 = sha256;
@@ -61,6 +61,10 @@ final class ReleaseCatalog {
         }
     }
 
+    static String releasePageUrl(String version) {
+        return isVersion(version) ? BROWSER_RELEASES + "/tag/" + TAG_PREFIX + version : null;
+    }
+
     static String taggedReleaseUrl(String version) {
         return isVersion(version) ? API_RELEASES + "/tags/" + TAG_PREFIX + version : null;
     }
@@ -69,21 +73,13 @@ final class ReleaseCatalog {
         return isVersion(version) ? APK_PREFIX + version + APK_SUFFIX : null;
     }
 
+    /** Requires verification metadata from the response for this exact tag. */
     static ApkAsset readTaggedApk(Reader body, String version) throws IOException {
-        ApkAsset asset = readTaggedRelease(body, version);
-        if (asset.sha256 == null || asset.size <= 0) throw new IOException("No verifiable APK for this release.");
-        return asset;
-    }
-
-    static String readTaggedReleasePage(Reader body, String version) throws IOException {
-        return readTaggedRelease(body, version).pageUrl;
-    }
-
-    private static ApkAsset readTaggedRelease(Reader body, String version) throws IOException {
         try (JsonReader json = new JsonReader(body)) {
             ApkAsset asset = readRelease(json);
-            if (json.peek() != JsonToken.END_DOCUMENT || asset == null || !asset.version.equals(version)) {
-                throw new IOException("No matching Android release for this tag.");
+            if (json.peek() != JsonToken.END_DOCUMENT || asset == null || !asset.version.equals(version)
+                || asset.sha256 == null || asset.size <= 0) {
+                throw new IOException("No verifiable APK for this release.");
             }
             return asset;
         }
@@ -123,7 +119,7 @@ final class ReleaseCatalog {
         String downloadUrl = releaseRoot + "/download/" + tag + "/" + name;
         UploadedAsset asset = uploaded.get(name);
         if (asset == null || !downloadUrl.equals(asset.url())) return null;
-        return new ApkAsset(version, pageUrl, downloadUrl, asset.size(), asset.sha256());
+        return new ApkAsset(version, downloadUrl, asset.size(), asset.sha256());
     }
 
     private static Map<String, UploadedAsset> readUploadedAssets(JsonReader json) throws IOException {

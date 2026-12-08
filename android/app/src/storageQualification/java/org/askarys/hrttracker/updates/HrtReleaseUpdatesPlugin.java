@@ -94,15 +94,11 @@ public final class HrtReleaseUpdatesPlugin extends Plugin {
     }
 
     @PluginMethod public void openRelease(PluginCall call) {
-        dispatch(call, downloadIo, true, () -> {
+        onIo(call, () -> {
             String version = call.getString("version");
-            if (!engine.canOpen(version)) { reject(call, "RELEASE_PAGE_UNAVAILABLE"); return; }
-            try {
-                String url = GitHubReleaseFetcher.fetchReleasePage(version);
-                bridge.executeOnMainThread(() -> launchReleasePage(call, url));
-            } catch (IOException unavailable) {
-                reject(call, "RELEASE_PAGE_UNAVAILABLE");
-            }
+            String url = engine.canOpen(version) ? ReleaseCatalog.releasePageUrl(version) : null;
+            if (url == null) { reject(call, "RELEASE_PAGE_UNAVAILABLE"); return; }
+            bridge.executeOnMainThread(() -> launchReleasePage(call, url));
         });
     }
 

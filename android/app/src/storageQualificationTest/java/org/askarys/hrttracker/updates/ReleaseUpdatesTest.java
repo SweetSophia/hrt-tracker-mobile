@@ -27,6 +27,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import okhttp3.ResponseBody;
 import org.json.JSONArray;
 import org.json.JSONObject;
 import org.junit.Test;
@@ -216,9 +217,19 @@ public final class ReleaseUpdatesTest {
             release("android-v1.10.0", false, false, "hrt-tracker-1.10.0.apk", "uploaded"),
             release("android-v1.9.0", false, false, "hrt-tracker-1.9.0.apk", "uploaded"));
         assertEquals("1.10.0", selectLatest(list));
-        assertEquals("https://api.github.com/repositories/1466639463/releases?per_page=100", ReleaseCatalog.RELEASES_URL);
         assertNull(ReleaseCatalog.taggedReleaseUrl("../../wiki"));
         assertNull(ReleaseCatalog.taggedReleaseUrl("1.2"));
+    }
+
+    @Test public void catalogRequestsThePinnedRepositoryId() throws Exception {
+        GitHubReleaseFetcher fetcher = new GitHubReleaseFetcher(GitHubReleaseFetcher.clientBuilder()
+            .addInterceptor(chain -> {
+                assertEquals("https://api.github.com/repositories/1466639463/releases?per_page=100",
+                    chain.request().url().toString());
+                return ReleaseApkDownloadsTest.reply(chain, 200,
+                    ResponseBody.create(null, available("1.2.0")));
+            }).build());
+        assertEquals("1.2.0", fetcher.fetchLatest());
     }
 
     @Test public void emptyValidCatalogKeepsPreviouslyConfirmedAvailability() throws Exception {
@@ -557,10 +568,6 @@ public final class ReleaseUpdatesTest {
         JSONObject asset = entry.getJSONArray("assets").getJSONObject(0);
         asset.put("browser_download_url", renamed + "/download/android-v2.1.0/hrt-tracker-2.1.0.apk");
         assertEquals(version, selectLatest(body(entry)));
-        assertEquals(renamed + "/tag/android-v2.1.0",
-            ReleaseCatalog.readTaggedReleasePage(new StringReader(entry.toString()), version));
-        assertThrows(IOException.class,
-            () -> ReleaseCatalog.readTaggedReleasePage(new StringReader(entry.toString()), "2.2.0"));
         asset.put("browser_download_url", "https://github.com/Someone/MiaoTracker/releases/download/android-v2.1.0/hrt-tracker-2.1.0.apk");
         assertNull(selectLatest(body(entry)));
     }
@@ -578,8 +585,6 @@ public final class ReleaseUpdatesTest {
             entry.getJSONArray("assets").getJSONObject(0)
                 .put("browser_download_url", root + "/download/android-v" + version + "/hrt-tracker-" + version + ".apk");
             assertNull(root, selectLatest(body(entry)));
-            assertThrows(IOException.class,
-                () -> ReleaseCatalog.readTaggedReleasePage(new StringReader(entry.toString()), version));
         }
     }
 
