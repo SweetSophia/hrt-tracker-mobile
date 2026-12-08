@@ -217,6 +217,10 @@ public final class ReleaseUpdatesTest {
             release("android-v1.10.0", false, false, "hrt-tracker-1.10.0.apk", "uploaded"),
             release("android-v1.9.0", false, false, "hrt-tracker-1.9.0.apk", "uploaded"));
         assertEquals("1.10.0", selectLatest(list));
+        assertEquals("https://github.com/SweetSophia/hrt-tracker-mobile/releases/tag/android-v1.10.0",
+            ReleaseCatalog.releasePageUrl("1.10.0"));
+        assertNull(ReleaseCatalog.releasePageUrl("../../wiki"));
+        assertNull(ReleaseCatalog.releasePageUrl("1.2"));
         assertNull(ReleaseCatalog.taggedReleaseUrl("../../wiki"));
         assertNull(ReleaseCatalog.taggedReleaseUrl("1.2"));
     }
