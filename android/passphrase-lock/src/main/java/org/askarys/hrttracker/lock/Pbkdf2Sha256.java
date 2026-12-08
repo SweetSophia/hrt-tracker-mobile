@@ -51,7 +51,9 @@ final class Pbkdf2Sha256 implements Kdf {
                 u = mac.doFinal();
                 accumulator = u.clone();
                 for (int round = 1; round < iterations; round++) {
-                    u = mac.doFinal(u);
+                    byte[] next = mac.doFinal(u);
+                    Arrays.fill(u, (byte) 0);
+                    u = next;
                     for (int index = 0; index < BLOCK_LENGTH; index++) {
                         accumulator[index] ^= u[index];
                     }
