@@ -314,6 +314,25 @@ public final class PassphraseMigrationTest {
         assertEquals("synthetic-legacy", store.read(LOCAL).entries.get("hrt-events"));
     }
 
+    @Test public void providerIsNotCalledWhenLegacyKeyIsPresent() throws Exception {
+        writeLegacy("synthetic-no-unlock");
+        migrate();
+        byte[] key = unlockKey();
+        try {
+            EncryptedRecordStore.restoreLegacyKey(context, id, "offline", key);
+        } finally {
+            Arrays.fill(key, (byte) 0);
+        }
+
+        AtomicInteger calls = new AtomicInteger();
+        store = new EncryptedRecordStore(context, id, "offline", () -> {
+            calls.incrementAndGet();
+            return new byte[32];
+        });
+        assertThrows(IOException.class, store::initialize);
+        assertEquals(0, calls.get());
+    }
+
     @Test public void wrongVaultKeyPreservesDatabase() throws Exception {
         writeLegacy("synthetic-wrong-vault");
         migrate();

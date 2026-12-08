@@ -116,10 +116,11 @@ public final class PassphraseVault implements AutoCloseable {
      * #unlock(char[])}, a duress passphrase performs the wipe and throws {@link DuressException}.
      */
     public synchronized boolean verifyKey(char[] passphrase, byte[] databaseKey) throws VaultException {
-        if (databaseKey == null || databaseKey.length != VaultEnvelope.KEY_LENGTH) {
-            throw new VaultException("Database key must be 32 bytes");
-        }
         try (UnlockedKey unlocked = unlock(passphrase)) {
+            // Unlock first: a duress passphrase must still wipe when the key argument is invalid.
+            if (databaseKey == null || databaseKey.length != VaultEnvelope.KEY_LENGTH) {
+                throw new VaultException("Database key must be 32 bytes");
+            }
             byte[] copy = unlocked.copyKey();
             try {
                 return MessageDigest.isEqual(copy, databaseKey);
@@ -187,15 +188,16 @@ public final class PassphraseVault implements AutoCloseable {
     public synchronized void disable(char[] current, KeyConsumer consumer) throws VaultException {
         ensureOpen();
         requirePassphrase(current);
-        if (consumer == null) {
-            throw new VaultException("Key consumer is required");
-        }
 
         UnlockedKey unlocked = null;
         byte[] key = null;
         try {
             unlocked = unlock(current);
             key = unlocked.copyKey();
+            // Unlock first: a duress passphrase must still wipe when the consumer is invalid.
+            if (consumer == null) {
+                throw new VaultException("Key consumer is required");
+            }
             try {
                 consumer.accept(key);
             } catch (Exception error) {

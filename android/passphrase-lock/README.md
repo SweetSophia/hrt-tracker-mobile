@@ -170,6 +170,8 @@ initialization.
 - The vault has no rollback counter. An attacker who can restore an older database and vault copy may
   roll data back.
 - There is no hardware binding or attestation in v1. A copied vault can be attacked offline.
+- Creation serialization is process-local. Do not run multiple app processes against the same vault
+  id; Android normally keeps the app in one process.
 - Java GC, SQLCipher and the Android runtime may retain copies that cannot be reliably zeroed. The
   module minimizes copies and zeroes the buffers it owns, but makes no perfect-erasure claim.
 - AES-256-GCM confidentiality is already about 128-bit against Grover's algorithm; this module does not

@@ -233,6 +233,28 @@ public class PassphraseVaultTest {
     }
 
     @Test
+    public void verifyKeyWithDuressAndInvalidKeyStillWipes() throws Exception {
+        AtomicInteger wipes = new AtomicInteger();
+        vault.setWipeTarget(wipes::incrementAndGet);
+        vault.create(PASSPHRASE, DURESS);
+
+        assertThrows(DuressException.class, () -> vault.verifyKey(DURESS, new byte[1]));
+        assertEquals(1, wipes.get());
+        assertFalse(vault.isConfigured());
+    }
+
+    @Test
+    public void disableWithDuressAndNullConsumerStillWipes() throws Exception {
+        AtomicInteger wipes = new AtomicInteger();
+        vault.setWipeTarget(wipes::incrementAndGet);
+        vault.create(PASSPHRASE, DURESS);
+
+        assertThrows(DuressException.class, () -> vault.disable(DURESS, null));
+        assertEquals(1, wipes.get());
+        assertFalse(vault.isConfigured());
+    }
+
+    @Test
     public void disableHandsKeyToConsumerAndDeletesVault() throws Exception {
         byte[] expected = key(0x7c);
         vault.createWithKey(PASSPHRASE, null, expected);

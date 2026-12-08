@@ -171,6 +171,12 @@ public final class EncryptedRecordStore implements AutoCloseable {
             // under a key whose vault is already gone.
             boolean hadDatabase = new File(root, "records.db").exists();
             boolean hadMarker = new File(root, "initialized").exists();
+            // Fail before unlocking the vault when a published legacy key still exists. A caller
+            // that skipped the host startup guard must not trigger a duress wipe while the store
+            // is about to reject the key anyway.
+            if (keyProvider != null && hasPublishedSealedKey(root)) {
+                throw new IOException("Legacy key still present; complete migrateLegacyKey first");
+            }
             // Resolve the provider before taking the store lock. The provider may unlock the
             // passphrase vault (expensive KDF) and may trigger a duress wipe, which can remove
             // the store directory and its .lock file. Holding StoreGuard across that call is both
@@ -288,6 +294,16 @@ public final class EncryptedRecordStore implements AutoCloseable {
         int combined = 0;
         for (byte b : value) combined |= b;
         return combined == 0;
+    }
+
+    private static boolean hasPublishedSealedKey(File root) throws IOException {
+        if (!root.isDirectory()) return false;
+        String[] names = root.list((dir, name) -> name.endsWith(".sealed"));
+        if (names == null) throw new IOException("Cannot inspect record storage");
+        for (String name : names) {
+            if (!name.startsWith(".pending-")) return true;
+        }
+        return false;
     }
 
     private void ready() {
