@@ -158,7 +158,7 @@ final class ReleaseApkDownloads {
         }
 
         private void download(ReleaseCatalog.ApkAsset asset, File file) throws IOException {
-            Request next = GitHubReleaseFetcher.request(ReleaseCatalog.downloadUrl(version), "application/octet-stream");
+            Request next = GitHubReleaseFetcher.request(asset.downloadUrl, "application/octet-stream");
             for (int redirects = 0; redirects <= MAX_REDIRECTS; redirects++) {
                 try (Response response = beginRequest(next).execute()) {
                     if (!response.isRedirect()) {

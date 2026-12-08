@@ -61,7 +61,9 @@ For in-app update checks, publish the stable Android release under the tag `andr
 
 In the release PR, update both READMEs to link to the signed APK and release page for the Android version in `mobile/version.json`. After publishing, open the links from both READMEs. Confirm the APK downloads and the release page displays the English and Simplified Chinese notes.
 
-The checker compares Android versions within the first 100 releases returned by GitHub. It reads one response with a 10 MiB limit after decompression. Keep the latest stable Android release in that window as other platforms are added. The app uses a fixed release repository URL. Plan for existing installs before renaming or transferring the repository.
+The checker compares Android versions within the first 100 releases returned by GitHub. It reads one response with a 10 MiB limit after decompression. Keep the latest stable Android release in that window as other platforms are added.
+
+Starting with 2.0.2, the updater requests releases by GitHub repository ID and uses the canonical release and asset URLs in that repository's response. Publish a compatible build before renaming the repository. Keep the old name unused so shared links can redirect. Users on 2.0.1 and earlier who miss the compatible release can install the latest signed APK as an in-place update after the rename.
 
 If the release notes include screenshots, verify that each image loads from the release tag before publishing.
 

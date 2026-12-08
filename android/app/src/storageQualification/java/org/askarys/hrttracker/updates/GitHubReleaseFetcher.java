@@ -56,6 +56,16 @@ final class GitHubReleaseFetcher implements ReleaseUpdateEngine.ReleaseFetcher {
         return ReleaseCatalog.readTaggedApk(metadataReader(input), version);
     }
 
+    static String fetchReleasePage(String version) throws IOException {
+        String url = ReleaseCatalog.taggedReleaseUrl(version);
+        if (url == null) throw new IOException("Invalid Android release version.");
+        try (Response response = Connection.CLIENT.newCall(request(url, "application/vnd.github+json")).execute()) {
+            ResponseBody body = response.body();
+            if (response.code() != 200 || body == null) throw new IOException("Release page unavailable.");
+            return ReleaseCatalog.readTaggedReleasePage(metadataReader(body.byteStream()), version);
+        }
+    }
+
     private static InputStreamReader metadataReader(InputStream input) {
         return new InputStreamReader(new CatalogInputStream(input), StandardCharsets.UTF_8.newDecoder());
     }
