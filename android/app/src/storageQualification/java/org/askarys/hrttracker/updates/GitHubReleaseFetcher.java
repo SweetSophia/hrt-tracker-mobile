@@ -7,6 +7,7 @@ import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.util.concurrent.TimeUnit;
 import okhttp3.Authenticator;
+import okhttp3.Call;
 import okhttp3.CookieJar;
 import okhttp3.OkHttpClient;
 import okhttp3.Request;
@@ -17,6 +18,11 @@ import okhttp3.ResponseBody;
 final class GitHubReleaseFetcher implements ReleaseUpdateEngine.ReleaseFetcher {
     static final int MAX_BYTES = 10 * 1024 * 1024;
     private static final String USER_AGENT = "hrt-tracker-mobile-android";
+    private final Call.Factory transport;
+
+    GitHubReleaseFetcher() { this(request -> Connection.CLIENT.newCall(request)); }
+
+    GitHubReleaseFetcher(Call.Factory transport) { this.transport = transport; }
 
     // Initialize TLS and the HTTP client only when a check actually runs.
     private static final class Connection {
@@ -41,7 +47,7 @@ final class GitHubReleaseFetcher implements ReleaseUpdateEngine.ReleaseFetcher {
     }
 
     @Override public String fetchLatest() throws IOException {
-        try (Response response = Connection.CLIENT.newCall(Connection.RELEASES).execute()) {
+        try (Response response = transport.newCall(Connection.RELEASES).execute()) {
             ResponseBody body = response.body();
             if (response.code() != 200 || body == null) throw new IOException("Release catalog unavailable.");
             return readCatalog(body.byteStream());

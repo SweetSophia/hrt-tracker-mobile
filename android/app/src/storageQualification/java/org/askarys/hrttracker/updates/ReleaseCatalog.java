@@ -13,9 +13,10 @@ import java.util.regex.Pattern;
 /** Selects the newest stable release that carries its matching APK. */
 final class ReleaseCatalog {
     // Read one page at GitHub's maximum page size. Compare versions within that window.
-    private static final String REPOSITORY = "SweetSophia/hrt-tracker-mobile";
-    private static final String API_RELEASES = "https://api.github.com/repos/" + REPOSITORY + "/releases";
-    private static final String BROWSER_RELEASES = "https://github.com/" + REPOSITORY + "/releases";
+    // The repository ID stays the same when its owner or name changes.
+    private static final String API_RELEASES = "https://api.github.com/repositories/1466639463/releases";
+    // View release is a browser handoff. GitHub redirects the old web address after a rename.
+    private static final String BROWSER_RELEASES = "https://github.com/SweetSophia/hrt-tracker-mobile/releases";
     static final String RELEASES_URL = API_RELEASES + "?per_page=100";
     private static final String TAG_PREFIX = "android-v";
     private static final String APK_PREFIX = "hrt-tracker-";
@@ -23,18 +24,24 @@ final class ReleaseCatalog {
     private static final String COMPONENT = "(0|[1-9][0-9]{0,9})";
     private static final Pattern VERSION = Pattern.compile(COMPONENT + "\\." + COMPONENT + "\\." + COMPONENT);
     private static final Pattern SHA256 = Pattern.compile("sha256:([a-fA-F0-9]{64})");
+    private static final Pattern BROWSER_RELEASE_ROOT =
+        Pattern.compile("https://github\\.com/[A-Za-z0-9-]+/(?!\\.{1,2}/)[A-Za-z0-9_.-]+/releases");
 
     static final class ApkAsset {
         final String version;
+        final String downloadUrl;
         final long size;
         final byte[] sha256;
 
-        ApkAsset(String version, long size, byte[] sha256) {
+        ApkAsset(String version, String downloadUrl, long size, byte[] sha256) {
             this.version = version;
+            this.downloadUrl = downloadUrl;
             this.size = size;
             this.sha256 = sha256;
         }
     }
+
+    private record UploadedAsset(String url, long size, byte[] sha256) {}
 
     private ReleaseCatalog() {}
 
@@ -54,7 +61,7 @@ final class ReleaseCatalog {
         }
     }
 
-    static String releaseUrl(String version) {
+    static String releasePageUrl(String version) {
         return isVersion(version) ? BROWSER_RELEASES + "/tag/" + TAG_PREFIX + version : null;
     }
 
@@ -64,12 +71,6 @@ final class ReleaseCatalog {
 
     static String apkName(String version) {
         return isVersion(version) ? APK_PREFIX + version + APK_SUFFIX : null;
-    }
-
-    /** Canonical browser URL of the uploaded hrt-tracker-VERSION.apk asset. */
-    static String downloadUrl(String version) {
-        String name = apkName(version);
-        return name == null ? null : BROWSER_RELEASES + "/download/" + TAG_PREFIX + version + "/" + name;
     }
 
     /** Requires verification metadata from the response for this exact tag. */
@@ -90,13 +91,15 @@ final class ReleaseCatalog {
             return null;
         }
         String tag = null;
+        String pageUrl = null;
         boolean published = false;
         boolean stable = false;
-        Map<String, ApkAsset> uploaded = Collections.emptyMap();
+        Map<String, UploadedAsset> uploaded = Collections.emptyMap();
         json.beginObject();
         while (json.hasNext()) {
             switch (json.nextName()) {
                 case "tag_name": tag = readString(json); break;
+                case "html_url": pageUrl = readString(json); break;
                 case "draft": published = readFalseFlag(json); break;
                 case "prerelease": stable = readFalseFlag(json); break;
                 case "assets": uploaded = readUploadedAssets(json); break;
@@ -105,15 +108,26 @@ final class ReleaseCatalog {
         }
         json.endObject();
         if (!published || !stable || tag == null || !tag.startsWith(TAG_PREFIX)) return null;
-        return uploaded.get(tag.substring(TAG_PREFIX.length()));
+        String version = tag.substring(TAG_PREFIX.length());
+        String name = apkName(version);
+        if (name == null || pageUrl == null) return null;
+        String pageSuffix = "/tag/" + tag;
+        if (!pageUrl.endsWith(pageSuffix)) return null;
+        String releaseRoot = pageUrl.substring(0, pageUrl.length() - pageSuffix.length());
+        if (!BROWSER_RELEASE_ROOT.matcher(releaseRoot).matches()) return null;
+        // The pinned repository's response supplies the canonical name. Bind the asset to the same repository and tag.
+        String downloadUrl = releaseRoot + "/download/" + tag + "/" + name;
+        UploadedAsset asset = uploaded.get(name);
+        if (asset == null || !downloadUrl.equals(asset.url())) return null;
+        return new ApkAsset(version, downloadUrl, asset.size(), asset.sha256());
     }
 
-    private static Map<String, ApkAsset> readUploadedAssets(JsonReader json) throws IOException {
+    private static Map<String, UploadedAsset> readUploadedAssets(JsonReader json) throws IOException {
         if (json.peek() != JsonToken.BEGIN_ARRAY) {
             json.skipValue();
             return Collections.emptyMap();
         }
-        Map<String, ApkAsset> assets = new HashMap<>();
+        Map<String, UploadedAsset> assets = new HashMap<>();
         json.beginArray();
         while (json.hasNext()) {
             if (json.peek() != JsonToken.BEGIN_OBJECT) {
@@ -139,11 +153,7 @@ final class ReleaseCatalog {
             json.endObject();
             if (!"uploaded".equals(state) || name == null || !name.startsWith(APK_PREFIX) || !name.endsWith(APK_SUFFIX))
                 continue;
-            String version = name.substring(APK_PREFIX.length(), name.length() - APK_SUFFIX.length());
-            // The name and the published asset URL have to name the same official file.
-            if (assetUrl != null && assetUrl.equals(downloadUrl(version))) {
-                assets.put(version, new ApkAsset(version, size, readSha256(digest)));
-            }
+            if (assetUrl != null) assets.put(name, new UploadedAsset(assetUrl, size, readSha256(digest)));
         }
         json.endArray();
         return assets;

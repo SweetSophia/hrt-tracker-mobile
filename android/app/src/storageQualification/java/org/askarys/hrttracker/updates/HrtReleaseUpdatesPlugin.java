@@ -96,7 +96,7 @@ public final class HrtReleaseUpdatesPlugin extends Plugin {
     @PluginMethod public void openRelease(PluginCall call) {
         onIo(call, () -> {
             String version = call.getString("version");
-            String url = engine.canOpen(version) ? ReleaseCatalog.releaseUrl(version) : null;
+            String url = engine.canOpen(version) ? ReleaseCatalog.releasePageUrl(version) : null;
             if (url == null) { reject(call, "RELEASE_PAGE_UNAVAILABLE"); return; }
             bridge.executeOnMainThread(() -> launchReleasePage(call, url));
         });

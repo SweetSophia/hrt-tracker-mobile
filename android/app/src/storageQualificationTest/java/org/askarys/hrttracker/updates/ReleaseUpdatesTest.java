@@ -27,12 +27,14 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import okhttp3.ResponseBody;
 import org.json.JSONArray;
 import org.json.JSONObject;
 import org.junit.Test;
 
 /** Consent, throttling, release selection, and dismissal rules for the update bridge. */
 public final class ReleaseUpdatesTest {
+    private static final String RELEASE_ROOT = "https://github.com/SweetSophia/hrt-tracker-mobile/releases";
 
     static final class FakePrefs implements ReleaseUpdateEngine.ReleasePreferences {
         final Map<String, String> values = new HashMap<>();
@@ -93,11 +95,12 @@ public final class ReleaseUpdatesTest {
         JSONArray assets = new JSONArray();
         if (assetName != null) {
             JSONObject asset = new JSONObject().put("name", assetName).put("state", assetState);
-            String url = ReleaseCatalog.downloadUrl(assetVersion(assetName));
-            if (url != null) asset.put("browser_download_url", url);
+            String version = assetVersion(assetName);
+            if (version != null) asset.put("browser_download_url", downloadUrl(version));
             assets.put(asset);
         }
-        return new JSONObject().put("tag_name", tag).put("draft", draft).put("prerelease", prerelease).put("assets", assets);
+        return new JSONObject().put("tag_name", tag).put("draft", draft).put("prerelease", prerelease)
+            .put("html_url", RELEASE_ROOT + "/tag/" + tag).put("assets", assets);
     }
 
     private static String assetVersion(String assetName) {
@@ -127,6 +130,7 @@ public final class ReleaseUpdatesTest {
         byte[] prefix = "[{\"body\":\"".getBytes(StandardCharsets.UTF_8);
         byte[] suffix = ("\",\"assets\":[{\"state\":\"uploaded\",\"name\":\"hrt-tracker-1.2.0.apk\","
             + "\"browser_download_url\":\"https://github.com/SweetSophia/hrt-tracker-mobile/releases/download/android-v1.2.0/hrt-tracker-1.2.0.apk\"}],"
+            + "\"html_url\":\"https://github.com/SweetSophia/hrt-tracker-mobile/releases/tag/android-v1.2.0\","
             + "\"prerelease\":false,\"tag_name\":\"android-v1.2.0\",\"draft\":false}]").getBytes(StandardCharsets.UTF_8);
         byte[] catalog = new byte[bytes];
         Arrays.fill(catalog, (byte) 'x');
@@ -213,9 +217,23 @@ public final class ReleaseUpdatesTest {
             release("android-v1.10.0", false, false, "hrt-tracker-1.10.0.apk", "uploaded"),
             release("android-v1.9.0", false, false, "hrt-tracker-1.9.0.apk", "uploaded"));
         assertEquals("1.10.0", selectLatest(list));
-        assertEquals("https://github.com/SweetSophia/hrt-tracker-mobile/releases/tag/android-v1.10.0", ReleaseCatalog.releaseUrl("1.10.0"));
-        assertNull(ReleaseCatalog.releaseUrl("../../wiki"));
-        assertNull(ReleaseCatalog.releaseUrl("1.2"));
+        assertEquals("https://github.com/SweetSophia/hrt-tracker-mobile/releases/tag/android-v1.10.0",
+            ReleaseCatalog.releasePageUrl("1.10.0"));
+        assertNull(ReleaseCatalog.releasePageUrl("../../wiki"));
+        assertNull(ReleaseCatalog.releasePageUrl("1.2"));
+        assertNull(ReleaseCatalog.taggedReleaseUrl("../../wiki"));
+        assertNull(ReleaseCatalog.taggedReleaseUrl("1.2"));
+    }
+
+    @Test public void catalogRequestsThePinnedRepositoryId() throws Exception {
+        GitHubReleaseFetcher fetcher = new GitHubReleaseFetcher(GitHubReleaseFetcher.clientBuilder()
+            .addInterceptor(chain -> {
+                assertEquals("https://api.github.com/repositories/1466639463/releases?per_page=100",
+                    chain.request().url().toString());
+                return ReleaseApkDownloadsTest.reply(chain, 200,
+                    ResponseBody.create(null, available("1.2.0")));
+            }).build());
+        assertEquals("1.2.0", fetcher.fetchLatest());
     }
 
     @Test public void emptyValidCatalogKeepsPreviouslyConfirmedAvailability() throws Exception {
@@ -354,7 +372,7 @@ public final class ReleaseUpdatesTest {
         Harness h = new Harness("1.1.0");
         h.prefs.values.put(ReleaseUpdateEngine.KEY_AVAILABLE, "1.2");
         assertNull(h.engine.state().availableVersion);
-        assertNull(ReleaseCatalog.releaseUrl("2147483648.0.0"));
+        assertNull(ReleaseCatalog.taggedReleaseUrl("2147483648.0.0"));
         Harness unknown = new Harness("—");
         try {
             unknown.engine.checkNow();
@@ -541,11 +559,37 @@ public final class ReleaseUpdatesTest {
     @Test public void exactOfficialApkAssetIsRequired() throws Exception {
         assertNull(selectLatest(assetRelease("1.4.0", null)));
         assertNull(selectLatest(assetRelease("1.4.0", "http://github.com/SweetSophia/hrt-tracker-mobile/releases/download/android-v1.4.0/hrt-tracker-1.4.0.apk")));
-        assertNull(selectLatest(assetRelease("1.4.0", ReleaseCatalog.downloadUrl("1.4.0") + "?download=1")));
+        assertNull(selectLatest(assetRelease("1.4.0", downloadUrl("1.4.0") + "?download=1")));
         assertNull(selectLatest(assetRelease("1.4.0", "https://example.com/hrt-tracker-1.4.0.apk")));
-        assertEquals("1.4.0", selectLatest(assetRelease("1.4.0", ReleaseCatalog.downloadUrl("1.4.0"))));
-        assertNull(ReleaseCatalog.downloadUrl("1.4"));
-        assertNull(ReleaseCatalog.downloadUrl("../1.4.0"));
+        assertEquals("1.4.0", selectLatest(assetRelease("1.4.0", downloadUrl("1.4.0"))));
+    }
+
+    @Test public void catalogAcceptsTheCanonicalNameReturnedAfterARename() throws Exception {
+        String renamed = "https://github.com/SweetSophia/MiaoTracker/releases";
+        String version = "2.1.0";
+        JSONObject entry = release("android-v" + version, false, false, "hrt-tracker-" + version + ".apk", "uploaded")
+            .put("html_url", renamed + "/tag/android-v" + version);
+        JSONObject asset = entry.getJSONArray("assets").getJSONObject(0);
+        asset.put("browser_download_url", renamed + "/download/android-v2.1.0/hrt-tracker-2.1.0.apk");
+        assertEquals(version, selectLatest(body(entry)));
+        asset.put("browser_download_url", "https://github.com/Someone/MiaoTracker/releases/download/android-v2.1.0/hrt-tracker-2.1.0.apk");
+        assertNull(selectLatest(body(entry)));
+    }
+
+    @Test public void rejectsNoncanonicalReleasePageUrlsEvenWhenAssetMatches() throws Exception {
+        String version = "2.1.0";
+        for (String root : Arrays.asList(
+            "http://github.com/SweetSophia/MiaoTracker/releases",
+            "https://github.com:8443/SweetSophia/MiaoTracker/releases",
+            "https://github.com.example.invalid/SweetSophia/MiaoTracker/releases",
+            "https://user@github.com/SweetSophia/MiaoTracker/releases"
+        )) {
+            JSONObject entry = release("android-v" + version, false, false, "hrt-tracker-" + version + ".apk", "uploaded")
+                .put("html_url", root + "/tag/android-v" + version);
+            entry.getJSONArray("assets").getJSONObject(0)
+                .put("browser_download_url", root + "/download/android-v" + version + "/hrt-tracker-" + version + ".apk");
+            assertNull(root, selectLatest(body(entry)));
+        }
     }
 
     @Test public void onlyTheConfirmedAvailableVersionCanBeDownloaded() throws Exception {
@@ -596,7 +640,11 @@ public final class ReleaseUpdatesTest {
         JSONObject asset = new JSONObject().put("name", "hrt-tracker-" + version + ".apk").put("state", "uploaded");
         if (url != null) asset.put("browser_download_url", url);
         return body(new JSONObject().put("tag_name", "android-v" + version).put("draft", false).put("prerelease", false)
-            .put("assets", new JSONArray().put(asset)));
+            .put("html_url", RELEASE_ROOT + "/tag/android-v" + version).put("assets", new JSONArray().put(asset)));
+    }
+
+    private static String downloadUrl(String version) {
+        return RELEASE_ROOT + "/download/android-v" + version + "/hrt-tracker-" + version + ".apk";
     }
 
 }
