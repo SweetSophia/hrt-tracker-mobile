@@ -88,6 +88,21 @@ public class FileVaultStoreTest {
     }
 
     @Test
+    public void deleteRemovesLiveVaultEvenWhenPendingSweepFails() throws Exception {
+        store.write(new byte[] {1, 2, 3});
+        File blocked = new File(directory, ".pending-blocked.vault");
+        assertTrue(blocked.mkdir());
+        try {
+            assertThrows(IOException.class, store::delete);
+            assertFalse(store.exists());
+            assertFalse(new File(directory, "vault.bin").exists());
+            assertTrue(blocked.isDirectory());
+        } finally {
+            assertTrue(blocked.delete());
+        }
+    }
+
+    @Test
     public void deleteFailsClosedWhenVaultPathIsNotDirectory() throws Exception {
         String blockedId = "test-" + UUID.randomUUID();
         File blocked = new File(context.getNoBackupFilesDir(), "passphrase-vault/" + blockedId);

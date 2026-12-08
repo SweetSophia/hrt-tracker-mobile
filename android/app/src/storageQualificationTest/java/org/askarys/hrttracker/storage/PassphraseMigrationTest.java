@@ -333,21 +333,63 @@ public final class PassphraseMigrationTest {
         assertEquals(0, calls.get());
     }
 
+    @Test public void providerWipeDuringKeyResolutionPreventsOpen() throws Exception {
+        java.util.concurrent.atomic.AtomicBoolean configured =
+                new java.util.concurrent.atomic.AtomicBoolean(true);
+        store = new EncryptedRecordStore(context, id, "offline", new RecordKeyProvider() {
+            @Override public byte[] key() {
+                configured.set(false);
+                byte[] key = new byte[32];
+                Arrays.fill(key, (byte) 7);
+                return key;
+            }
+
+            @Override public boolean isStillConfigured() {
+                return configured.get();
+            }
+        });
+        IOException refused = assertThrows(IOException.class, store::initialize);
+        assertTrue(refused.getMessage().contains("Record storage changed"));
+        assertFalse(new File(root, "records.db").exists());
+        assertFalse(new File(root, "initialized").exists());
+    }
+
+    @Test public void providerRejectsInvalidKeysWithoutCreatingFiles() throws Exception {
+        store = new EncryptedRecordStore(context, id, "offline", () -> new byte[31]);
+        IOException shortKey = assertThrows(IOException.class, store::initialize);
+        assertEquals("Invalid database key", shortKey.getMessage());
+        assertFalse(new File(root, "records.db").exists());
+
+        store = new EncryptedRecordStore(context, id, "offline", () -> new byte[32]);
+        IOException zeroKey = assertThrows(IOException.class, store::initialize);
+        assertEquals("Invalid database key", zeroKey.getMessage());
+        assertFalse(new File(root, "records.db").exists());
+        assertFalse(new File(root, "initialized").exists());
+    }
+
     @Test public void wrongVaultKeyPreservesDatabase() throws Exception {
         writeLegacy("synthetic-wrong-vault");
         migrate();
         byte[] correct = unlockKey();
+        File databaseFile = new File(root, "records.db");
+        byte[] before = DurableFiles.read(databaseFile, 4 * 1024 * 1024);
         try {
             vault.destroy();
-            vault.createWithKey(passphrase(), duress(), new byte[32]);
+            byte[] wrong = new byte[32];
+            Arrays.fill(wrong, (byte) 9);
+            vault.createWithKey(passphrase(), duress(), wrong);
+            Arrays.fill(wrong, (byte) 0);
 
-            assertThrows(Exception.class, this::providerStore);
-            assertTrue(new File(root, "records.db").isFile());
+            Exception error = assertThrows(Exception.class, this::providerStore);
+            assertTrue(error instanceof android.database.sqlite.SQLiteException);
+            assertEquals("Encrypted database unavailable; data preserved", error.getMessage());
+            assertArrayEquals(before, DurableFiles.read(databaseFile, 4 * 1024 * 1024));
 
             vault.destroy();
             vault.createWithKey(passphrase(), duress(), correct);
         } finally {
             Arrays.fill(correct, (byte) 0);
+            if (before != null) Arrays.fill(before, (byte) 0);
         }
         store = providerStore();
         assertEquals("synthetic-wrong-vault", store.read(LOCAL).entries.get("hrt-events"));
@@ -357,6 +399,22 @@ public final class PassphraseMigrationTest {
         writeLegacy("synthetic-existing-key");
         assertThrows(IOException.class,
                 () -> EncryptedRecordStore.restoreLegacyKey(context, id, "offline", new byte[32]));
+    }
+
+    @Test public void restoreLegacyKeyIsIdempotent() throws Exception {
+        writeLegacy("synthetic-idempotent");
+        migrate();
+        byte[] key = unlockKey();
+        try {
+            EncryptedRecordStore.restoreLegacyKey(context, id, "offline", key);
+            // A retry after a reported atomic-replace failure must verify and accept the same key.
+            EncryptedRecordStore.restoreLegacyKey(context, id, "offline", key);
+        } finally {
+            Arrays.fill(key, (byte) 0);
+        }
+        store = new EncryptedRecordStore(context, id, "offline");
+        store.initialize();
+        assertEquals("synthetic-idempotent", store.read(LOCAL).entries.get("hrt-events"));
     }
 
     @Test public void duressWipesDatabaseAndRecreatesEmpty() throws Exception {

@@ -94,7 +94,11 @@ try {
 
 The provider must return a fresh copy on every call; the store takes ownership of that array and zeroes it.
 The sample above is one-shot: reopening the store after `close()` requires unlocking the vault again rather
-than reusing the zeroed array. The store rejects an all-zero provider key.
+than reusing the zeroed array. The store rejects an all-zero provider key. The provider must propagate
+`DuressException` and must never return a key after a duress wipe; otherwise the store can create an empty
+database under a key whose vault has just been deleted. Override `RecordKeyProvider.isStillConfigured()`
+in the adapter (for example `vault::isConfigured`) so the store can abort a first open if the vault
+disappeared while the key was being resolved.
 
 `UnlockedKey` owns a native `byte[]`. `copyKey()` returns a copy; `close()` zeroes the owned array and
 rejects later copies. The key must never be placed in React state, JavaScript strings, logs or files.
@@ -114,9 +118,10 @@ becomes unreadable unless a copy of its key is held elsewhere.
 ## Duress contract
 
 - A non-empty duress passphrase requires a `WipeTarget` at creation.
-- On a duress unlock, the vault is deleted and the directory is synced first, then the wipe target is
-  called once for that unlock attempt, then `DuressException` is thrown. If vault deletion fails, the
-  target is still called; a retry can call it again.
+- On a duress unlock, vault deletion is attempted and the directory is synced first, then the wipe target
+  is called once for that unlock attempt, then `DuressException` is thrown. If vault deletion fails, the
+  failure is attached to `DuressException` and the target is still called; a retry can call it again.
+  The exception message says the wipe was attempted, not that it completed.
 - The host wipe target must remove the entire record-store directory
   `noBackupFilesDir/native-records/<id>/` — `records.db`, any `-journal`, the `initialized` marker,
   `.lock`, and leftover `.sealed` files — plus backups, exports, widget/reminder caches and any copies it
@@ -125,8 +130,9 @@ becomes unreadable unless a copy of its key is held elsewhere.
   old directory is gone.
 - The host must not silently retry the duress passphrase as a normal passphrase. Close any open store and
   return the UI to a fresh, empty state.
-- If the wipe target throws, the exception is attached to `DuressException`; the vault deletion still
-  happened, but the host must treat the wipe as incomplete and surface/recover it carefully.
+- If the wipe target throws, its exception is attached to `DuressException`; the host must treat the
+  wipe as incomplete, inspect the suppressed exceptions, and surface/recover it carefully. A failed
+  vault deletion means `vault.bin` may still be present and must be handled explicitly.
 - Do not clear the wipe target while a duress verifier is configured. `close()` clears the target and
   makes the vault instance unusable.
 
@@ -157,6 +163,14 @@ The consumer must durably persist the key before returning; the legacy `key.seal
 after that. If the process dies after the vault write but before the key removal, retry the migration with
 an idempotent consumer. If the legacy key is gone and no vault exists, fail closed; do not create a new
 identity to bypass the error.
+
+The consumer may throw `DuressException` from `verifyKey`. In that case the vault and database wipe is
+already in progress, but `migrateLegacyKey` deliberately preserves `key.sealed` because any consumer
+failure could otherwise destroy the only key. The host must catch `DuressException` around the migration
+and remove `key.sealed` (or the entire record-store directory); otherwise a failed wipe target can leave
+an intact database that the default constructor can still open without the passphrase. `restoreLegacyKey`
+is idempotent for this reason: if `key.sealed` already wraps the same key, a retry succeeds instead of
+failing on the leftover file.
 
 At startup, prefer the vault whenever it exists and never let a published legacy key bypass it:
 

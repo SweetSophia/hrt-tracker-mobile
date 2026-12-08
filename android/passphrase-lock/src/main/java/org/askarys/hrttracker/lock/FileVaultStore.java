@@ -32,20 +32,41 @@ final class FileVaultStore implements VaultStore {
 
     @Override
     public void delete() throws IOException {
+        IOException failure = null;
         File[] pending = null;
         if (AtomicFiles.directoryExists(directory)) {
             pending = directory.listFiles(
                     (dir, name) -> name.startsWith(".pending-") && name.endsWith(".vault"));
             if (pending == null) {
-                throw new IOException("Cannot inspect vault directory");
+                failure = new IOException("Cannot inspect vault directory");
             }
         }
         if (pending != null) {
             for (File file : pending) {
-                AtomicFiles.remove(file);
+                try {
+                    AtomicFiles.remove(file);
+                } catch (IOException error) {
+                    failure = firstFailure(failure, error);
+                }
             }
         }
-        AtomicFiles.remove(vault);
+        try {
+            // Delete the live envelope last so a failed sweep cannot make a half-wipe look complete.
+            AtomicFiles.remove(vault);
+        } catch (IOException error) {
+            failure = firstFailure(failure, error);
+        }
+        if (failure != null) {
+            throw failure;
+        }
+    }
+
+    private static IOException firstFailure(IOException first, IOException next) {
+        if (first == null) {
+            return next;
+        }
+        first.addSuppressed(next);
+        return first;
     }
 
     @Override

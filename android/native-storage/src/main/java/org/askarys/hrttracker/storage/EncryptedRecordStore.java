@@ -60,7 +60,9 @@ public final class EncryptedRecordStore implements AutoCloseable {
      * Moves a Keystore-sealed key into the caller's passphrase vault. The legacy key file is removed
      * only after the consumer succeeds; a consumer that finds an existing vault must verify the
      * supplied key and return so an interrupted migration can be retried safely. The consumer must
-     * durably persist the key (fsync/atomic rename) before returning.
+     * durably persist the key (fsync/atomic rename) before returning. If the consumer throws after
+     * a duress wipe, the legacy key file is deliberately preserved; the caller must remove it or
+     * the whole store directory instead of letting the default constructor reopen a surviving DB.
      */
     public static void migrateLegacyKey(Context context, String id, String backend, LegacyKeyConsumer consumer) throws Exception {
         if (backend == null || backend.isEmpty()) throw new IllegalArgumentException("Missing backend identity");
@@ -109,7 +111,11 @@ public final class EncryptedRecordStore implements AutoCloseable {
         }
     }
 
-    /** Restores the default Keystore ownership after a passphrase vault has handed back its key. */
+    /**
+     * Restores the default Keystore ownership after a passphrase vault has handed back its key.
+     * This method is idempotent: if a key file already exists, it returns only when that file
+     * wraps the same key, which allows a retry after an interrupted atomic replace.
+     */
     public static void restoreLegacyKey(Context context, String id, String backend, byte[] key) throws Exception {
         if (backend == null || backend.isEmpty()) throw new IllegalArgumentException("Missing backend identity");
         if (key == null || key.length != 32) throw new IllegalArgumentException("Invalid database key");
@@ -118,9 +124,25 @@ public final class EncryptedRecordStore implements AutoCloseable {
         File root = new File(context.getNoBackupFilesDir(), "native-records/" + storeId);
         StoreGuard.with(root, () -> {
             File keyFile = new File(root, "key.sealed");
-            if (keyFile.exists()) throw new IOException("Legacy record key already present");
             String keyIdentity = identity + ":" + RecordProtocol.quote(backend);
-            DurableFiles.replace(keyFile, new KeystoreEnvelope(identity).seal(key, keyIdentity, true));
+            KeystoreEnvelope envelope = new KeystoreEnvelope(identity);
+            if (keyFile.exists()) {
+                byte[] encoded = DurableFiles.read(keyFile, 1024);
+                if (encoded == null) throw new IOException("Legacy record key disappeared");
+                byte[] existing = null;
+                try {
+                    existing = envelope.open(encoded, keyIdentity);
+                    if (existing.length != 32 || !MessageDigest.isEqual(existing, key)) {
+                        throw new IOException("Legacy record key already present");
+                    }
+                    DurableFiles.cleanupPending(root);
+                    return null;
+                } finally {
+                    if (existing != null) Arrays.fill(existing, (byte) 0);
+                    if (encoded != null) Arrays.fill(encoded, (byte) 0);
+                }
+            }
+            DurableFiles.replace(keyFile, envelope.seal(key, keyIdentity, true));
             DurableFiles.cleanupPending(root);
             return null;
         });
@@ -188,6 +210,9 @@ public final class EncryptedRecordStore implements AutoCloseable {
                 if (providerKey.length != 32 || isAllZero(providerKey)) {
                     Arrays.fill(providerKey, (byte) 0);
                     throw new IOException("Invalid database key");
+                }
+                if (!keyProvider.isStillConfigured()) {
+                    throw new IOException("Record storage changed during key resolution; data preserved");
                 }
             }
             final byte[] resolvedProviderKey = providerKey;

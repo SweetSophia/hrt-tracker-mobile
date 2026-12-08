@@ -165,6 +165,18 @@ public class PassphraseVaultTest {
     }
 
     @Test
+    public void duressTargetLinkageErrorIsReportedAsDuressException() throws Exception {
+        vault.setWipeTarget(() -> {
+            throw new LinkageError("synthetic target failure");
+        });
+        vault.create(PASSPHRASE, DURESS);
+
+        DuressException error = assertThrows(DuressException.class, () -> vault.unlock(DURESS));
+        assertTrue(error.getSuppressed().length > 0);
+        assertFalse(vault.isConfigured());
+    }
+
+    @Test
     public void wrongPassphraseDoesNotWipe() throws Exception {
         AtomicInteger wipes = new AtomicInteger();
         vault.setWipeTarget(wipes::incrementAndGet);

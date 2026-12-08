@@ -47,31 +47,29 @@ public final class PassphraseVault implements AutoCloseable {
         }
     }
 
-    public void createWithKey(char[] passphrase, char[] duress, byte[] databaseKey)
+    public synchronized void createWithKey(char[] passphrase, char[] duress, byte[] databaseKey)
             throws VaultException {
         synchronized (MUTATION_LOCK) {
-            synchronized (this) {
-                ensureOpen();
-                if (store.exists()) {
-                    throw new VaultException("Vault is already configured");
-                }
-                requirePassphrase(passphrase);
-                if (databaseKey == null || databaseKey.length != VaultEnvelope.KEY_LENGTH) {
-                    throw new VaultException("Database key must be 32 bytes");
-                }
-                requireWipeTargetForDuress(duress);
+            ensureOpen();
+            if (store.exists()) {
+                throw new VaultException("Vault is already configured");
+            }
+            requirePassphrase(passphrase);
+            if (databaseKey == null || databaseKey.length != VaultEnvelope.KEY_LENGTH) {
+                throw new VaultException("Database key must be 32 bytes");
+            }
+            requireWipeTargetForDuress(duress);
 
-                byte[] envelope = null;
-                try {
-                    envelope = VaultEnvelope.seal(passphrase, duress, databaseKey, kdf, random, iterations);
-                    store.write(envelope);
-                } catch (GeneralSecurityException error) {
-                    throw new VaultException("Unable to create vault", error);
-                } catch (IOException error) {
-                    throw new VaultException("Unable to store vault", error);
-                } finally {
-                    zero(envelope);
-                }
+            byte[] envelope = null;
+            try {
+                envelope = VaultEnvelope.seal(passphrase, duress, databaseKey, kdf, random, iterations);
+                store.write(envelope);
+            } catch (GeneralSecurityException error) {
+                throw new VaultException("Unable to create vault", error);
+            } catch (IOException error) {
+                throw new VaultException("Unable to store vault", error);
+            } finally {
+                zero(envelope);
             }
         }
     }
@@ -140,7 +138,7 @@ public final class PassphraseVault implements AutoCloseable {
      * must be non-empty; this method refuses to remove duress implicitly. {@code current} is
      * always unlocked first, so entering the duress passphrase still performs the wipe.
      */
-    public void changePassphrase(char[] current, char[] next, char[] duress)
+    public synchronized void changePassphrase(char[] current, char[] next, char[] duress)
             throws VaultException {
         UnlockedKey unlocked = null;
         byte[] key = null;
@@ -148,10 +146,8 @@ public final class PassphraseVault implements AutoCloseable {
         byte[] existing = null;
         byte[] envelope = null;
         try {
-            synchronized (this) {
-                ensureOpen();
-                original = store.read();
-            }
+            ensureOpen();
+            original = store.read();
             if (original == null) {
                 throw new VaultException("Vault is not configured");
             }
@@ -162,20 +158,18 @@ public final class PassphraseVault implements AutoCloseable {
             requirePassphrase(next);
 
             synchronized (MUTATION_LOCK) {
-                synchronized (this) {
-                    ensureOpen();
-                    existing = store.read();
-                    if (existing == null || !Arrays.equals(existing, original)) {
-                        throw new VaultException("Vault changed during passphrase change");
-                    }
-                    if (VaultEnvelope.hasDuress(existing) && (duress == null || duress.length == 0)) {
-                        throw new VaultException(
-                                "Duress passphrase cannot be removed by changePassphrase; disable and recreate the vault");
-                    }
-                    requireWipeTargetForDuress(duress);
-                    envelope = VaultEnvelope.seal(next, duress, key, kdf, random, iterations);
-                    store.write(envelope);
+                ensureOpen();
+                existing = store.read();
+                if (existing == null || !Arrays.equals(existing, original)) {
+                    throw new VaultException("Vault changed during passphrase change");
                 }
+                if (VaultEnvelope.hasDuress(existing) && (duress == null || duress.length == 0)) {
+                    throw new VaultException(
+                            "Duress passphrase cannot be removed by changePassphrase; disable and recreate the vault");
+                }
+                requireWipeTargetForDuress(duress);
+                envelope = VaultEnvelope.seal(next, duress, key, kdf, random, iterations);
+                store.write(envelope);
             }
         } catch (InvalidPassphraseException error) {
             throw error;
@@ -216,10 +210,12 @@ public final class PassphraseVault implements AutoCloseable {
             } catch (Exception error) {
                 throw new VaultException("Key consumer failed", error);
             }
-            try {
-                store.delete();
-            } catch (IOException error) {
-                throw new VaultException("Unable to remove vault", error);
+            synchronized (MUTATION_LOCK) {
+                try {
+                    store.delete();
+                } catch (IOException error) {
+                    throw new VaultException("Unable to remove vault", error);
+                }
             }
         } finally {
             zero(key);
@@ -231,10 +227,12 @@ public final class PassphraseVault implements AutoCloseable {
 
     public synchronized void destroy() throws VaultException {
         ensureOpen();
-        try {
-            store.delete();
-        } catch (IOException error) {
-            throw new VaultException("Unable to remove vault", error);
+        synchronized (MUTATION_LOCK) {
+            try {
+                store.delete();
+            } catch (IOException error) {
+                throw new VaultException("Unable to remove vault", error);
+            }
         }
     }
 
@@ -246,15 +244,19 @@ public final class PassphraseVault implements AutoCloseable {
 
     private DuressException wipeForDuress() {
         DuressException result = new DuressException();
-        try {
-            store.delete();
-        } catch (IOException error) {
-            result.addSuppressed(error);
+        // Serialize deletion with create/change/disable writes. Release the mutation lock before
+        // calling the host callback: the callback may close the store or touch another vault.
+        synchronized (MUTATION_LOCK) {
+            try {
+                store.delete();
+            } catch (IOException error) {
+                result.addSuppressed(error);
+            }
         }
         if (wipeTarget != null) {
             try {
                 wipeTarget.wipe();
-            } catch (Exception error) {
+            } catch (Exception | LinkageError error) {
                 result.addSuppressed(error);
             }
         }
