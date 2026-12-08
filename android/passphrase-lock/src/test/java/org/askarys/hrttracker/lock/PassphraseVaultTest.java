@@ -179,6 +179,39 @@ public class PassphraseVaultTest {
     }
 
     @Test
+    public void disableAdvancesWipeGenerationBeforeConsumer() throws Exception {
+        vault.create(PASSPHRASE, null);
+        long generationBefore = PassphraseVault.wipeGeneration();
+        CountDownLatch entered = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        ExecutorService executor = Executors.newSingleThreadExecutor();
+        try {
+            Future<?> disable = executor.submit(() -> {
+                vault.disable(PASSPHRASE, key -> {
+                    entered.countDown();
+                    try {
+                        if (!release.await(5, TimeUnit.SECONDS)) {
+                            throw new IOException("timed out waiting for consumer release");
+                        }
+                    } catch (InterruptedException error) {
+                        Thread.currentThread().interrupt();
+                        throw new IOException(error);
+                    }
+                });
+                return null;
+            });
+            assertTrue(entered.await(5, TimeUnit.SECONDS));
+            assertTrue(PassphraseVault.wipeGeneration() > generationBefore);
+            release.countDown();
+            disable.get(5, TimeUnit.SECONDS);
+            assertFalse(vault.isConfigured());
+        } finally {
+            release.countDown();
+            executor.shutdownNow();
+        }
+    }
+
+    @Test
     public void destroyAdvancesWipeGeneration() throws Exception {
         vault.create(PASSPHRASE, null);
         long generationBefore = PassphraseVault.wipeGeneration();

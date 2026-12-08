@@ -202,7 +202,9 @@ public final class PassphraseVault implements AutoCloseable {
 
     /**
      * Hands a copy of the database key to {@code consumer}, then deletes the vault. The consumer
-     * must durably persist the key before returning; the vault is kept if it throws. The consumer
+     * must durably persist the key before returning; the vault is kept if it throws. The generation
+     * token advances after the current passphrase is verified and before the consumer runs, so a
+     * concurrent provider-backed open is refused even if the consumer later fails. The consumer
      * runs while this instance's monitor is held, so it must not synchronously call another
      * {@link PassphraseVault}.
      */
@@ -219,12 +221,14 @@ public final class PassphraseVault implements AutoCloseable {
             if (consumer == null) {
                 throw new VaultException("Key consumer is required");
             }
+            // Disable is destructive from this point: make provider-backed opens fail closed even
+            // while a slow consumer is still persisting the key.
+            WIPE_GENERATION.incrementAndGet();
             try {
                 consumer.accept(key);
             } catch (Exception error) {
                 throw new VaultException("Key consumer failed", error);
             }
-            WIPE_GENERATION.incrementAndGet();
             synchronized (MUTATION_LOCK) {
                 try {
                     store.delete();

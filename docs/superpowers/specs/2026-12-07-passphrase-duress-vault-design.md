@@ -201,9 +201,11 @@ provider is present:
 - `key.sealed` must not exist. A leftover file fails closed with a migration message.
 - The provider's 32-byte key is used instead of reading or creating `key.sealed`.
 - The provider exposes `isStillConfigured()` and a non-blocking `generation()` token that advances on
-  a duress wipe, `disable()` and `destroy()`; the store snapshots the token before resolving the key,
-  rechecks it under the store lock, after opening, and after marker creation, and discards only the
-  database/marker artifacts created by this open if the token changed.
+  a duress wipe, `disable()` and `destroy()`. `disable()` advances it after verifying the current
+  passphrase and before running the consumer, so a concurrent open fails closed even if the consumer
+  later fails. The store snapshots the token before resolving the key, rechecks it under the store
+  lock, after opening, and after marker creation, and discards only the database/marker artifacts
+  created by this open if the token changed.
 - All database, marker, schema, SQLCipher-version, and recovery checks remain unchanged.
 - The key copy is zeroed in the existing `finally` block, including the post-resolution failure paths.
 

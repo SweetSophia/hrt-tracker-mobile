@@ -426,10 +426,8 @@ public final class PassphraseMigrationTest {
     }
 
     @Test public void anotherActorDatabaseIsPreservedWhenGenerationChanges() throws Exception {
-        byte[] firstKey = new byte[32];
-        byte[] secondKey = new byte[32];
-        Arrays.fill(firstKey, (byte) 7);
-        Arrays.fill(secondKey, (byte) 8);
+        byte[] sharedKey = new byte[32];
+        Arrays.fill(sharedKey, (byte) 7);
         CountDownLatch providerEntered = new CountDownLatch(1);
         CountDownLatch releaseProvider = new CountDownLatch(1);
         AtomicLong generation = new AtomicLong();
@@ -439,7 +437,7 @@ public final class PassphraseMigrationTest {
                 if (!releaseProvider.await(5, TimeUnit.SECONDS)) {
                     throw new IOException("timed out");
                 }
-                return firstKey.clone();
+                return sharedKey.clone();
             }
 
             @Override public long generation() {
@@ -455,7 +453,7 @@ public final class PassphraseMigrationTest {
             assertTrue(providerEntered.await(5, TimeUnit.SECONDS));
 
             EncryptedRecordStore other = new EncryptedRecordStore(
-                    context, id, "offline", () -> secondKey.clone());
+                    context, id, "offline", () -> sharedKey.clone());
             other.initialize();
             other.close();
             File databaseFile = new File(root, "records.db");
@@ -468,14 +466,13 @@ public final class PassphraseMigrationTest {
             assertTrue(failure.getCause().getMessage().contains("Record storage changed"));
             assertArrayEquals(before, DurableFiles.read(databaseFile, 4 * 1024 * 1024));
 
-            store = new EncryptedRecordStore(context, id, "offline", () -> secondKey.clone());
+            store = new EncryptedRecordStore(context, id, "offline", () -> sharedKey.clone());
             store.initialize();
             assertEquals(0, store.read(LOCAL).entries.size());
         } finally {
             releaseProvider.countDown();
             executor.shutdownNow();
-            Arrays.fill(firstKey, (byte) 0);
-            Arrays.fill(secondKey, (byte) 0);
+            Arrays.fill(sharedKey, (byte) 0);
         }
     }
 

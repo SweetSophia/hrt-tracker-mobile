@@ -100,7 +100,9 @@ database under a key whose vault has just been deleted. Override `RecordKeyProvi
 in the adapter (for example `vault::isConfigured`) so the store can abort a first open if the vault
 disappeared while the key was being resolved. Also override `RecordKeyProvider.generation()` with
 `PassphraseVault::wipeGeneration`; this is a non-blocking process-wide token that advances on a duress
-wipe, `disable()` and `destroy()`. The store rechecks it under its own lock, after opening, and after
+wipe, `disable()` and `destroy()`. `disable()` advances it after verifying the current passphrase and
+before running the consumer, so a concurrent open fails closed even if the consumer later fails. The
+store rechecks it under its own lock, after opening, and after
 marker creation, and deletes only the database/marker artifacts that this open created if the token
 changes. A removal that lands after the final check but before `initialize()` returns can still race
 the already-open store; the host must treat a duress wipe as destructive regardless of which side won.
