@@ -123,18 +123,21 @@ normal path wins by checking it first.
 
 1. Read and parse the envelope.
 2. Derive one KEK from the entered passphrase.
-3. Compare the normal and duress verifiers in constant time.
-4. If duress matches:
+3. Compare the normal verifier in constant time. If it matches, decrypt `K_db` and return an
+   `UnlockedKey`.
+4. Otherwise, if a duress verifier is present, compare it in constant time. If it matches:
    - delete `vault.bin` and any pending vault files, syncing the directory;
    - invoke the app-provided `WipeTarget`;
    - throw `DuressException`.
-5. If normal matches, decrypt `K_db` and return an `UnlockedKey`.
-6. Otherwise throw `InvalidPassphraseException`.
+5. Otherwise throw `InvalidPassphraseException`.
 
 The vault key is deleted before the wipe callback so a crash during the callback still
-leaves the database undecryptable. The callback is responsible for deleting `records.db`,
-backups, widget/reminder caches, and any exported copies, then creating a fresh empty
-database. The module does not know those paths.
+leaves the database undecryptable. The callback is responsible for deleting the entire
+record-store directory (`records.db`, journals, the `initialized` marker, `.lock`, and
+leftover `.sealed` files), backups, widget/reminder caches, and any exported copies, then
+creating a fresh empty database. Deleting only `records.db` is not enough:
+`EncryptedRecordStore` refuses to create a database while the `initialized` marker survives
+without `records.db`. The module does not know those paths.
 
 The wipe target is required when a duress passphrase is configured. A factory reset is not
 claimed to overwrite every flash page; crypto-shredding the key is the reliable operation.

@@ -486,7 +486,7 @@ public class PassphraseMigrationTest {
         legacy.initialize();
         legacy.commit(Collections.singletonList(new RecordProtocol.Change(
             "records:v1:[\"offline\",\"local\"]", 0,
-            Collections.singletonMap("dose", "{\"mg\":2}"), Collections.emptyList())));
+            Collections.singletonMap("hrt-events", "{\"mg\":2}"), Collections.emptyList())));
         legacy.close();
 
         PassphraseVault vault = new PassphraseVault(context, id);
@@ -501,7 +501,7 @@ public class PassphraseMigrationTest {
         });
         reopened.initialize();
         assertEquals("{\"mg\":2}", reopened.read("records:v1:[\"offline\",\"local\"]")
-            .values.get("dose"));
+            .entries.get("hrt-events"));
         reopened.close();
     }
 }
@@ -531,20 +531,26 @@ one with `null`. In `initialize()`:
 
 - change the missing-key artifact check to
   `if (keyProvider == null && !keyFile.exists() && !unpublished)`;
-- when `keyProvider != null`, reject any name ending in `.sealed` with
-  `IOException("Legacy key still present; complete migrateLegacyKey first")`;
+- when `keyProvider != null`, reject any published (non-`.pending-`) name ending in
+  `.sealed` with `IOException("Legacy key still present; complete migrateLegacyKey first")`;
+  check this before resolving the provider so a skipped startup guard cannot trigger a duress
+  wipe;
 - skip `recoverUnpublishedKey`, `KeystoreEnvelope`, and key-file creation;
-- set `key = keyProvider.key()` and require exactly 32 bytes;
+- set `key = keyProvider.key()` and require exactly 32 bytes, rejecting an all-zero key;
+- clean stale `.pending-*.sealed` files only after the database opens successfully;
 - keep the existing `finally` zeroing of `key` and `rawKey`.
 
 - [ ] **Step 4: Add `migrateLegacyKey`**
 
 Implement the static helper exactly as described in the design: validate arguments, compute
-`identity` and `root` with `StoreGuard.id`, run inside `StoreGuard.with`, require
-`key.sealed`, open with `KeystoreEnvelope` and the backend-bound AAD, pass a copy to the
-consumer, zero both copies in `finally`, and call `DurableFiles.remove(keyFile)` only after
-the consumer returns. If the consumer throws, the key file remains. Document that the
-consumer must verify an existing vault before creating a new one.
+`identity` and `root` with `StoreGuard.id`, read and open `key.sealed` with
+`KeystoreEnvelope` and the backend-bound AAD under `StoreGuard.with`, then release the store
+lock before calling the consumer (the consumer may call `disable`/`restoreLegacyKey` in the
+opposite lock order). Pass a copy to the consumer, zero both copies in `finally`, reacquire
+`StoreGuard.with`, verify `key.sealed` is byte-for-byte unchanged, and call
+`DurableFiles.remove(keyFile)` only after that check succeeds. If the consumer throws or the
+key file changed, leave it in place. Document that the consumer must verify an existing vault
+before creating a new one.
 
 Implement `restoreLegacyKey` symmetrically: validate a 32-byte key, run inside
 `StoreGuard.with`, require `key.sealed` absent, seal with `KeystoreEnvelope.seal(key,

@@ -3,6 +3,7 @@ package org.askarys.hrttracker.lock;
 import android.system.ErrnoException;
 import android.system.Os;
 import android.system.OsConstants;
+import android.system.StructStat;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
@@ -15,8 +16,12 @@ final class AtomicFiles {
     private AtomicFiles() {}
 
     static byte[] read(File file, int maximum) throws IOException {
-        if (!file.isFile()) {
+        StructStat stat = stat(file);
+        if (stat == null) {
             return null;
+        }
+        if (!OsConstants.S_ISREG(stat.st_mode)) {
+            throw new IOException("Vault file is not a regular file");
         }
         try (FileInputStream input = new FileInputStream(file);
                 ByteArrayOutputStream output = new ByteArrayOutputStream()) {
@@ -58,12 +63,42 @@ final class AtomicFiles {
     }
 
     static void remove(File file) throws IOException {
-        if (file.exists() && !file.delete()) {
+        StructStat stat = stat(file);
+        if (stat == null) {
+            return;
+        }
+        if (!OsConstants.S_ISREG(stat.st_mode)) {
+            throw new IOException("Cannot delete a non-regular vault file");
+        }
+        if (!file.delete()) {
             throw new IOException("Cannot delete vault file");
         }
         File parent = file.getParentFile();
-        if (parent != null && parent.isDirectory()) {
+        if (parent != null && directoryExists(parent)) {
             syncDirectory(parent);
+        }
+    }
+
+    /** Returns false only when the path is absent; inspection failures fail closed. */
+    static boolean directoryExists(File directory) throws IOException {
+        StructStat stat = stat(directory);
+        if (stat == null) {
+            return false;
+        }
+        if (!OsConstants.S_ISDIR(stat.st_mode)) {
+            throw new IOException("Vault path is not a directory");
+        }
+        return true;
+    }
+
+    private static StructStat stat(File file) throws IOException {
+        try {
+            return Os.lstat(file.getAbsolutePath());
+        } catch (ErrnoException error) {
+            if (error.errno == OsConstants.ENOENT) {
+                return null;
+            }
+            throw new IOException("Cannot inspect vault path", error);
         }
     }
 

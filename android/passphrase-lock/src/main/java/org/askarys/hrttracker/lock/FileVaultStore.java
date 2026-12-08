@@ -33,7 +33,7 @@ final class FileVaultStore implements VaultStore {
     @Override
     public void delete() throws IOException {
         File[] pending = null;
-        if (directory.isDirectory()) {
+        if (AtomicFiles.directoryExists(directory)) {
             pending = directory.listFiles(
                     (dir, name) -> name.startsWith(".pending-") && name.endsWith(".vault"));
             if (pending == null) {

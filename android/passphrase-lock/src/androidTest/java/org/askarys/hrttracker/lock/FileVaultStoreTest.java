@@ -88,6 +88,20 @@ public class FileVaultStoreTest {
     }
 
     @Test
+    public void deleteFailsClosedWhenVaultPathIsNotDirectory() throws Exception {
+        String blockedId = "test-" + UUID.randomUUID();
+        File blocked = new File(context.getNoBackupFilesDir(), "passphrase-vault/" + blockedId);
+        assertTrue(blocked.getParentFile().mkdirs());
+        assertTrue(blocked.createNewFile());
+        try {
+            FileVaultStore invalid = new FileVaultStore(context, blockedId);
+            assertThrows(IOException.class, invalid::delete);
+        } finally {
+            assertTrue(blocked.delete());
+        }
+    }
+
+    @Test
     public void rejectsUnsafeIds() {
         assertThrows(IllegalArgumentException.class, () -> new FileVaultStore(context, "../escape"));
     }

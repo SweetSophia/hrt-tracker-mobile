@@ -103,6 +103,55 @@ public class PassphraseVaultTest {
     }
 
     @Test
+    public void concurrentChangeAcrossInstancesOnlyOneSucceeds() throws Exception {
+        PassphraseVault other = new PassphraseVault(store, new TestKdf(),
+                new FixedRandom(new byte[]{6, 7, 8, 9, 10}), 100_000);
+        vault.createWithKey(PASSPHRASE, null, key(0x2a));
+        store.writes = 0;
+        char[] firstNext = NEXT_PASSPHRASE;
+        char[] secondNext = "another replacement passphrase".toCharArray();
+        CountDownLatch ready = new CountDownLatch(2);
+        CountDownLatch start = new CountDownLatch(1);
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        try {
+            Future<Boolean> first = executor.submit(() -> {
+                ready.countDown();
+                start.await();
+                try {
+                    vault.changePassphrase(PASSPHRASE, firstNext);
+                    return true;
+                } catch (VaultException expected) {
+                    return false;
+                }
+            });
+            Future<Boolean> second = executor.submit(() -> {
+                ready.countDown();
+                start.await();
+                try {
+                    other.changePassphrase(PASSPHRASE, secondNext);
+                    return true;
+                } catch (VaultException expected) {
+                    return false;
+                }
+            });
+            ready.await();
+            start.countDown();
+            boolean firstChanged = first.get(5, TimeUnit.SECONDS);
+            boolean secondChanged = second.get(5, TimeUnit.SECONDS);
+            assertTrue(firstChanged ^ secondChanged);
+            assertEquals(1, store.writes);
+            char[] winner = firstChanged ? firstNext : secondNext;
+            char[] loser = firstChanged ? secondNext : firstNext;
+            try (UnlockedKey unlocked = vault.unlock(winner)) {
+                assertEquals(32, unlocked.copyKey().length);
+            }
+            assertThrows(InvalidPassphraseException.class, () -> vault.unlock(loser));
+        } finally {
+            executor.shutdownNow();
+        }
+    }
+
+    @Test
     public void duressWipesVaultAndCallsTargetOnce() throws Exception {
         AtomicInteger wipes = new AtomicInteger();
         vault.setWipeTarget(wipes::incrementAndGet);

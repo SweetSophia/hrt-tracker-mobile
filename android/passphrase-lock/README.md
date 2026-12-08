@@ -27,9 +27,13 @@ flash storage is physically overwritten.
 K_db    random 32-byte SQLCipher key
 K_kek   PBKDF2-HMAC-SHA256(passphrase, salt, 600_000 iterations, 32 bytes)
 wrapped AES-256-GCM(K_kek, nonce, K_db, AAD = envelope header)
-V_auth  HMAC-SHA256(K_kek, "hrt-vault-auth-v1"   || header)[0..15]
-V_duress HMAC-SHA256(K_duress, "hrt-vault-duress-v1" || header)[0..15]
+V_auth  HMAC-SHA256(K_kek, "hrt-vault-auth-v1"   || header_base)[0..15]
+V_duress HMAC-SHA256(K_kek, "hrt-vault-duress-v1" || header_base)[0..15]
 ```
+
+`header_base` is the first 72 bytes of the envelope (through the nonce). The AES-GCM AAD is the
+104-byte header through both verifiers. The duress verifier uses the same KEK as the normal verifier,
+with a different domain label.
 
 Changing a passphrase rewraps the same `K_db` with a fresh salt and nonce. There is no database
 re-encryption and no data migration for a passphrase change. The passphrase is never used directly as
@@ -41,7 +45,8 @@ the default; this module only owns the key when a passphrase lock is enabled.
 
 ## Envelope
 
-All integers are big-endian. The maximum envelope size is 4096 bytes.
+All integers are big-endian. A v1 envelope is exactly 156 bytes; the file store caps stored files at
+4096 bytes.
 
 | Field                                                   |   Size |
 | ------------------------------------------------------- | -----: |
@@ -70,6 +75,8 @@ vault.setWipeTarget(() -> {
     // Then arrange for an empty database to be created on the next open.
 });
 
+// Fresh vault only: create() mints a new random K_db. On an existing install, use
+// createWithKey(passphrase, duressPassphrase, currentDatabaseKey) instead (see migration below).
 vault.create(passphrase, duressPassphrase);
 
 UnlockedKey unlocked = vault.unlock(passphrase);
@@ -110,8 +117,12 @@ becomes unreadable unless a copy of its key is held elsewhere.
 - On a duress unlock, the vault is deleted and the directory is synced first, then the wipe target is
   called once for that unlock attempt, then `DuressException` is thrown. If vault deletion fails, the
   target is still called; a retry can call it again.
-- The host must delete the SQLCipher database, backups, exports, widget/reminder caches and any copies it
-  owns. Recreate an empty database only after the old files are gone.
+- The host wipe target must remove the entire record-store directory
+  `noBackupFilesDir/native-records/<id>/` — `records.db`, any `-journal`, the `initialized` marker,
+  `.lock`, and leftover `.sealed` files — plus backups, exports, widget/reminder caches and any copies it
+  owns. Do not delete only `records.db`: `EncryptedRecordStore` refuses to create a database while the
+  `initialized` marker survives without `records.db`. Create a replacement vault/store only after the
+  old directory is gone.
 - The host must not silently retry the duress passphrase as a normal passphrase. Close any open store and
   return the UI to a fresh, empty state.
 - If the wipe target throws, the exception is attached to `DuressException`; the vault deletion still

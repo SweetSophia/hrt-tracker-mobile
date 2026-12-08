@@ -8,7 +8,7 @@ import java.security.MessageDigest;
 import java.util.Arrays;
 
 public final class PassphraseVault implements AutoCloseable {
-    private static final Object CREATE_LOCK = new Object();
+    private static final Object MUTATION_LOCK = new Object();
 
     private final VaultStore store;
     private final Kdf kdf;
@@ -51,7 +51,7 @@ public final class PassphraseVault implements AutoCloseable {
     public synchronized void createWithKey(char[] passphrase, char[] duress, byte[] databaseKey)
             throws VaultException {
         ensureOpen();
-        synchronized (CREATE_LOCK) {
+        synchronized (MUTATION_LOCK) {
             if (store.exists()) {
                 throw new VaultException("Vault is already configured");
             }
@@ -142,41 +142,43 @@ public final class PassphraseVault implements AutoCloseable {
     public synchronized void changePassphrase(char[] current, char[] next, char[] duress)
             throws VaultException {
         ensureOpen();
-        requirePassphrase(current);
+        synchronized (MUTATION_LOCK) {
+            requirePassphrase(current);
 
-        UnlockedKey unlocked = null;
-        byte[] key = null;
-        byte[] existing = null;
-        byte[] envelope = null;
-        try {
-            // Unlock first: if current is the duress passphrase, the wipe must happen even
-            // when the replacement passphrase is invalid.
-            unlocked = unlock(current);
-            key = unlocked.copyKey();
-            requirePassphrase(next);
-            existing = store.read();
-            if (existing == null) {
-                throw new VaultException("Vault is not configured");
-            }
-            if (VaultEnvelope.hasDuress(existing) && (duress == null || duress.length == 0)) {
-                throw new VaultException(
-                        "Duress passphrase cannot be removed by changePassphrase; disable and recreate the vault");
-            }
-            requireWipeTargetForDuress(duress);
-            envelope = VaultEnvelope.seal(next, duress, key, kdf, random, iterations);
-            store.write(envelope);
-        } catch (InvalidPassphraseException error) {
-            throw error;
-        } catch (GeneralSecurityException error) {
-            throw new VaultException("Unable to change passphrase", error);
-        } catch (IOException error) {
-            throw new VaultException("Unable to store vault", error);
-        } finally {
-            zero(key);
-            zero(existing);
-            zero(envelope);
-            if (unlocked != null) {
-                unlocked.close();
+            UnlockedKey unlocked = null;
+            byte[] key = null;
+            byte[] existing = null;
+            byte[] envelope = null;
+            try {
+                // Unlock first: if current is the duress passphrase, the wipe must happen even
+                // when the replacement passphrase is invalid.
+                unlocked = unlock(current);
+                key = unlocked.copyKey();
+                requirePassphrase(next);
+                existing = store.read();
+                if (existing == null) {
+                    throw new VaultException("Vault is not configured");
+                }
+                if (VaultEnvelope.hasDuress(existing) && (duress == null || duress.length == 0)) {
+                    throw new VaultException(
+                            "Duress passphrase cannot be removed by changePassphrase; disable and recreate the vault");
+                }
+                requireWipeTargetForDuress(duress);
+                envelope = VaultEnvelope.seal(next, duress, key, kdf, random, iterations);
+                store.write(envelope);
+            } catch (InvalidPassphraseException error) {
+                throw error;
+            } catch (GeneralSecurityException error) {
+                throw new VaultException("Unable to change passphrase", error);
+            } catch (IOException error) {
+                throw new VaultException("Unable to store vault", error);
+            } finally {
+                zero(key);
+                zero(existing);
+                zero(envelope);
+                if (unlocked != null) {
+                    unlocked.close();
+                }
             }
         }
     }
