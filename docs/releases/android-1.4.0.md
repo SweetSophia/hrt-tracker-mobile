@@ -9,7 +9,7 @@
 
 In What-if, confirming a start time you already set now keeps the original time.
 
-The app runs on Android 7.0 or newer. To update from 1.3.0, open the signed APK and choose **Update**. Your records carry over. [Download the Android APK](https://github.com/SweetSophia/hrt-tracker-mobile/releases/download/android-v1.4.0/hrt-tracker-1.4.0.apk)
+The app runs on Android 7.0 or newer. To update from 1.3.0, open the signed APK and choose **Update**. Your records carry over. [Download the Android APK](https://github.com/SweetSophia/miaotracker/releases/download/android-v1.4.0/hrt-tracker-1.4.0.apk)
 
 ## 简体中文
 
@@ -20,4 +20,4 @@ The app runs on Android 7.0 or newer. To update from 1.3.0, open the signed APK 
 
 在「方案试算」里再次确认已经设好的开始时间，现在会保留你原来选的时间。
 
-应用支持 Android 7.0 及以上版本。从 1.3.0 升级时，打开安装包，点「更新」就行，之前的记录都会保留。[下载安卓安装包](https://github.com/SweetSophia/hrt-tracker-mobile/releases/download/android-v1.4.0/hrt-tracker-1.4.0.apk)
+应用支持 Android 7.0 及以上版本。从 1.3.0 升级时，打开安装包，点「更新」就行，之前的记录都会保留。[下载安卓安装包](https://github.com/SweetSophia/miaotracker/releases/download/android-v1.4.0/hrt-tracker-1.4.0.apk)

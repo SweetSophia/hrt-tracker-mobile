@@ -1,10 +1,10 @@
 # Contributing 贡献指南
 
-Thank you for helping with **HRT Tracker Mobile**. Bug reports, translations,
+Thank you for helping with **MiaoTracker / 喵值**. Bug reports, translations,
 documentation and code are all welcome, and you do not need to be a programmer
 to help.
 
-感谢你愿意为 **HRT Tracker Mobile** 出一份力。无论是报告问题、翻译、完善文档还是写代码，
+感谢你愿意为 **MiaoTracker / 喵值** 出一份力。无论是报告问题、翻译、完善文档还是写代码，
 我们都非常欢迎；不会写代码也一样可以参与。
 
 By taking part you agree to follow our [Code of Conduct](./CODE_OF_CONDUCT.md).
@@ -71,8 +71,8 @@ Node 版本、JDK 21 和 Android SDK Platform 36，并在 shell 中设置 `JAVA_
 `ANDROID_HOME`。
 
 ```bash
-git clone https://github.com/SweetSophia/hrt-tracker-mobile.git
-cd hrt-tracker-mobile
+git clone https://github.com/SweetSophia/miaotracker.git
+cd miaotracker
 npm ci
 npm run mobile:doctor   # checks the Android toolchain 检查 Android 工具链
 npm run android:sync
@@ -95,8 +95,8 @@ target (`org.askarys.hrttracker`) and its signing steps are in
 ### Frontend only 仅前端
 
 ```bash
-git clone https://github.com/SweetSophia/hrt-tracker-mobile.git
-cd hrt-tracker-mobile
+git clone https://github.com/SweetSophia/miaotracker.git
+cd miaotracker
 npm install
 npm run dev
 ```

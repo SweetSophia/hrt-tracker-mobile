@@ -15,11 +15,11 @@ problem.** Report it privately instead:
 **请不要通过公开的 issue、讨论或 PR 报告安全问题**，请私下报告：
 
 1. Go to the repository's **Security** tab and choose **Report a vulnerability**,
-   or open <https://github.com/SweetSophia/hrt-tracker-mobile/security/advisories/new>
+   or open <https://github.com/SweetSophia/miaotracker/security/advisories/new>
    directly.
 
    打开仓库的 **Security** 标签页并选择 **Report a vulnerability**，或直接访问
-   <https://github.com/SweetSophia/hrt-tracker-mobile/security/advisories/new>。
+   <https://github.com/SweetSophia/miaotracker/security/advisories/new>。
 
 2. Describe the problem, how to reproduce it, which version or deployment it
    affects, and what an attacker could do with it. A proof of concept helps, but

@@ -57,16 +57,16 @@ Keep the keystore and its password in project-controlled storage outside Git and
 
 ## Release checklist
 
-For in-app update checks, publish the stable Android release under the tag `android-v<version>` and upload `hrt-tracker-<version>.apk` to that release on [GitHub](https://github.com/SweetSophia/hrt-tracker-mobile/releases). Match `<version>` to `versionName` in the APK and increase `versionCode` from the previous release.
+For in-app update checks, publish the stable Android release under the tag `android-v<version>` and upload `hrt-tracker-<version>.apk` to that release on [GitHub](https://github.com/SweetSophia/miaotracker/releases). Match `<version>` to `versionName` in the APK and increase `versionCode` from the previous release.
 
 In the release PR, update both READMEs to link to the signed APK and release page for the Android version in `mobile/version.json`. After publishing, open the links from both READMEs. Confirm the APK downloads and the release page displays the English and Simplified Chinese notes.
 
 The checker compares Android versions within the first 100 releases returned by GitHub. It reads one response with a 10 MiB limit after decompression. Keep the latest stable Android release in that window as other platforms are added.
 
-Starting with 2.0.2, the updater requests releases by GitHub repository ID and validates the canonical APK URL against the release page in that repository's response. **View release** opens the browser directly. Keep the old repository name unused so GitHub can redirect that button and other shared links. Publish a compatible build before renaming the repository. Users on 2.0.1 and earlier who miss the compatible release can install the latest signed APK as an in-place update after the rename.
+Starting with 2.0.2, the updater requests releases by GitHub repository ID and validates the canonical APK URL against the release page in that repository's response. **View release** opens the browser directly. The 2.0.2 build shipped before the repository moved to `SweetSophia/miaotracker`. Keep the old repository name unused so GitHub can redirect older **View release** links and other shared links. Users on 2.0.1 and earlier can install the latest signed APK as an in-place update if it does not appear in the app.
 
-The pinned ID `1466639463` is the value of `gh api repos/SweetSophia/hrt-tracker-mobile --jq .id`. When checking it after a rename, use the repository's current owner and name in that command.
+The pinned ID `1466639463` is the value of `gh api repos/SweetSophia/miaotracker --jq .id`.
 
 If the release notes include screenshots, verify that each image loads from the release tag before publishing.
 
-Before publishing, install the signed APK on a device or emulator with no active default network and walk the core offline journey: save a synthetic dose and lab result, force-stop and reopen the app, then export and restore a complete backup through the file picker. Use synthetic records only, and report device-specific problems through [issues](https://github.com/SweetSophia/hrt-tracker-mobile/issues/new/choose).
+Before publishing, install the signed APK on a device or emulator with no active default network and walk the core offline journey: save a synthetic dose and lab result, force-stop and reopen the app, then export and restore a complete backup through the file picker. Use synthetic records only, and report device-specific problems through [issues](https://github.com/SweetSophia/miaotracker/issues/new/choose).

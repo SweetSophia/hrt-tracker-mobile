@@ -21,4 +21,4 @@ The signed candidate showed version 1.2.0 in **Settings → About**. A manual ch
 
 ## Automated checks
 
-All eight GitHub checks passed on [PR #16](https://github.com/SweetSophia/hrt-tracker-mobile/pull/16). Vitest reported 1,619 passing tests, four expected failures, and 20 skips. Both TypeScript projects passed on the release branch, and the production Android build completed.
+All eight GitHub checks passed on [PR #16](https://github.com/SweetSophia/miaotracker/pull/16). Vitest reported 1,619 passing tests, four expected failures, and 20 skips. Both TypeScript projects passed on the release branch, and the production Android build completed.

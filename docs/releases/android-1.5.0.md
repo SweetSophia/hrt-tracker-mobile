@@ -7,15 +7,15 @@
 - **Supplies.** When Supplies infers a regimen from your dose log, it now shows translated route labels for subcutaneous injections, nasal spray, and pellets.
 - **Turkish calibration translations.** The translation check now verifies all eight Turkish route labels used in Calibration.
 
-Requires Android 7.0 or newer. To update from 1.4.0, open the signed APK and tap **Update**. Your records carry over. [Download the signed Android APK](https://github.com/SweetSophia/hrt-tracker-mobile/releases/download/android-v1.5.0/hrt-tracker-1.5.0.apk)
+Requires Android 7.0 or newer. To update from 1.4.0, open the signed APK and tap **Update**. Your records carry over. [Download the signed Android APK](https://github.com/SweetSophia/miaotracker/releases/download/android-v1.5.0/hrt-tracker-1.5.0.apk)
 
 <details>
 <summary>English screenshots</summary>
 
 These examples use synthetic records.
 
-<img src="https://raw.githubusercontent.com/SweetSophia/hrt-tracker-mobile/android-v1.5.0/docs/releases/images/android-1.5.0/pdf-export-options-en.png" width="320" alt="PDF export options in English">
-<img src="https://raw.githubusercontent.com/SweetSophia/hrt-tracker-mobile/android-v1.5.0/docs/releases/images/android-1.5.0/pdf-export-report-en.png" width="400" alt="Example English PDF with measured results and an estimated hormone graph">
+<img src="https://raw.githubusercontent.com/SweetSophia/miaotracker/android-v1.5.0/docs/releases/images/android-1.5.0/pdf-export-options-en.png" width="320" alt="PDF export options in English">
+<img src="https://raw.githubusercontent.com/SweetSophia/miaotracker/android-v1.5.0/docs/releases/images/android-1.5.0/pdf-export-report-en.png" width="400" alt="Example English PDF with measured results and an estimated hormone graph">
 
 </details>
 
@@ -26,14 +26,14 @@ These examples use synthetic records.
 - **库存。** 用药方案根据记录自动推断时，皮下注射、鼻喷和皮下埋植这三种给药方式会按你选的语言显示。
 - **土耳其语校准翻译。** 翻译检查现在会逐一确认八种给药方式都有土耳其语标签。
 
-支持 Android 7.0 及以上版本。从 1.4.0 升级时，打开已签名的安装包，点「更新」就行，之前的记录会保留。[下载安卓安装包](https://github.com/SweetSophia/hrt-tracker-mobile/releases/download/android-v1.5.0/hrt-tracker-1.5.0.apk)
+支持 Android 7.0 及以上版本。从 1.4.0 升级时，打开已签名的安装包，点「更新」就行，之前的记录会保留。[下载安卓安装包](https://github.com/SweetSophia/miaotracker/releases/download/android-v1.5.0/hrt-tracker-1.5.0.apk)
 
 <details>
 <summary>简体中文截图</summary>
 
 截图使用虚构的示例记录。
 
-<img src="https://raw.githubusercontent.com/SweetSophia/hrt-tracker-mobile/android-v1.5.0/docs/releases/images/android-1.5.0/pdf-export-options-zh-cn.png" width="320" alt="简体中文 PDF 导出选项">
-<img src="https://raw.githubusercontent.com/SweetSophia/hrt-tracker-mobile/android-v1.5.0/docs/releases/images/android-1.5.0/pdf-export-report-zh-cn.png" width="400" alt="简体中文 PDF 报告示例，包含实测结果和估算浓度图表">
+<img src="https://raw.githubusercontent.com/SweetSophia/miaotracker/android-v1.5.0/docs/releases/images/android-1.5.0/pdf-export-options-zh-cn.png" width="320" alt="简体中文 PDF 导出选项">
+<img src="https://raw.githubusercontent.com/SweetSophia/miaotracker/android-v1.5.0/docs/releases/images/android-1.5.0/pdf-export-report-zh-cn.png" width="400" alt="简体中文 PDF 报告示例，包含实测结果和估算浓度图表">
 
 </details>

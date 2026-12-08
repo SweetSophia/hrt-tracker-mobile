@@ -6,11 +6,11 @@
 - **Make each tile fit.** Resize the widget and pick Light, Dark, Translucent white, or Translucent black for each tile. To change it later, tap the medication name. Open **Settings → Help → Widgets** for illustrated setup and logging instructions.
 - **Download updates from the app.** When a newer release is available, tap **Download** in the update notice or **Settings → About**. Choose where to save the APK in Android’s file picker. The app verifies the saved file, and you can open it to install the update. Automatic update checks are still optional.
 
-Requires Android 7.0 or later. To update an earlier signed release and keep your records, open the APK and choose **Update**. [Download the signed Android APK](https://github.com/SweetSophia/hrt-tracker-mobile/releases/download/android-v1.7.0/hrt-tracker-1.7.0.apk).
+Requires Android 7.0 or later. To update an earlier signed release and keep your records, open the APK and choose **Update**. [Download the signed Android APK](https://github.com/SweetSophia/miaotracker/releases/download/android-v1.7.0/hrt-tracker-1.7.0.apk).
 
 The screenshot shows two sample tiles and their background options.
 
-<img src="https://raw.githubusercontent.com/SweetSophia/hrt-tracker-mobile/6a7bbe2e5f8043d1a26b5e0ecf793ffaa03a1352/src/assets/help/widgets.en.png" width="640" alt="Two sample dose widgets and their four background choices in English">
+<img src="https://raw.githubusercontent.com/SweetSophia/miaotracker/6a7bbe2e5f8043d1a26b5e0ecf793ffaa03a1352/src/assets/help/widgets.en.png" width="640" alt="Two sample dose widgets and their four background choices in English">
 
 ## 简体中文
 
@@ -18,8 +18,8 @@ The screenshot shows two sample tiles and their background options.
 - **每个小组件都能单独设置。** 大小可以调整，背景有浅色、深色、半透明白和半透明黑四种。想改设置，点一下小组件上的药名就行。添加和使用方法可以在「设置 → 帮助 → 小组件」里看，还有图示。
 - **在应用里下载更新。** 有新版本时，可以在更新提示或「设置 → 关于」里点「下载」，用安卓的文件选择器选个位置保存。应用会校验保存好的 APK，之后打开文件就能安装。是否自动检查更新，还是由你决定。
 
-支持 Android 7.0 及以上版本。已经装过正式版的话，打开安装包点「更新」，原有记录会保留。[下载已签名的安卓安装包](https://github.com/SweetSophia/hrt-tracker-mobile/releases/download/android-v1.7.0/hrt-tracker-1.7.0.apk)。
+支持 Android 7.0 及以上版本。已经装过正式版的话，打开安装包点「更新」，原有记录会保留。[下载已签名的安卓安装包](https://github.com/SweetSophia/miaotracker/releases/download/android-v1.7.0/hrt-tracker-1.7.0.apk)。
 
 截图里是两个用药小组件的示例，以及可选的背景。
 
-<img src="https://raw.githubusercontent.com/SweetSophia/hrt-tracker-mobile/6a7bbe2e5f8043d1a26b5e0ecf793ffaa03a1352/src/assets/help/widgets.zh.png" width="640" alt="简体中文界面中的两个用药小组件示例和四种背景">
+<img src="https://raw.githubusercontent.com/SweetSophia/miaotracker/6a7bbe2e5f8043d1a26b5e0ecf793ffaa03a1352/src/assets/help/widgets.zh.png" width="640" alt="简体中文界面中的两个用药小组件示例和四种背景">

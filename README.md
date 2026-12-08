@@ -1,8 +1,8 @@
-# MiaoTracker
+# MiaoTracker / 喵值
 
 English · [简体中文](./README.zh-CN.md)
 
-**MiaoTracker** (**喵值** in Chinese) is an offline Android app for logging HRT doses and lab results and viewing estimated hormone levels. It is an independent port of Oyama's HRT Tracker, maintained by SweetSophia at Askarys. The APK includes everything the app needs to work offline from first launch, without a server, an account, or a LAN or Tailscale connection. See the [upstream credits](#upstream-and-attribution) and [SweetSophia's GitHub profile](https://github.com/SweetSophia).
+**MiaoTracker** is an offline HRT tracker for Android. Log hormone replacement therapy (HRT) doses and lab results, view estimated hormone levels, and set dose reminders. It is an independent port of Oyama's HRT Tracker, maintained by SweetSophia at Askarys. The APK includes everything the app needs to work offline from first launch, without a server, an account, or a LAN or Tailscale connection. See the [upstream credits](#upstream-and-attribution) and [SweetSophia's GitHub profile](https://github.com/SweetSophia).
 
 [Download MiaoTracker 2.0.2 for Android](#download-for-android)
 
@@ -49,7 +49,7 @@ English · [简体中文](./README.zh-CN.md)
 
 ## Download for Android
 
-[Download the signed Android APK (MiaoTracker 2.0.2)](https://github.com/SweetSophia/hrt-tracker-mobile/releases/download/android-v2.0.2/hrt-tracker-2.0.2.apk) · [Release notes](https://github.com/SweetSophia/hrt-tracker-mobile/releases/tag/android-v2.0.2)
+[Download the signed Android APK (MiaoTracker 2.0.2)](https://github.com/SweetSophia/miaotracker/releases/download/android-v2.0.2/hrt-tracker-2.0.2.apk) · [Release notes](https://github.com/SweetSophia/miaotracker/releases/tag/android-v2.0.2)
 
 The app runs on Android 7.0 or newer. The shortcut requires Android 7.1 or newer and a compatible launcher. To update an earlier signed release or the private **HRT Tracker** beta, open the APK and choose **Update**. MiaoTracker uses the same Android package ID, `org.askarys.hrttracker`. An iPhone version is planned.
 
@@ -66,7 +66,7 @@ npm run build:mobile:offline-beta
 
 The preview APK is at `android/app/build/outputs/apk/offlineBeta/app-offlineBeta.apk` and installs as the debug package `org.askarys.hrttracker.spike.offlinebeta`. These commands build the debug preview target only; the release target (`org.askarys.hrttracker`) is aligned and signed with the project keystore as described in the [Android signing guide](./docs/mobile/15-offline-beta-preview.md#build-and-sign-the-release-apk). Run `npm test` for unit tests and `npm run test:e2e:mobile` for browser checks of the mobile bundle.
 
-Android testing, issue reports, translations, accessibility feedback, design, documentation, and code are welcome. Start with the [contributor guide](./CONTRIBUTING.md) or [open an issue](https://github.com/SweetSophia/hrt-tracker-mobile/issues/new/choose). Use sample records when reporting a problem.
+Android testing, issue reports, translations, accessibility feedback, design, documentation, and code are welcome. Start with the [contributor guide](./CONTRIBUTING.md) or [open an issue](https://github.com/SweetSophia/miaotracker/issues/new/choose). Use sample records when reporting a problem.
 
 ## Upstream and attribution
 

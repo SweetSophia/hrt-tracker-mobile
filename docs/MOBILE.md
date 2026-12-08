@@ -67,7 +67,7 @@ the existing license, credits, and source attribution with the imported code.
 
 The initial local checkout uses these remotes:
 
-- `origin`: `SweetSophia/hrt-tracker-mobile`, the mobile project.
+- `origin`: `SweetSophia/miaotracker`, the mobile project.
 - `web-upstream`: `xunxunProjects/Oyama-s-HRT-Tracker`, the primary web source.
 - `upstream`: `LaoZhong-Mihari/HRT-Recorder-online`, its earlier upstream.
 

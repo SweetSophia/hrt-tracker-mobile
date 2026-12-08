@@ -27,7 +27,7 @@ import org.junit.rules.TemporaryFolder;
 public final class ReleaseApkDownloadsTest {
     static final String VERSION = "1.2.0";
     static final String METADATA = "https://api.github.com/repositories/1466639463/releases/tags/android-v1.2.0";
-    static final String APK_URL = "https://github.com/SweetSophia/hrt-tracker-mobile/releases/download/android-v1.2.0/hrt-tracker-1.2.0.apk";
+    static final String APK_URL = "https://github.com/SweetSophia/miaotracker/releases/download/android-v1.2.0/hrt-tracker-1.2.0.apk";
     private static final String CDN = "https://release-assets.githubusercontent.com/github-production-release-asset/example";
     static final byte[] APK = "synthetic APK\n".getBytes(StandardCharsets.UTF_8);
     static final String DIGEST = "sha256:1f57a3abc8bc5e63e9e676fa637837c30addb31987279ef1401cdf9e5a4c53c3";
@@ -59,7 +59,7 @@ public final class ReleaseApkDownloadsTest {
     }
 
     @Test public void downloadsAfterARenameFromThePinnedRepositoryId() throws Exception {
-        String renamed = "https://github.com/SweetSophia/MiaoTracker/releases";
+        String renamed = "https://github.com/ExampleOwner/renamed-tracker/releases";
         String apkUrl = renamed + "/download/android-v1.2.0/hrt-tracker-1.2.0.apk";
         String renamedMetadata = metadata(DIGEST, renamed).toString();
         List<String> requests = new ArrayList<>();
@@ -180,7 +180,7 @@ public final class ReleaseApkDownloadsTest {
     }
 
     private static JSONObject metadata(String digest) throws org.json.JSONException {
-        return metadata(digest, "https://github.com/SweetSophia/hrt-tracker-mobile/releases");
+        return metadata(digest, "https://github.com/SweetSophia/miaotracker/releases");
     }
 
     private static JSONObject metadata(String digest, String releaseRoot) throws org.json.JSONException {
