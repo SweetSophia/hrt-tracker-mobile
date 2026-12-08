@@ -6,6 +6,7 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
 import java.security.MessageDigest;
@@ -162,6 +163,96 @@ public class PassphraseVaultTest {
         assertEquals(1, store.deletes);
         assertFalse(vault.isConfigured());
         assertThrows(VaultException.class, () -> vault.unlock(PASSPHRASE));
+    }
+
+    @Test
+    public void duressDeleteWaitsForInFlightChangeWrite() throws Exception {
+        BlockingVaultStore blocking = new BlockingVaultStore();
+        PassphraseVault first = new PassphraseVault(blocking, new TestKdf(),
+                new FixedRandom(new byte[]{1, 2, 3, 4, 5}), 100_000);
+        PassphraseVault second = new PassphraseVault(blocking, new TestKdf(),
+                new FixedRandom(new byte[]{6, 7, 8, 9, 10}), 100_000);
+        first.setWipeTarget(() -> {});
+        first.createWithKey(PASSPHRASE, DURESS, key(0x44));
+        second.setWipeTarget(() -> {});
+        blocking.blockWrites = true;
+
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        try {
+            Future<?> change = executor.submit(() -> {
+                first.changePassphrase(PASSPHRASE, NEXT_PASSPHRASE, DURESS);
+                return null;
+            });
+            assertTrue(blocking.writeStarted.await(5, TimeUnit.SECONDS));
+            int readsBeforeDuress = blocking.reads.get();
+            Future<Boolean> duress = executor.submit(() -> {
+                try {
+                    second.unlock(DURESS);
+                    return false;
+                } catch (DuressException expected) {
+                    return true;
+                }
+            });
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+            while (blocking.reads.get() <= readsBeforeDuress && System.nanoTime() < deadline) {
+                Thread.yield();
+            }
+            assertTrue(blocking.reads.get() > readsBeforeDuress);
+            // The change holds the mutation lock inside write(); deletion must not overtake it.
+            assertFalse(blocking.deleteEntered.await(200, TimeUnit.MILLISECONDS));
+
+            blocking.releaseWrite.countDown();
+            change.get(5, TimeUnit.SECONDS);
+            assertTrue(duress.get(5, TimeUnit.SECONDS));
+            assertEquals(1, blocking.delegate.deletes);
+            assertFalse(first.isConfigured());
+            assertFalse(second.isConfigured());
+        } finally {
+            blocking.releaseWrite.countDown();
+            executor.shutdownNow();
+        }
+    }
+
+    private static final class BlockingVaultStore implements VaultStore {
+        private final MemoryVaultStore delegate = new MemoryVaultStore();
+        private final CountDownLatch writeStarted = new CountDownLatch(1);
+        private final CountDownLatch releaseWrite = new CountDownLatch(1);
+        private final CountDownLatch deleteEntered = new CountDownLatch(1);
+        private final AtomicInteger reads = new AtomicInteger();
+        private volatile boolean blockWrites;
+
+        @Override
+        public byte[] read() {
+            reads.incrementAndGet();
+            return delegate.read();
+        }
+
+        @Override
+        public void write(byte[] value) throws IOException {
+            if (blockWrites) {
+                writeStarted.countDown();
+                try {
+                    if (!releaseWrite.await(5, TimeUnit.SECONDS)) {
+                        throw new IOException("timed out waiting for write release");
+                    }
+                } catch (InterruptedException error) {
+                    Thread.currentThread().interrupt();
+                    throw new IOException(error);
+                }
+            }
+            delegate.write(value);
+        }
+
+        @Override
+        public void delete() throws IOException {
+            deleteEntered.countDown();
+            delegate.delete();
+        }
+
+        @Override
+        public boolean exists() {
+            return delegate.exists();
+        }
     }
 
     @Test
