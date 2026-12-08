@@ -98,7 +98,12 @@ than reusing the zeroed array. The store rejects an all-zero provider key. The p
 `DuressException` and must never return a key after a duress wipe; otherwise the store can create an empty
 database under a key whose vault has just been deleted. Override `RecordKeyProvider.isStillConfigured()`
 in the adapter (for example `vault::isConfigured`) so the store can abort a first open if the vault
-disappeared while the key was being resolved.
+disappeared while the key was being resolved. Also override `RecordKeyProvider.generation()` with
+`PassphraseVault::wipeGeneration`; this is a non-blocking process-wide token that the store rechecks
+under its own lock, closing the window between the configuration check and the first database open.
+A wipe that lands after the final check but before the create syscall is still theoretically capable of
+racing the open; the store then deletes the newly created empty database when it notices the changed
+token, and the host must treat a duress wipe as destructive regardless of which side won.
 
 `UnlockedKey` owns a native `byte[]`. `copyKey()` returns a copy; `close()` zeroes the owned array and
 rejects later copies. The key must never be placed in React state, JavaScript strings, logs or files.
@@ -133,6 +138,9 @@ becomes unreadable unless a copy of its key is held elsewhere.
 - If the wipe target throws, its exception is attached to `DuressException`; the host must treat the
   wipe as incomplete, inspect the suppressed exceptions, and surface/recover it carefully. A failed
   vault deletion means `vault.bin` may still be present and must be handled explicitly.
+- The wipe target runs while the instance monitor is held. It may close the open record store, but it
+  must not synchronously call into another `PassphraseVault`; cross-vault calls can deadlock the two
+  instance monitors. Recreate or open other vaults after the duress call returns.
 - Do not clear the wipe target while a duress verifier is configured. `close()` clears the target and
   makes the vault instance unusable.
 

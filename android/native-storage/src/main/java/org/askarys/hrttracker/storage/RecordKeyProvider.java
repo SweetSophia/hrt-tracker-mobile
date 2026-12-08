@@ -17,4 +17,15 @@ public interface RecordKeyProvider {
     default boolean isStillConfigured() {
         return true;
     }
+
+    /**
+     * Returns a non-blocking generation token for destructive key-owner changes. A passphrase
+     * adapter should return {@code PassphraseVault.wipeGeneration()}; the store snapshots it before
+     * {@link #key()} and checks it under the store lock, so a duress wipe that lands between the
+     * configuration check and the first database open cannot be missed. The default exists for
+     * simple test providers. Implementations must not acquire the vault monitor or block.
+     */
+    default long generation() {
+        return 0L;
+    }
 }

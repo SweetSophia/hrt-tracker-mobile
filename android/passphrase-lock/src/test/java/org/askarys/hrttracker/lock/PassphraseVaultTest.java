@@ -157,10 +157,12 @@ public class PassphraseVaultTest {
         AtomicInteger wipes = new AtomicInteger();
         vault.setWipeTarget(wipes::incrementAndGet);
         vault.create(PASSPHRASE, DURESS);
+        long generationBefore = PassphraseVault.wipeGeneration();
 
         assertThrows(DuressException.class, () -> vault.unlock(DURESS));
         assertEquals(1, wipes.get());
         assertEquals(1, store.deletes);
+        assertTrue(PassphraseVault.wipeGeneration() > generationBefore);
         assertFalse(vault.isConfigured());
         assertThrows(VaultException.class, () -> vault.unlock(PASSPHRASE));
     }

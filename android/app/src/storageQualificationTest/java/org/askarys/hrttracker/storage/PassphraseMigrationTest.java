@@ -18,7 +18,10 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
 import org.askarys.hrttracker.lock.DuressException;
 import org.askarys.hrttracker.lock.PassphraseVault;
 import org.askarys.hrttracker.lock.UnlockedKey;
@@ -334,13 +337,14 @@ public final class PassphraseMigrationTest {
     }
 
     @Test public void providerWipeDuringKeyResolutionPreventsOpen() throws Exception {
-        java.util.concurrent.atomic.AtomicBoolean configured =
-                new java.util.concurrent.atomic.AtomicBoolean(true);
+        AtomicBoolean configured = new AtomicBoolean(true);
+        AtomicReference<byte[]> handed = new AtomicReference<>();
         store = new EncryptedRecordStore(context, id, "offline", new RecordKeyProvider() {
             @Override public byte[] key() {
                 configured.set(false);
                 byte[] key = new byte[32];
                 Arrays.fill(key, (byte) 7);
+                handed.set(key);
                 return key;
             }
 
@@ -350,6 +354,51 @@ public final class PassphraseMigrationTest {
         });
         IOException refused = assertThrows(IOException.class, store::initialize);
         assertTrue(refused.getMessage().contains("Record storage changed"));
+        assertArrayEquals(new byte[32], handed.get());
+        assertFalse(new File(root, "records.db").exists());
+        assertFalse(new File(root, "initialized").exists());
+    }
+
+    @Test public void providerWipeBeforeStoreLockPreventsFirstOpen() throws Exception {
+        AtomicInteger generationCalls = new AtomicInteger();
+        AtomicReference<byte[]> handed = new AtomicReference<>();
+        store = new EncryptedRecordStore(context, id, "offline", new RecordKeyProvider() {
+            @Override public byte[] key() {
+                byte[] key = new byte[32];
+                Arrays.fill(key, (byte) 7);
+                handed.set(key);
+                return key;
+            }
+
+            @Override public long generation() {
+                return generationCalls.incrementAndGet() >= 3 ? 1L : 0L;
+            }
+        });
+        IOException refused = assertThrows(IOException.class, store::initialize);
+        assertTrue(refused.getMessage().contains("Record storage changed"));
+        assertArrayEquals(new byte[32], handed.get());
+        assertFalse(new File(root, "records.db").exists());
+        assertFalse(new File(root, "initialized").exists());
+    }
+
+    @Test public void providerWipeDuringOpenPreventsFirstOpen() throws Exception {
+        AtomicLong generation = new AtomicLong();
+        AtomicReference<byte[]> handed = new AtomicReference<>();
+        store = new EncryptedRecordStore(context, id, "offline", new RecordKeyProvider() {
+            @Override public byte[] key() {
+                byte[] key = new byte[32];
+                Arrays.fill(key, (byte) 7);
+                handed.set(key);
+                return key;
+            }
+
+            @Override public long generation() {
+                return generation.get();
+            }
+        }, generation::incrementAndGet);
+        IOException refused = assertThrows(IOException.class, store::initialize);
+        assertTrue(refused.getMessage().contains("Record storage changed"));
+        assertArrayEquals(new byte[32], handed.get());
         assertFalse(new File(root, "records.db").exists());
         assertFalse(new File(root, "initialized").exists());
     }

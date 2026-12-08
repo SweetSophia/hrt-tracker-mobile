@@ -6,9 +6,11 @@ import java.io.IOException;
 import java.security.GeneralSecurityException;
 import java.security.MessageDigest;
 import java.util.Arrays;
+import java.util.concurrent.atomic.AtomicLong;
 
 public final class PassphraseVault implements AutoCloseable {
     private static final Object MUTATION_LOCK = new Object();
+    private static final AtomicLong WIPE_GENERATION = new AtomicLong();
 
     private final VaultStore store;
     private final Kdf kdf;
@@ -31,6 +33,15 @@ public final class PassphraseVault implements AutoCloseable {
 
     public synchronized boolean isConfigured() {
         return store.exists();
+    }
+
+    /**
+     * Returns a process-wide, non-blocking token that advances whenever any vault accepts a duress
+     * passphrase. Record-store adapters expose this through {@code RecordKeyProvider.generation()}
+     * so an open that races a wipe can fail closed without taking the vault monitor.
+     */
+    public static long wipeGeneration() {
+        return WIPE_GENERATION.get();
     }
 
     public synchronized void setWipeTarget(WipeTarget target) {
@@ -244,8 +255,11 @@ public final class PassphraseVault implements AutoCloseable {
 
     private DuressException wipeForDuress() {
         DuressException result = new DuressException();
+        // Publish the destructive change before deleting so a store resolving a key can fail closed.
+        WIPE_GENERATION.incrementAndGet();
         // Serialize deletion with create/change/disable writes. Release the mutation lock before
-        // calling the host callback: the callback may close the store or touch another vault.
+        // calling the host callback. The callback may close the store, but must not synchronously
+        // call into another PassphraseVault while this instance monitor is held.
         synchronized (MUTATION_LOCK) {
             try {
                 store.delete();

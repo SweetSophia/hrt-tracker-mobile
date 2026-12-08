@@ -204,23 +204,29 @@ public final class EncryptedRecordStore implements AutoCloseable {
             // the store directory and its .lock file. Holding StoreGuard across that call is both
             // a lock-order inversion against disable() and unsafe during a wipe.
             byte[] providerKey = null;
-            if (keyProvider != null) {
-                providerKey = keyProvider.key();
-                if (providerKey == null) throw new IOException("Missing database key");
-                if (providerKey.length != 32 || isAllZero(providerKey)) {
-                    Arrays.fill(providerKey, (byte) 0);
-                    throw new IOException("Invalid database key");
-                }
-                if (!keyProvider.isStillConfigured()) {
-                    throw new IOException("Record storage changed during key resolution; data preserved");
-                }
-            }
-            final byte[] resolvedProviderKey = providerKey;
+            long providerGeneration = 0L;
             try {
+                if (keyProvider != null) {
+                    providerGeneration = keyProvider.generation();
+                    providerKey = keyProvider.key();
+                    if (providerKey == null) throw new IOException("Missing database key");
+                    if (providerKey.length != 32 || isAllZero(providerKey)) {
+                        throw new IOException("Invalid database key");
+                    }
+                    if (!keyProvider.isStillConfigured()
+                            || keyProvider.generation() != providerGeneration) {
+                        throw new IOException("Record storage changed during key resolution; data preserved");
+                    }
+                }
+                final byte[] resolvedProviderKey = providerKey;
+                final long resolvedProviderGeneration = providerGeneration;
                 StoreGuard.with(root, () -> {
                     if (database != null) return null;
                     if (generation != closeGeneration.get()) {
                         throw new IOException("Store closed during initialization");
+                    }
+                    if (keyProvider != null && keyProvider.generation() != resolvedProviderGeneration) {
+                        throw new IOException("Record storage changed during key resolution; data preserved");
                     }
                     File keyFile = new File(root, "key.sealed"), dbFile = new File(root, "records.db"), marker = new File(root, "initialized");
                     String[] artifacts = root.list((dir, name) -> name.startsWith("records.db") || name.endsWith(".sealed") || name.equals("initialized"));
@@ -244,6 +250,7 @@ public final class EncryptedRecordStore implements AutoCloseable {
                     KeystoreEnvelope envelope = new KeystoreEnvelope(identity);
                     String keyIdentity = identity + ":" + RecordProtocol.quote(backend);
                     byte[] key = null, rawKey = null;
+                    boolean discardCreatedDatabase = false;
                     try {
                         if (keyProvider != null) {
                             key = resolvedProviderKey;
@@ -273,6 +280,10 @@ public final class EncryptedRecordStore implements AutoCloseable {
                         if (generation != closeGeneration.get()) {
                             throw new IOException("Store closed during initialization");
                         }
+                        if (keyProvider != null && keyProvider.generation() != resolvedProviderGeneration) {
+                            discardCreatedDatabase = !hadDatabase;
+                            throw new IOException("Record storage changed during key resolution; data preserved");
+                        }
                         scalar("SELECT count(*) FROM sqlite_master"); // Authenticate an existing database before changing it.
                         long version = scalar("PRAGMA user_version");
                         if (version > 1 || version < 0 || (version == 0 && marker.exists())) throw new IOException("Unsupported record schema");
@@ -296,6 +307,10 @@ public final class EncryptedRecordStore implements AutoCloseable {
                             ignored.getCount();
                         }
                         if (!marker.exists()) DurableFiles.replace(marker, INITIALIZED);
+                        if (keyProvider != null && keyProvider.generation() != resolvedProviderGeneration) {
+                            discardCreatedDatabase = !hadDatabase;
+                            throw new IOException("Record storage changed during key resolution; data preserved");
+                        }
                         DurableFiles.cleanupPending(root);
                         return null;
                     } catch (Exception | LinkageError failure) {
@@ -303,6 +318,7 @@ public final class EncryptedRecordStore implements AutoCloseable {
                             try { database.close(); } catch (Exception closeFailure) { failure.addSuppressed(closeFailure); }
                             database = null;
                         }
+                        if (discardCreatedDatabase) discardNewDatabase(dbFile);
                         throw failure;
                     } finally {
                         if (key != null) Arrays.fill(key, (byte) 0);
@@ -319,6 +335,23 @@ public final class EncryptedRecordStore implements AutoCloseable {
         int combined = 0;
         for (byte b : value) combined |= b;
         return combined == 0;
+    }
+
+    private static void discardNewDatabase(File dbFile) {
+        File parent = dbFile.getParentFile();
+        removeIfPresent(dbFile);
+        removeIfPresent(new File(parent, dbFile.getName() + "-journal"));
+        removeIfPresent(new File(parent, dbFile.getName() + "-wal"));
+        removeIfPresent(new File(parent, dbFile.getName() + "-shm"));
+        removeIfPresent(new File(parent, "initialized"));
+    }
+
+    private static void removeIfPresent(File file) {
+        try {
+            DurableFiles.remove(file);
+        } catch (Exception ignored) {
+            // The duress target may already have removed the directory; preserve its failure.
+        }
     }
 
     private static boolean hasPublishedSealedKey(File root) throws IOException {
