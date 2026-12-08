@@ -8,6 +8,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.SecureRandom;
 import java.security.MessageDigest;
 import java.util.*;
+import java.util.concurrent.atomic.AtomicLong;
 import net.zetetic.database.sqlcipher.SQLiteDatabase;
 import org.askarys.hrttracker.storage.RecordProtocol.Change;
 import org.askarys.hrttracker.storage.RecordProtocol.Snapshot;
@@ -21,6 +22,7 @@ public final class EncryptedRecordStore implements AutoCloseable {
     private final RecordKeyProvider keyProvider;
     private final Runnable afterOpen;
     private final Object initializationLock = new Object();
+    private final AtomicLong closeGeneration = new AtomicLong();
     private volatile SQLiteDatabase database;
 
     private static final class LegacyKey {
@@ -163,6 +165,12 @@ public final class EncryptedRecordStore implements AutoCloseable {
             // before authentication/schema validation finishes; an unlocked fast path could
             // report success while another initialize() is still validating and may fail.
             if (database != null) return;
+            long generation = closeGeneration.get();
+            // A provider may release the process lock while resolving the key. If another thread
+            // wipes the store in that window, opening CREATE_IF_NECESSARY would mint a new database
+            // under a key whose vault is already gone.
+            boolean hadDatabase = new File(root, "records.db").exists();
+            boolean hadMarker = new File(root, "initialized").exists();
             // Resolve the provider before taking the store lock. The provider may unlock the
             // passphrase vault (expensive KDF) and may trigger a duress wipe, which can remove
             // the store directory and its .lock file. Holding StoreGuard across that call is both
@@ -171,7 +179,7 @@ public final class EncryptedRecordStore implements AutoCloseable {
             if (keyProvider != null) {
                 providerKey = keyProvider.key();
                 if (providerKey == null) throw new IOException("Missing database key");
-                if (providerKey.length != 32) {
+                if (providerKey.length != 32 || isAllZero(providerKey)) {
                     Arrays.fill(providerKey, (byte) 0);
                     throw new IOException("Invalid database key");
                 }
@@ -180,6 +188,9 @@ public final class EncryptedRecordStore implements AutoCloseable {
             try {
                 StoreGuard.with(root, () -> {
                     if (database != null) return null;
+                    if (generation != closeGeneration.get()) {
+                        throw new IOException("Store closed during initialization");
+                    }
                     File keyFile = new File(root, "key.sealed"), dbFile = new File(root, "records.db"), marker = new File(root, "initialized");
                     String[] artifacts = root.list((dir, name) -> name.startsWith("records.db") || name.endsWith(".sealed") || name.equals("initialized"));
                     if (artifacts == null) throw new IOException("Cannot inspect record storage");
@@ -192,6 +203,9 @@ public final class EncryptedRecordStore implements AutoCloseable {
                         if (keyProvider == null && !keyFile.exists() && !unpublished) throw new IOException("Record key missing; data preserved");
                         if (!dbFile.exists() && name.startsWith("records.db")) throw new IOException("Database missing with recovery artifacts; evidence preserved");
                         if (unpublished) pending.add(new File(root, name));
+                    }
+                    if ((hadDatabase && !dbFile.isFile()) || (hadMarker && !marker.exists())) {
+                        throw new IOException("Record storage changed during key resolution; data preserved");
                     }
                     if (marker.exists() && (!dbFile.isFile() || !Arrays.equals(INITIALIZED, DurableFiles.read(marker, 64)))) {
                         throw new IOException("Established database missing or initialization marker invalid");
@@ -225,6 +239,9 @@ public final class EncryptedRecordStore implements AutoCloseable {
                         database = SQLiteDatabase.openDatabase(dbFile.getAbsolutePath(), rawKey, null, flags,
                             (db, cause) -> { throw new android.database.sqlite.SQLiteException("Encrypted database unavailable; data preserved", cause); }, null);
                         if (afterOpen != null) afterOpen.run();
+                        if (generation != closeGeneration.get()) {
+                            throw new IOException("Store closed during initialization");
+                        }
                         scalar("SELECT count(*) FROM sqlite_master"); // Authenticate an existing database before changing it.
                         long version = scalar("PRAGMA user_version");
                         if (version > 1 || version < 0 || (version == 0 && marker.exists())) throw new IOException("Unsupported record schema");
@@ -265,6 +282,12 @@ public final class EncryptedRecordStore implements AutoCloseable {
                 if (providerKey != null) Arrays.fill(providerKey, (byte) 0);
             }
         }
+    }
+
+    private static boolean isAllZero(byte[] value) {
+        int combined = 0;
+        for (byte b : value) combined |= b;
+        return combined == 0;
     }
 
     private void ready() {
@@ -359,6 +382,7 @@ public final class EncryptedRecordStore implements AutoCloseable {
     }
 
     @Override public void close() throws Exception {
+        closeGeneration.incrementAndGet();
         StoreGuard.with(root, () -> {
             if (database != null) { database.close(); database = null; }
             return null;

@@ -12,6 +12,7 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -141,6 +142,52 @@ public final class PassphraseMigrationTest {
         assertEquals(2, calls.get());
     }
 
+    @Test public void closeDuringProviderPreventsOpen() throws Exception {
+        byte[] seed = new byte[32];
+        Arrays.fill(seed, (byte) 7);
+        store = new EncryptedRecordStore(context, id, "offline", () -> seed.clone());
+        store.initialize();
+        store.commit(Collections.singletonList(new Change(LOCAL, 0,
+                Collections.singletonMap("hrt-events", "synthetic-close"), Collections.emptyList())));
+        store.close();
+
+        CountDownLatch entered = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        EncryptedRecordStore candidate = new EncryptedRecordStore(context, id, "offline", () -> {
+            entered.countDown();
+            try {
+                if (!release.await(20, TimeUnit.SECONDS)) {
+                    throw new IOException("timed out waiting for close");
+                }
+            } catch (InterruptedException error) {
+                Thread.currentThread().interrupt();
+                throw new IOException("interrupted", error);
+            }
+            return seed.clone();
+        });
+        ExecutorService executor = Executors.newSingleThreadExecutor();
+        try {
+            Future<?> initialization = executor.submit(() -> {
+                candidate.initialize();
+                return null;
+            });
+            assertTrue(entered.await(10, TimeUnit.SECONDS));
+            candidate.close();
+            release.countDown();
+
+            ExecutionException failure = assertThrows(ExecutionException.class,
+                    () -> initialization.get(20, TimeUnit.SECONDS));
+            assertTrue(failure.getCause() instanceof IOException);
+            assertTrue(failure.getCause().getMessage().contains("Store closed during initialization"));
+            assertThrows(IllegalStateException.class, () -> candidate.read(LOCAL));
+        } finally {
+            release.countDown();
+            executor.shutdownNow();
+            candidate.close();
+            Arrays.fill(seed, (byte) 0);
+        }
+    }
+
     @Test public void concurrentInitializeWaitsForValidation() throws Exception {
         CountDownLatch opened = new CountDownLatch(1);
         CountDownLatch release = new CountDownLatch(1);
@@ -250,8 +297,18 @@ public final class PassphraseMigrationTest {
 
     @Test public void providerRefusesLegacyKeyBeforeMigration() throws Exception {
         writeLegacy("synthetic-legacy");
-        assertThrows(IOException.class, this::providerStore);
+        migrate();
+        byte[] key = unlockKey();
+        try {
+            EncryptedRecordStore.restoreLegacyKey(context, id, "offline", key);
+        } finally {
+            Arrays.fill(key, (byte) 0);
+        }
+
+        IOException refused = assertThrows(IOException.class, this::providerStore);
+        assertTrue(refused.getMessage().contains("Legacy key still present"));
         assertTrue(new File(root, "key.sealed").isFile());
+
         store = new EncryptedRecordStore(context, id, "offline");
         store.initialize();
         assertEquals("synthetic-legacy", store.read(LOCAL).entries.get("hrt-events"));

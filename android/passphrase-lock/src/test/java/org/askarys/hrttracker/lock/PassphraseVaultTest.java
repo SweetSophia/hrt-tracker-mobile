@@ -10,6 +10,11 @@ import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
 import java.security.MessageDigest;
 import java.util.Arrays;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -52,6 +57,48 @@ public class PassphraseVaultTest {
 
         try (UnlockedKey unlocked = vault.unlock(PASSPHRASE)) {
             assertArrayEquals(expected, unlocked.copyKey());
+        }
+    }
+
+    @Test
+    public void concurrentCreateAcrossInstancesOnlyOneSucceeds() throws Exception {
+        PassphraseVault other = new PassphraseVault(store, new TestKdf(),
+                new FixedRandom(new byte[]{6, 7, 8, 9, 10}), 100_000);
+        CountDownLatch ready = new CountDownLatch(2);
+        CountDownLatch start = new CountDownLatch(1);
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        try {
+            Future<Boolean> first = executor.submit(() -> {
+                ready.countDown();
+                start.await();
+                try {
+                    vault.create(PASSPHRASE, null);
+                    return true;
+                } catch (VaultException expected) {
+                    return false;
+                }
+            });
+            Future<Boolean> second = executor.submit(() -> {
+                ready.countDown();
+                start.await();
+                try {
+                    other.create(PASSPHRASE, null);
+                    return true;
+                } catch (VaultException expected) {
+                    return false;
+                }
+            });
+            ready.await();
+            start.countDown();
+            boolean firstCreated = first.get(5, TimeUnit.SECONDS);
+            boolean secondCreated = second.get(5, TimeUnit.SECONDS);
+            assertTrue(firstCreated ^ secondCreated);
+            assertEquals(1, store.writes);
+            try (UnlockedKey unlocked = vault.unlock(PASSPHRASE)) {
+                assertEquals(32, unlocked.copyKey().length);
+            }
+        } finally {
+            executor.shutdownNow();
         }
     }
 

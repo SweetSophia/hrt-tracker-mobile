@@ -76,14 +76,18 @@ UnlockedKey unlocked = vault.unlock(passphrase);
 byte[] key = unlocked.copyKey();
 EncryptedRecordStore store;
 try {
-    store = new EncryptedRecordStore(context, id, backend, () -> key);
-    store.initialize(); // the provider is read once, during initialization
+    store = new EncryptedRecordStore(context, id, backend, () -> key.clone());
+    store.initialize();
 } finally {
     Arrays.fill(key, (byte) 0);
     unlocked.close();
 }
 // Keep the store open while the UI needs it; close it when locking.
 ```
+
+The provider must return a fresh copy on every call; the store takes ownership of that array and zeroes it.
+The sample above is one-shot: reopening the store after `close()` requires unlocking the vault again rather
+than reusing the zeroed array. The store rejects an all-zero provider key.
 
 `UnlockedKey` owns a native `byte[]`. `copyKey()` returns a copy; `close()` zeroes the owned array and
 rejects later copies. The key must never be placed in React state, JavaScript strings, logs or files.

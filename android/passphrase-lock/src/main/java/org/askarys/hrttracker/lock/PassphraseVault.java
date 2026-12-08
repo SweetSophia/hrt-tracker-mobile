@@ -8,6 +8,8 @@ import java.security.MessageDigest;
 import java.util.Arrays;
 
 public final class PassphraseVault implements AutoCloseable {
+    private static final Object CREATE_LOCK = new Object();
+
     private final VaultStore store;
     private final Kdf kdf;
     private final RandomSource random;
@@ -49,25 +51,27 @@ public final class PassphraseVault implements AutoCloseable {
     public synchronized void createWithKey(char[] passphrase, char[] duress, byte[] databaseKey)
             throws VaultException {
         ensureOpen();
-        if (store.exists()) {
-            throw new VaultException("Vault is already configured");
-        }
-        requirePassphrase(passphrase);
-        if (databaseKey == null || databaseKey.length != VaultEnvelope.KEY_LENGTH) {
-            throw new VaultException("Database key must be 32 bytes");
-        }
-        requireWipeTargetForDuress(duress);
+        synchronized (CREATE_LOCK) {
+            if (store.exists()) {
+                throw new VaultException("Vault is already configured");
+            }
+            requirePassphrase(passphrase);
+            if (databaseKey == null || databaseKey.length != VaultEnvelope.KEY_LENGTH) {
+                throw new VaultException("Database key must be 32 bytes");
+            }
+            requireWipeTargetForDuress(duress);
 
-        byte[] envelope = null;
-        try {
-            envelope = VaultEnvelope.seal(passphrase, duress, databaseKey, kdf, random, iterations);
-            store.write(envelope);
-        } catch (GeneralSecurityException error) {
-            throw new VaultException("Unable to create vault", error);
-        } catch (IOException error) {
-            throw new VaultException("Unable to store vault", error);
-        } finally {
-            zero(envelope);
+            byte[] envelope = null;
+            try {
+                envelope = VaultEnvelope.seal(passphrase, duress, databaseKey, kdf, random, iterations);
+                store.write(envelope);
+            } catch (GeneralSecurityException error) {
+                throw new VaultException("Unable to create vault", error);
+            } catch (IOException error) {
+                throw new VaultException("Unable to store vault", error);
+            } finally {
+                zero(envelope);
+            }
         }
     }
 
