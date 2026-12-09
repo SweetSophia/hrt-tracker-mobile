@@ -823,7 +823,6 @@ dialog.crystal-sheet[open]::backdrop {
     }
     textarea.input-base {
         padding: 0.75rem 0.9375rem;
-        border: 1px solid var(--ink-rule-color);
         border-radius: var(--radius-md);
         transition: border-color var(--duration-quick) var(--ease-standard);
     }
