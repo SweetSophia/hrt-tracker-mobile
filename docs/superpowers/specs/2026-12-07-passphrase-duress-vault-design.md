@@ -71,15 +71,20 @@ app.
 ## 4. Key hierarchy
 
 ```
-K_db        = 32 random bytes, the SQLCipher raw key
-K_kek       = PBKDF2-HMAC-SHA256(passphrase, salt, 600_000, 32)
-K_duress    = PBKDF2-HMAC-SHA256(duressPassphrase, same salt, 600_000, 32)
-WrappedKey  = AES-256-GCM(K_kek, nonce, K_db, AAD = envelope header)
-V_normal    = HMAC-SHA256(K_kek, "hrt-vault-auth-v1" || header_base)[0..15]
-V_duress    = HMAC-SHA256(K_duress, "hrt-vault-duress-v1" || header_base)[0..15]
+K_db          = 32 random bytes, the SQLCipher raw key
+K_kek         = PBKDF2-HMAC-SHA256(NFC(passphrase), salt, 600_000, 32)
+K_enc         = HMAC-SHA256(K_kek, "hrt-vault-enc-v1")
+K_auth        = HMAC-SHA256(K_kek, "hrt-vault-auth-key-v1")
+K_duress      = PBKDF2-HMAC-SHA256(NFC(duressPassphrase), same salt, 600_000, 32)
+K_duress_auth = HMAC-SHA256(K_duress, "hrt-vault-auth-key-v1")
+WrappedKey    = AES-256-GCM(K_enc, nonce, K_db, AAD = envelope header)
+V_normal      = HMAC-SHA256(K_auth, "hrt-vault-auth-v1" || header_base)[0..15]
+V_duress      = HMAC-SHA256(K_duress_auth, "hrt-vault-duress-v1" || header_base)[0..15]
 ```
 
-Unlocking derives a KEK from the entered passphrase and checks it against both verifier labels.
+Passphrases are normalized to Unicode NFC before PBKDF2, in zeroable `char[]` buffers. The AES
+key and verifier key are separate labelled subkeys. Unlocking derives a KEK from the entered
+passphrase, checks it against both verifier labels, and uses `K_enc` only for decryption.
 The database key is random and independent of the passphrase. The passphrase only unwraps
 it. The vault does not use Android Keystore in its first version: the passphrase is the
 factor, and losing the Keystore key must not make a passphrase-protected database

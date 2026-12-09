@@ -29,6 +29,8 @@ final class VaultEnvelope {
     static final int AAD_LENGTH = 104;
     static final int ENVELOPE_LENGTH = 156;
 
+    private static final String ENC_LABEL = "hrt-vault-enc-v1";
+    private static final String AUTH_KEY_LABEL = "hrt-vault-auth-key-v1";
     private static final String NORMAL_LABEL = "hrt-vault-auth-v1";
     private static final String DURESS_LABEL = "hrt-vault-duress-v1";
 
@@ -56,7 +58,10 @@ final class VaultEnvelope {
         byte[] salt = new byte[SALT_LENGTH];
         byte[] nonce = new byte[NONCE_LENGTH];
         byte[] kek = null;
+        byte[] encKey = null;
+        byte[] authKey = null;
         byte[] duressKek = null;
+        byte[] duressAuthKey = null;
         byte[] headerBase = null;
         byte[] normalVerifier = null;
         byte[] duressVerifier = new byte[VERIFIER_LENGTH];
@@ -66,15 +71,18 @@ final class VaultEnvelope {
             random.nextBytes(salt);
             random.nextBytes(nonce);
             kek = kdf.derive(passphrase, salt, iterations, KEY_LENGTH);
+            encKey = subkey(kek, ENC_LABEL);
+            authKey = subkey(kek, AUTH_KEY_LABEL);
             headerBase = headerBase(salt, nonce, iterations);
-            normalVerifier = verifier(kek, NORMAL_LABEL, headerBase);
+            normalVerifier = verifier(authKey, NORMAL_LABEL, headerBase);
 
             if (duress != null && duress.length > 0) {
                 if (equal(passphrase, duress)) {
                     throw new GeneralSecurityException("Normal and duress passphrases must differ");
                 }
                 duressKek = kdf.derive(duress, salt, iterations, KEY_LENGTH);
-                duressVerifier = verifier(duressKek, DURESS_LABEL, headerBase);
+                duressAuthKey = subkey(duressKek, AUTH_KEY_LABEL);
+                duressVerifier = verifier(duressAuthKey, DURESS_LABEL, headerBase);
             }
 
             aad = new byte[AAD_LENGTH];
@@ -84,7 +92,7 @@ final class VaultEnvelope {
                     VERIFIER_LENGTH);
 
             Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
-            cipher.init(Cipher.ENCRYPT_MODE, new SecretKeySpec(kek, "AES"),
+            cipher.init(Cipher.ENCRYPT_MODE, new SecretKeySpec(encKey, "AES"),
                     new GCMParameterSpec(TAG_LENGTH * 8, nonce));
             cipher.updateAAD(aad);
             wrapped = cipher.doFinal(databaseKey);
@@ -108,7 +116,10 @@ final class VaultEnvelope {
             return output.array();
         } finally {
             zero(kek);
+            zero(encKey);
+            zero(authKey);
             zero(duressKek);
+            zero(duressAuthKey);
             zero(salt);
             zero(nonce);
             zero(headerBase);
@@ -192,6 +203,8 @@ final class VaultEnvelope {
         byte[] headerBase = null;
         byte[] aad = null;
         byte[] kek = null;
+        byte[] encKey = null;
+        byte[] authKey = null;
         byte[] calculated = null;
         byte[] duressCalculated = null;
         try {
@@ -203,12 +216,14 @@ final class VaultEnvelope {
                     VERIFIER_LENGTH);
 
             kek = kdf.derive(passphrase, salt, iterations, KEY_LENGTH);
-            calculated = verifier(kek, NORMAL_LABEL, headerBase);
+            encKey = subkey(kek, ENC_LABEL);
+            authKey = subkey(kek, AUTH_KEY_LABEL);
+            calculated = verifier(authKey, NORMAL_LABEL, headerBase);
             if (MessageDigest.isEqual(normalVerifier, calculated)) {
                 byte[] key;
                 try {
                     Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
-                    cipher.init(Cipher.DECRYPT_MODE, new SecretKeySpec(kek, "AES"),
+                    cipher.init(Cipher.DECRYPT_MODE, new SecretKeySpec(encKey, "AES"),
                             new GCMParameterSpec(TAG_LENGTH * 8, nonce));
                     cipher.updateAAD(aad);
                     key = cipher.doFinal(wrapped);
@@ -230,7 +245,7 @@ final class VaultEnvelope {
                 }
             }
             if (hasDuress) {
-                duressCalculated = verifier(kek, DURESS_LABEL, headerBase);
+                duressCalculated = verifier(authKey, DURESS_LABEL, headerBase);
                 if (MessageDigest.isEqual(duressVerifier, duressCalculated)) {
                     return new OpenResult(null, true, iterations);
                 }
@@ -245,6 +260,8 @@ final class VaultEnvelope {
             zero(headerBase);
             zero(aad);
             zero(kek);
+            zero(encKey);
+            zero(authKey);
             zero(calculated);
             zero(duressCalculated);
         }
@@ -286,10 +303,17 @@ final class VaultEnvelope {
         return output.array();
     }
 
-    private static byte[] verifier(byte[] kek, String label, byte[] headerBase)
-            throws GeneralSecurityException {
+    private static byte[] subkey(byte[] kek, String label) throws GeneralSecurityException {
         Mac mac = Mac.getInstance("HmacSHA256");
         mac.init(new SecretKeySpec(kek, "HmacSHA256"));
+        mac.update(label.getBytes(StandardCharsets.US_ASCII));
+        return mac.doFinal();
+    }
+
+    private static byte[] verifier(byte[] key, String label, byte[] headerBase)
+            throws GeneralSecurityException {
+        Mac mac = Mac.getInstance("HmacSHA256");
+        mac.init(new SecretKeySpec(key, "HmacSHA256"));
         mac.update(label.getBytes(StandardCharsets.US_ASCII));
         mac.update(headerBase);
         byte[] full = mac.doFinal();

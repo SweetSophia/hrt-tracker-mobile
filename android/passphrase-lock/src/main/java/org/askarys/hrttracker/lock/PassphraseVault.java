@@ -12,23 +12,37 @@ public final class PassphraseVault implements AutoCloseable {
     private static final Object MUTATION_LOCK = new Object();
     private static final AtomicLong WIPE_GENERATION = new AtomicLong();
 
+    private static final PassphraseNormalizer IDENTITY =
+            value -> Arrays.copyOf(value, value.length);
+
     private final VaultStore store;
     private final Kdf kdf;
     private final RandomSource random;
     private final int iterations;
+    private final PassphraseNormalizer normalizer;
     private WipeTarget wipeTarget;
     private boolean closed;
 
     public PassphraseVault(Context context, String id) {
         this(new FileVaultStore(context, id), new Pbkdf2Sha256(), new SecureRandomSource(),
-                VaultEnvelope.DEFAULT_ITERATIONS);
+                VaultEnvelope.DEFAULT_ITERATIONS, new NfcPassphraseNormalizer());
     }
 
     PassphraseVault(VaultStore store, Kdf kdf, RandomSource random, int iterations) {
+        this(store, kdf, random, iterations, IDENTITY);
+    }
+
+    PassphraseVault(
+            VaultStore store,
+            Kdf kdf,
+            RandomSource random,
+            int iterations,
+            PassphraseNormalizer normalizer) {
         this.store = store;
         this.kdf = kdf;
         this.random = random;
         this.iterations = iterations;
+        this.normalizer = normalizer == null ? IDENTITY : normalizer;
     }
 
     public synchronized boolean isConfigured() {
@@ -83,8 +97,15 @@ public final class PassphraseVault implements AutoCloseable {
             requireWipeTargetForDuress(duress);
 
             byte[] envelope = null;
+            char[] normalizedPassphrase = null;
+            char[] normalizedDuress = null;
             try {
-                envelope = VaultEnvelope.seal(passphrase, duress, databaseKey, kdf, random, iterations);
+                normalizedPassphrase = normalize(passphrase);
+                if (duress != null && duress.length > 0) {
+                    normalizedDuress = normalize(duress);
+                }
+                envelope = VaultEnvelope.seal(
+                        normalizedPassphrase, normalizedDuress, databaseKey, kdf, random, iterations);
                 store.write(envelope);
             } catch (GeneralSecurityException error) {
                 throw new VaultException("Unable to create vault", error);
@@ -92,6 +113,8 @@ public final class PassphraseVault implements AutoCloseable {
                 throw new VaultException("Unable to store vault", error);
             } finally {
                 zero(envelope);
+                zero(normalizedPassphrase);
+                zero(normalizedDuress);
             }
         }
     }
@@ -102,6 +125,7 @@ public final class PassphraseVault implements AutoCloseable {
             throw new InvalidPassphraseException();
         }
         byte[] envelope = null;
+        char[] normalizedPassphrase = null;
         long generation = WIPE_GENERATION.get();
         try {
             envelope = store.read();
@@ -111,7 +135,9 @@ public final class PassphraseVault implements AutoCloseable {
             if (VaultEnvelope.hasDuress(envelope) && wipeTarget == null) {
                 throw new VaultException("Duress wipe target not configured");
             }
-            VaultEnvelope.OpenResult result = VaultEnvelope.open(passphrase, envelope, kdf);
+            normalizedPassphrase = normalize(passphrase);
+            VaultEnvelope.OpenResult result =
+                    VaultEnvelope.open(normalizedPassphrase, envelope, kdf);
             if (result.duress) {
                 throw wipeForDuress();
             }
@@ -133,6 +159,7 @@ public final class PassphraseVault implements AutoCloseable {
             throw new VaultException("Unable to read vault", error);
         } finally {
             zero(envelope);
+            zero(normalizedPassphrase);
         }
     }
 
@@ -172,6 +199,8 @@ public final class PassphraseVault implements AutoCloseable {
         byte[] original = null;
         byte[] existing = null;
         byte[] envelope = null;
+        char[] normalizedNext = null;
+        char[] normalizedDuress = null;
         try {
             ensureOpen();
             original = store.read();
@@ -195,7 +224,12 @@ public final class PassphraseVault implements AutoCloseable {
                             "Duress passphrase cannot be removed by changePassphrase; disable and recreate the vault");
                 }
                 requireWipeTargetForDuress(duress);
-                envelope = VaultEnvelope.seal(next, duress, key, kdf, random, iterations);
+                normalizedNext = normalize(next);
+                if (duress != null && duress.length > 0) {
+                    normalizedDuress = normalize(duress);
+                }
+                envelope = VaultEnvelope.seal(
+                        normalizedNext, normalizedDuress, key, kdf, random, iterations);
                 store.write(envelope);
             }
         } catch (InvalidPassphraseException error) {
@@ -209,6 +243,8 @@ public final class PassphraseVault implements AutoCloseable {
             zero(original);
             zero(existing);
             zero(envelope);
+            zero(normalizedNext);
+            zero(normalizedDuress);
             if (unlocked != null) {
                 unlocked.close();
             }
@@ -315,6 +351,10 @@ public final class PassphraseVault implements AutoCloseable {
         }
     }
 
+    private char[] normalize(char[] passphrase) throws GeneralSecurityException {
+        return normalizer.normalize(passphrase);
+    }
+
     private void requireWipeTargetForDuress(char[] duress) throws VaultException {
         if (duress != null && duress.length > 0 && wipeTarget == null) {
             throw new VaultException("Duress passphrase requires a wipe target");
@@ -330,6 +370,12 @@ public final class PassphraseVault implements AutoCloseable {
     private static void zero(byte[] value) {
         if (value != null) {
             Arrays.fill(value, (byte) 0);
+        }
+    }
+
+    private static void zero(char[] value) {
+        if (value != null) {
+            Arrays.fill(value, '\0');
         }
     }
 }

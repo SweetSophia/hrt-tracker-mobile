@@ -24,18 +24,27 @@ flash storage is physically overwritten.
 ## Key hierarchy
 
 ```
-K_db     random 32-byte SQLCipher key
-K_kek    PBKDF2-HMAC-SHA256(passphrase, salt, 600_000 iterations, 32 bytes)
-K_duress PBKDF2-HMAC-SHA256(duressPassphrase, same salt/iterations, 32 bytes)
-wrapped  AES-256-GCM(K_kek, nonce, K_db, AAD = envelope header)
-V_auth   HMAC-SHA256(K_kek,    "hrt-vault-auth-v1"   || header_base)[0..15]
-V_duress HMAC-SHA256(K_duress, "hrt-vault-duress-v1" || header_base)[0..15]
+K_db        random 32-byte SQLCipher key
+K_kek       PBKDF2-HMAC-SHA256(passphrase, salt, 600_000 iterations, 32 bytes)
+K_enc       HMAC-SHA256(K_kek, "hrt-vault-enc-v1")
+K_auth      HMAC-SHA256(K_kek, "hrt-vault-auth-key-v1")
+K_duress    PBKDF2-HMAC-SHA256(duressPassphrase, same salt/iterations, 32 bytes)
+K_duress_auth HMAC-SHA256(K_duress, "hrt-vault-auth-key-v1")
+wrapped     AES-256-GCM(K_enc, nonce, K_db, AAD = envelope header)
+V_auth      HMAC-SHA256(K_auth,        "hrt-vault-auth-v1"   || header_base)[0..15]
+V_duress    HMAC-SHA256(K_duress_auth, "hrt-vault-duress-v1" || header_base)[0..15]
 ```
 
 `header_base` is the first 72 bytes of the envelope (through the nonce). The AES-GCM AAD is the
 104-byte header through both verifiers. Each passphrase has its own KEK derived with the same salt
-and iteration count. Unlocking derives a KEK from the entered passphrase and checks it against both
-domain-separated verifier labels.
+and iteration count. The AES key and verifier key are separate labelled subkeys, so the same bytes
+are never used as both an encryption key and a MAC key. Unlocking derives a KEK from the entered
+passphrase, checks it against both domain-separated verifier labels, and uses `K_enc` only for
+decryption.
+
+Passphrases are normalized to Unicode NFC before PBKDF2, in zeroable `char[]` buffers. This makes a
+canonically equivalent passphrase from a different keyboard or paste path derive the same KEK. The
+module does not retain a `String` copy of the passphrase.
 
 Changing a passphrase rewraps the same `K_db` with a fresh salt and nonce. There is no database
 re-encryption and no data migration for a passphrase change. The passphrase is never used directly as

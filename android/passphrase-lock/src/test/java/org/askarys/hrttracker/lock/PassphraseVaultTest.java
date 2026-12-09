@@ -688,6 +688,23 @@ public class PassphraseVaultTest {
         assertFalse(vault.verifyKey(PASSPHRASE, key(0x43)));
     }
 
+    @Test
+    public void normalizesUnicodePassphrasesToNfc() throws Exception {
+        MemoryVaultStore shared = new MemoryVaultStore();
+        PassphraseVault normalized = new PassphraseVault(shared, new TestKdf(),
+                new FixedRandom(new byte[]{9, 8, 7, 6, 5}), 100_000, new JavaNfcNormalizer());
+        normalized.createWithKey(new char[]{'e', '\u0301'}, null, key(0x63));
+
+        try (UnlockedKey unlocked = normalized.unlock(new char[]{'\u00e9'})) {
+            byte[] copy = unlocked.copyKey();
+            try {
+                assertArrayEquals(key(0x63), copy);
+            } finally {
+                Arrays.fill(copy, (byte) 0);
+            }
+        }
+    }
+
     private static byte[] key(int value) {
         byte[] key = new byte[32];
         Arrays.fill(key, (byte) value);
