@@ -24,16 +24,18 @@ flash storage is physically overwritten.
 ## Key hierarchy
 
 ```
-K_db    random 32-byte SQLCipher key
-K_kek   PBKDF2-HMAC-SHA256(passphrase, salt, 600_000 iterations, 32 bytes)
-wrapped AES-256-GCM(K_kek, nonce, K_db, AAD = envelope header)
-V_auth  HMAC-SHA256(K_kek, "hrt-vault-auth-v1"   || header_base)[0..15]
-V_duress HMAC-SHA256(K_kek, "hrt-vault-duress-v1" || header_base)[0..15]
+K_db     random 32-byte SQLCipher key
+K_kek    PBKDF2-HMAC-SHA256(passphrase, salt, 600_000 iterations, 32 bytes)
+K_duress PBKDF2-HMAC-SHA256(duressPassphrase, same salt/iterations, 32 bytes)
+wrapped  AES-256-GCM(K_kek, nonce, K_db, AAD = envelope header)
+V_auth   HMAC-SHA256(K_kek,    "hrt-vault-auth-v1"   || header_base)[0..15]
+V_duress HMAC-SHA256(K_duress, "hrt-vault-duress-v1" || header_base)[0..15]
 ```
 
 `header_base` is the first 72 bytes of the envelope (through the nonce). The AES-GCM AAD is the
-104-byte header through both verifiers. The duress verifier uses the same KEK as the normal verifier,
-with a different domain label.
+104-byte header through both verifiers. Each passphrase has its own KEK derived with the same salt
+and iteration count. Unlocking derives a KEK from the entered passphrase and checks it against both
+domain-separated verifier labels.
 
 Changing a passphrase rewraps the same `K_db` with a fresh salt and nonce. There is no database
 re-encryption and no data migration for a passphrase change. The passphrase is never used directly as
@@ -83,7 +85,22 @@ UnlockedKey unlocked = vault.unlock(passphrase);
 byte[] key = unlocked.copyKey();
 EncryptedRecordStore store;
 try {
-    store = new EncryptedRecordStore(context, id, backend, () -> key.clone());
+    store = new EncryptedRecordStore(context, id, backend, new RecordKeyProvider() {
+        @Override
+        public byte[] key() {
+            return key.clone();
+        }
+
+        @Override
+        public boolean isStillConfigured() {
+            return vault.isConfigured();
+        }
+
+        @Override
+        public long generation() {
+            return PassphraseVault.wipeGeneration();
+        }
+    });
     store.initialize();
 } finally {
     Arrays.fill(key, (byte) 0);
@@ -127,8 +144,10 @@ becomes unreadable unless a copy of its key is held elsewhere.
 - A non-empty duress passphrase requires a `WipeTarget` at creation.
 - On a duress unlock, vault deletion is attempted and the directory is synced first, then the wipe target
   is called once for that unlock attempt, then `DuressException` is thrown. If vault deletion fails, the
-  failure is attached to `DuressException` and the target is still called; a retry can call it again.
-  The exception message says the wipe was attempted, not that it completed.
+  failure is attached to `DuressException` and the target is still called; if the vault itself was not
+  deleted, a retry can call the target again. If the vault was deleted but the target failed, the
+  passphrase can no longer unlock and the host owns cleanup of the target's artifacts. The exception
+  message says the wipe was attempted, not that it completed.
 - The host wipe target must remove the entire record-store directory
   `noBackupFilesDir/native-records/<id>/` — `records.db`, any `-journal`, the `initialized` marker,
   `.lock`, and leftover `.sealed` files — plus backups, exports, widget/reminder caches and any copies it
@@ -140,6 +159,9 @@ becomes unreadable unless a copy of its key is held elsewhere.
 - If the wipe target throws, its exception is attached to `DuressException`; the host must treat the
   wipe as incomplete, inspect the suppressed exceptions, and surface/recover it carefully. A failed
   vault deletion means `vault.bin` may still be present and must be handled explicitly.
+- If deletion removed `vault.bin` but left a `.pending-*.vault` orphan, `isConfigured()` is false and
+  unlock cannot retry the sweep. After fixing the I/O problem, call `destroy()` once: it sweeps pending
+  envelopes even when the live vault is absent. Do not treat that orphan as a usable vault.
 - The wipe target and the `disable` consumer run while the instance monitor is held. They may close
   the open record store, but they must not synchronously call into another `PassphraseVault`;
   cross-vault calls can deadlock the two instance monitors. Recreate or open other vaults after the

@@ -136,6 +136,9 @@ public final class EncryptedRecordStore implements AutoCloseable {
                         throw new IOException("Legacy record key already present");
                     }
                     DurableFiles.cleanupPending(root);
+                    // Complete an earlier rename whose directory sync may have failed before this
+                    // retry reports success and the caller deletes the vault.
+                    DurableFiles.syncDirectory(root);
                     return null;
                 } finally {
                     if (existing != null) Arrays.fill(existing, (byte) 0);

@@ -12,6 +12,7 @@ import java.security.GeneralSecurityException;
 import java.security.MessageDigest;
 import java.util.Arrays;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -212,6 +213,41 @@ public class PassphraseVaultTest {
     }
 
     @Test
+    public void disableFailsWhenConsumerRemovesVault() throws Exception {
+        vault.createWithKey(PASSPHRASE, null, key(0x61));
+
+        assertThrows(VaultException.class, () -> vault.disable(PASSPHRASE, key -> vault.destroy()));
+        assertFalse(vault.isConfigured());
+    }
+
+    @Test
+    public void unlockDoesNotReturnKeyAfterConcurrentDestroy() throws Exception {
+        BlockingReadVaultStore blocking = new BlockingReadVaultStore();
+        PassphraseVault first = new PassphraseVault(blocking, new TestKdf(),
+                new FixedRandom(new byte[]{1, 2, 3, 4, 5}), 100_000);
+        PassphraseVault second = new PassphraseVault(blocking, new TestKdf(),
+                new FixedRandom(new byte[]{6, 7, 8, 9, 10}), 100_000);
+        first.createWithKey(PASSPHRASE, null, key(0x62));
+        blocking.blockReads = true;
+
+        ExecutorService executor = Executors.newSingleThreadExecutor();
+        try {
+            Future<UnlockedKey> pending = executor.submit(() -> first.unlock(PASSPHRASE));
+            assertTrue(blocking.readStarted.await(5, TimeUnit.SECONDS));
+            second.destroy();
+            blocking.releaseRead.countDown();
+
+            ExecutionException error =
+                    assertThrows(ExecutionException.class, () -> pending.get(5, TimeUnit.SECONDS));
+            assertTrue(error.getCause() instanceof VaultException);
+            assertFalse(first.isConfigured());
+        } finally {
+            blocking.releaseRead.countDown();
+            executor.shutdownNow();
+        }
+    }
+
+    @Test
     public void destroyAdvancesWipeGeneration() throws Exception {
         vault.create(PASSPHRASE, null);
         long generationBefore = PassphraseVault.wipeGeneration();
@@ -267,6 +303,46 @@ public class PassphraseVaultTest {
         } finally {
             blocking.releaseWrite.countDown();
             executor.shutdownNow();
+        }
+    }
+
+    private static final class BlockingReadVaultStore implements VaultStore {
+        private final MemoryVaultStore delegate = new MemoryVaultStore();
+        private final CountDownLatch readStarted = new CountDownLatch(1);
+        private final CountDownLatch releaseRead = new CountDownLatch(1);
+        private volatile boolean blockReads;
+
+        @Override
+        public byte[] read() throws IOException {
+            byte[] value = delegate.read();
+            if (blockReads) {
+                blockReads = false;
+                readStarted.countDown();
+                try {
+                    if (!releaseRead.await(5, TimeUnit.SECONDS)) {
+                        throw new IOException("timed out waiting for read release");
+                    }
+                } catch (InterruptedException error) {
+                    Thread.currentThread().interrupt();
+                    throw new IOException(error);
+                }
+            }
+            return value;
+        }
+
+        @Override
+        public void write(byte[] value) throws IOException {
+            delegate.write(value);
+        }
+
+        @Override
+        public void delete() throws IOException {
+            delegate.delete();
+        }
+
+        @Override
+        public boolean exists() {
+            return delegate.exists();
         }
     }
 

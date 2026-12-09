@@ -1,6 +1,7 @@
 package org.askarys.hrttracker.lock;
 
 import static org.junit.Assert.assertArrayEquals;
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertThrows;
@@ -88,6 +89,54 @@ public class FileVaultStoreTest {
     }
 
     @Test
+    public void successfulWriteSweepsCrashOrphan() throws Exception {
+        store.write(new byte[] {1});
+        File orphan = new File(directory, ".pending-crash.vault");
+        try (FileOutputStream output = new FileOutputStream(orphan)) {
+            output.write(new byte[] {2, 3});
+        }
+        assertTrue(orphan.isFile());
+
+        store.write(new byte[] {4, 5, 6});
+
+        File[] files = directory.listFiles();
+        assertEquals(1, files.length);
+        assertEquals("vault.bin", files[0].getName());
+        assertArrayEquals(new byte[] {4, 5, 6}, store.read());
+    }
+
+    @Test
+    public void deleteCanBeRetriedAfterPendingFailure() throws Exception {
+        store.write(new byte[] {1});
+        File blocked = new File(directory, ".pending-blocked.vault");
+        assertTrue(blocked.mkdir());
+        try {
+            assertThrows(IOException.class, store::delete);
+            assertFalse(store.exists());
+            assertTrue(blocked.delete());
+
+            store.delete();
+            assertFalse(blocked.exists());
+        } finally {
+            if (blocked.exists()) {
+                assertTrue(blocked.delete());
+            }
+        }
+    }
+
+    @Test
+    public void existsFailsClosedForNonRegularVaultPath() throws Exception {
+        directory.mkdirs();
+        File nonRegular = new File(directory, "vault.bin");
+        assertTrue(nonRegular.mkdir());
+        try {
+            assertTrue(store.exists());
+        } finally {
+            assertTrue(nonRegular.delete());
+        }
+    }
+
+    @Test
     public void deleteRemovesLiveVaultEvenWhenPendingSweepFails() throws Exception {
         store.write(new byte[] {1, 2, 3});
         File blocked = new File(directory, ".pending-blocked.vault");
@@ -106,7 +155,8 @@ public class FileVaultStoreTest {
     public void deleteFailsClosedWhenVaultPathIsNotDirectory() throws Exception {
         String blockedId = "test-" + UUID.randomUUID();
         File blocked = new File(context.getNoBackupFilesDir(), "passphrase-vault/" + blockedId);
-        assertTrue(blocked.getParentFile().mkdirs());
+        File parent = blocked.getParentFile();
+        assertTrue(parent.mkdirs() || parent.isDirectory());
         assertTrue(blocked.createNewFile());
         try {
             FileVaultStore invalid = new FileVaultStore(context, blockedId);

@@ -43,6 +43,9 @@ final class AtomicFiles {
             throw new IOException("Vault path has no parent");
         }
         directory(parent);
+        // An orphan left by an earlier crash still wraps a usable database key. Sweep it
+        // before publishing a new envelope so rotating the passphrase retires the old one.
+        cleanupPending(parent);
         File temporary = File.createTempFile(".pending-", ".vault", parent);
         try {
             try (FileOutputStream output = new FileOutputStream(temporary)) {
@@ -54,29 +57,68 @@ final class AtomicFiles {
             } catch (ErrnoException error) {
                 throw new IOException("Cannot replace vault file", error);
             }
-            syncDirectory(parent);
+            try {
+                syncDirectory(parent);
+            } catch (IOException error) {
+                throw new IOException(
+                        "Vault replaced but directory sync failed; reopen with the new passphrase",
+                        error);
+            }
         } finally {
             if (temporary.exists() && !temporary.delete()) {
-                // The pending file is harmless and is removed on the next delete.
+                // A failed cleanup leaves a pending envelope; the next write sweeps it before
+                // publishing, so it cannot survive as a usable older credential.
             }
         }
     }
 
     static void remove(File file) throws IOException {
         StructStat stat = stat(file);
-        if (stat == null) {
-            return;
-        }
-        if (!OsConstants.S_ISREG(stat.st_mode)) {
-            throw new IOException("Cannot delete a non-regular vault file");
-        }
-        if (!file.delete()) {
-            throw new IOException("Cannot delete vault file");
-        }
         File parent = file.getParentFile();
+        if (stat != null) {
+            if (!OsConstants.S_ISREG(stat.st_mode)) {
+                throw new IOException("Cannot delete a non-regular vault file");
+            }
+            if (!file.delete()) {
+                throw new IOException("Cannot delete vault file");
+            }
+        }
+        // A retry after a failed directory sync must not report success without making the
+        // earlier unlink durable; fall through even when the file is already absent.
         if (parent != null && directoryExists(parent)) {
             syncDirectory(parent);
         }
+    }
+
+    static void cleanupPending(File directory) throws IOException {
+        if (!directoryExists(directory)) {
+            return;
+        }
+        File[] pending = directory.listFiles(
+                (dir, name) -> name.startsWith(".pending-") && name.endsWith(".vault"));
+        if (pending == null) {
+            throw new IOException("Cannot inspect vault directory");
+        }
+        IOException failure = null;
+        for (File file : pending) {
+            try {
+                remove(file);
+            } catch (IOException error) {
+                if (failure == null) {
+                    failure = error;
+                } else {
+                    failure.addSuppressed(error);
+                }
+            }
+        }
+        if (failure != null) {
+            throw failure;
+        }
+    }
+
+    /** Returns false only when the path is absent; inspection failures fail closed. */
+    static boolean exists(File file) throws IOException {
+        return stat(file) != null;
     }
 
     /** Returns false only when the path is absent; inspection failures fail closed. */

@@ -32,7 +32,13 @@ public final class PassphraseVault implements AutoCloseable {
     }
 
     public synchronized boolean isConfigured() {
-        return store.exists();
+        try {
+            return store.exists();
+        } catch (IOException error) {
+            // Fail closed: an unreadable directory must not make the host choose the legacy
+            // Keystore path and open a database whose vault still exists.
+            return true;
+        }
     }
 
     /**
@@ -63,8 +69,12 @@ public final class PassphraseVault implements AutoCloseable {
             throws VaultException {
         synchronized (MUTATION_LOCK) {
             ensureOpen();
-            if (store.exists()) {
-                throw new VaultException("Vault is already configured");
+            try {
+                if (store.exists()) {
+                    throw new VaultException("Vault is already configured");
+                }
+            } catch (IOException error) {
+                throw new VaultException("Unable to inspect vault", error);
             }
             requirePassphrase(passphrase);
             if (databaseKey == null || databaseKey.length != VaultEnvelope.KEY_LENGTH) {
@@ -92,6 +102,7 @@ public final class PassphraseVault implements AutoCloseable {
             throw new InvalidPassphraseException();
         }
         byte[] envelope = null;
+        long generation = WIPE_GENERATION.get();
         try {
             envelope = store.read();
             if (envelope == null) {
@@ -106,6 +117,10 @@ public final class PassphraseVault implements AutoCloseable {
             }
             if (result.key == null) {
                 throw new VaultException("Vault did not return a database key");
+            }
+            if (generation != WIPE_GENERATION.get()) {
+                zero(result.key);
+                throw new VaultException("Vault changed during unlock");
             }
             return new UnlockedKey(result.key);
         } catch (InvalidPassphraseException error) {
@@ -231,6 +246,9 @@ public final class PassphraseVault implements AutoCloseable {
             }
             synchronized (MUTATION_LOCK) {
                 try {
+                    if (!store.exists()) {
+                        throw new VaultException("Vault was removed during disable");
+                    }
                     store.delete();
                 } catch (IOException error) {
                     throw new VaultException("Unable to remove vault", error);
@@ -244,6 +262,11 @@ public final class PassphraseVault implements AutoCloseable {
         }
     }
 
+    /**
+     * Removes the vault and advances the generation. Deletion also sweeps crash-left pending
+     * envelopes even when the live vault is already absent, so this is the retry route after a
+     * failed duress/disable deletion.
+     */
     public synchronized void destroy() throws VaultException {
         ensureOpen();
         WIPE_GENERATION.incrementAndGet();

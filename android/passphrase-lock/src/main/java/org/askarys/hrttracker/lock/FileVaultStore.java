@@ -70,7 +70,7 @@ final class FileVaultStore implements VaultStore {
     }
 
     @Override
-    public boolean exists() {
-        return vault.isFile();
+    public boolean exists() throws IOException {
+        return AtomicFiles.exists(vault);
     }
 }

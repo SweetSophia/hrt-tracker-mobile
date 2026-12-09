@@ -73,11 +73,13 @@ app.
 ```
 K_db        = 32 random bytes, the SQLCipher raw key
 K_kek       = PBKDF2-HMAC-SHA256(passphrase, salt, 600_000, 32)
+K_duress    = PBKDF2-HMAC-SHA256(duressPassphrase, same salt, 600_000, 32)
 WrappedKey  = AES-256-GCM(K_kek, nonce, K_db, AAD = envelope header)
 V_normal    = HMAC-SHA256(K_kek, "hrt-vault-auth-v1" || header_base)[0..15]
 V_duress    = HMAC-SHA256(K_duress, "hrt-vault-duress-v1" || header_base)[0..15]
 ```
 
+Unlocking derives a KEK from the entered passphrase and checks it against both verifier labels.
 The database key is random and independent of the passphrase. The passphrase only unwraps
 it. The vault does not use Android Keystore in its first version: the passphrase is the
 factor, and losing the Keystore key must not make a passphrase-protected database

@@ -10,5 +10,6 @@ interface VaultStore {
 
     void delete() throws IOException;
 
-    boolean exists();
+    /** Returns false only when the vault is absent; inspection failures fail closed. */
+    boolean exists() throws IOException;
 }
