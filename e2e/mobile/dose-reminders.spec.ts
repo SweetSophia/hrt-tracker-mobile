@@ -353,7 +353,7 @@ test('a timed plan explains how to turn on Android notifications', async ({ page
     await page.getByRole('button', { name: /08:00.*10:00/, expanded: false }).click();
     const clock = page.getByRole('switch', { name: 'Set dose times', exact: true });
     await expect(clock).toHaveAccessibleDescription(
-        /In Settings → General, turn on Dose reminders and allow Android notifications\./,
+        /In Settings → General, turn on Dose reminders and allow Android notifications$/,
     );
     await expect(page.getByText('Schedule changes start tomorrow.')).toBeVisible();
 });

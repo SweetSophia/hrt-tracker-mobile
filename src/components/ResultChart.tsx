@@ -1,5 +1,6 @@
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useTranslation } from '../contexts/LanguageContext';
+import { defaultModelEvents } from '../domain/dispatch';
 import { formatDate, formatTime } from '../utils/helpers';
 import { fill } from '../utils/regimenText';
 import { labVsModelPct } from '../utils/labReport';
@@ -349,8 +350,9 @@ const ResultChart = ({
     // Which series are relevant for the current mode / logged doses: total T
     // for transmasc; E2 for transfem, with cyproterone on its own right-hand
     // axis, or cyproterone alone when it is all that has been logged.
-    const hasE2 = !isTransmasc && events.some(e => isEstradiolEster(e.ester));
-    const hasCPA = !isTransmasc && events.some(e => e.ester === 'CPA');
+    const modeledEvents = useMemo(() => defaultModelEvents(events), [events]);
+    const hasE2 = !isTransmasc && modeledEvents.some(e => isEstradiolEster(e.ester));
+    const hasCPA = !isTransmasc && modeledEvents.some(e => e.ester === 'CPA');
     const primaryIsCPA = hasCPA && !hasE2;
     const hasSecondary = hasE2 && hasCPA;
 
@@ -493,7 +495,7 @@ const ResultChart = ({
     // with no level model has no curve to sit on, so it gets no marker.
     const allMarkers = useMemo(() => {
         if (!sim) return [];
-        return events
+        return modeledEvents
             .map(e => {
                 const isT = T_ESTERS.has(e.ester);
                 const isCPA = e.ester === 'CPA';
@@ -514,7 +516,7 @@ const ResultChart = ({
                 return { t: e.timeH * HOUR, v, axis, event: e };
             })
             .filter((m): m is { t: number; v: number; axis: 'p' | 's'; event: DoseEvent } => !!m);
-    }, [sim, events, isTransmasc, hasSecondary, calibrationFn]);
+    }, [sim, modeledEvents, isTransmasc, hasSecondary, calibrationFn]);
 
     const onScreen = (time: number) => time >= Math.min(t0, vt0) && time <= Math.max(t1, vt1);
     const labPoints = allLabPoints.filter(l => onScreen(l.t));
@@ -930,11 +932,13 @@ const ResultChart = ({
         { key: 'all', label: t('chart.range_all') },
     ];
 
-    // Pages only draw the chart once there are doses, and say "no records"
-    // themselves (with their own illustration) when there aren't. So this is
-    // just a held space of the chart's height, never a second empty state.
+    const modelNote =
+        modeledEvents.length < events.length ? <p className="field-hint my-2">{t('chart.excluded_doses')}</p> : null;
+
+    // Keep room for the chart while its data is unavailable, or show the
+    // explanation when the recorded doses are outside the model's coverage.
     if (!sim || sim.timeH.length === 0) {
-        return <div className="h-72 md:h-96" aria-hidden="true" />;
+        return modelNote ?? <div className="h-72 md:h-96" aria-hidden="true" />;
     }
 
     // Each plot names its line above itself, starting where the page column
@@ -992,6 +996,7 @@ const ResultChart = ({
                     aria-label={title ?? t('chart.title')}
                 />
             </div>
+            {modelNote}
 
             {/* Plot */}
             {/* Taller when split, so neither plot is squeezed thinner than a glance can read. */}

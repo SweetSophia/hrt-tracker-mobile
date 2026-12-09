@@ -44,7 +44,8 @@ export const TR = {
     'plan.clock_enable': 'Doz saatlerini ayarla',
     'plan.clock_hint': 'Bu cihazın yerel saati kullanılır.',
     'plan.clock_reminder_hint':
-        '{settings} → {general} bölümünde {reminders} seçeneğini açın ve Android bildirimlerine izin verin.',
+        '{settings} → {general} bölümünde {reminders} seçeneğini açın ve Android bildirimlerine izin verin',
+    'plan.model_excluded': 'Bu ilaç ve uygulama yolu hormon düzeyi tahminine dahil edilmez',
     'plan.clock_first_day': 'Planlanan ilk gün',
     'plan.clock_alternating': 'Bu aralıkta seçtiğiniz saat ile 12 saat sonrası dönüşümlü kullanılır.',
     'plan.clock_slot': '{number}. dozun saati',
@@ -265,6 +266,7 @@ export const TR = {
 
     'timeline.title': 'Doz geçmişi',
     'chart.title': 'Hormon düzeyi grafiği',
+    'chart.excluded_doses': 'Modeli olmayan dozlar hormon düzeyi tahminine dahil edilmez',
     'chart.range_7d': '7g',
     'chart.range_30d': '30g',
     'chart.range_all': 'Tümü',
@@ -310,7 +312,7 @@ export const TR = {
     'timeline.batch_delete_confirm': 'Seçilen {n} kayıt silinsin mi? Bu işlem geri alınamaz.',
     'timeline.batch': 'Toplu ekle',
     'timeline.batch_desc':
-        'Belirli sayıda dozu sabit bir aralıkla ekleyin. Tekrarlanan bir program için {plan} bölümünü kullanın.',
+        'Belirli sayıda dozu sabit aralıkla ekleyin veya tekrarlanan bir program için {plan} bölümünü kullanın',
     'timeline.batch_interval': 'Aralık (gün)',
     'timeline.batch_count': 'Adet',
     'timeline.batch_count_min': 'En az 2 doz girin.',

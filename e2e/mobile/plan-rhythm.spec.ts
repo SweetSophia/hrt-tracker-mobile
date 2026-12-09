@@ -284,6 +284,10 @@ test.describe('repeat medication plans', () => {
                 await dose.fill('1.25');
                 await next.click();
 
+                const trackingOnly = mode === 'transfem' || route === 'sc';
+                const planNotice = 'Hormone estimates exclude this medication and route';
+                await expect(wizard.getByText(planNotice, { exact: true })).toHaveCount(trackingOnly ? 1 : 0);
+
                 const add = wizard.getByRole('button', { name: 'Add', exact: true });
                 await expect(add).toBeDisabled();
                 await wizard.getByRole('button', { name: /^Custom interval/ }).click();
@@ -302,6 +306,7 @@ test.describe('repeat medication plans', () => {
                 await expect
                     .poll(() => readStorage(page, `${prefix}-plan`))
                     .toMatchObject([{ route, ester, doseMG: 1.25, everyDays: 4, timesPerDay: 1 }]);
+                await expect(page.getByText(planNotice, { exact: true })).toHaveCount(trackingOnly ? 1 : 0);
                 await page.getByRole('button', { name: /Medication plan.*Back/ }).click();
                 const edit = page.getByRole('button', { name: 'Edit', exact: true });
                 await expect(edit).toHaveAccessibleDescription(mode === 'transmasc' ? 'Testosterone' : 'Estradiol');
@@ -313,6 +318,13 @@ test.describe('repeat medication plans', () => {
                 await expect
                     .poll(() => readStorage(page, `${prefix}-events`))
                     .toMatchObject([{ route, ester, doseMG: 1.25 }]);
+                const chart = page.getByRole('heading', { name: 'Hormone level timeline', exact: true });
+                if (trackingOnly) {
+                    await expect(page.getByText('Hormone estimates exclude doses without a model')).toBeVisible();
+                    await expect(chart).toHaveCount(0);
+                } else {
+                    await expect(chart).toBeVisible();
+                }
             });
         }
     }

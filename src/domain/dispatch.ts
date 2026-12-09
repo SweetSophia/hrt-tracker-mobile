@@ -49,6 +49,16 @@ export function moduleFor(route: Route, ester: Ester): PkRouteModule | null {
     return MODULE_BY_ROUTE_AND_ESTER.get(`${route}:${ester}`) ?? null;
 }
 
+/** Coverage of the app's estimates. Bicalutamide's optional model is used only when requested. */
+export function hasDefaultDoseModel({ route, ester }: Pick<DoseEvent, 'route' | 'ester'>): boolean {
+    return ester !== Ester.BICA && moduleFor(route, ester) !== null;
+}
+
+/** Patch removals remain available to end their paired applications. */
+export function defaultModelEvents(events: DoseEvent[]): DoseEvent[] {
+    return events.filter(event => event.route === Route.patchRemove || hasDefaultDoseModel(event));
+}
+
 export function getBioavailabilityMultiplier(
     route: Route,
     ester: Ester,

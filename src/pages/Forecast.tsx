@@ -25,6 +25,7 @@ import ForecastChart, { ChartLine } from '../components/ForecastChart';
 import { useTranslation } from '../contexts/LanguageContext';
 import { useHRTMode } from '../contexts/HRTModeContext';
 import { useDialog } from '../contexts/DialogContext';
+import { defaultModelEvents, hasDefaultDoseModel } from '../domain/dispatch';
 import { DoseTemplate } from '../hooks/useAppData';
 import { Regimen, PlanSpec, Scenario, ForecastInput, adherenceOf } from '../utils/regimen';
 import type { ForecastCompute, ForecastRequest } from '../application/forecastProjection';
@@ -131,7 +132,7 @@ const Forecast: React.FC<ForecastProps> = ({
     runForecast,
     calibrationMethod,
     calibrationHistoryMode,
-    regimens,
+    regimens: trackedRegimens,
     nowH,
     onSaveTemplate,
 }) => {
@@ -141,6 +142,7 @@ const Forecast: React.FC<ForecastProps> = ({
     const target = isTransmasc ? { low: 300, high: 1000 } : { low: 100, high: 200 };
     const unit = isTransmasc ? 'ng/dL' : 'pg/mL';
     const hourNow = Math.floor(nowH);
+    const regimens = useMemo(() => trackedRegimens.filter(hasDefaultDoseModel), [trackedRegimens]);
 
     const main = useMemo(
         () =>
@@ -237,7 +239,7 @@ const Forecast: React.FC<ForecastProps> = ({
     const horizonH = horizonWeeks * 7 * 24;
     const input: ForecastInput = useMemo(
         () => ({
-            events,
+            events: defaultModelEvents(events),
             weight,
             birthYear,
             labResults,
@@ -410,6 +412,9 @@ const Forecast: React.FC<ForecastProps> = ({
                         </p>
                     ) : (
                         <p className={`text-sm ${muted}`}>{t('forecast.none')}</p>
+                    )}
+                    {(regimens.length < trackedRegimens.length || input.events.length < events.length) && (
+                        <p className="field-hint mt-2">{t('chart.excluded_doses')}</p>
                     )}
                 </section>
 

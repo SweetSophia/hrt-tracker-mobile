@@ -1,6 +1,25 @@
 import { expect, test } from '@playwright/test';
 import { baseStorage, nowHours, seedStorage } from '../helpers';
 
+test('Overview keeps the modeled curve when another logged dose has no model', async ({ page, context }) => {
+    const timeH = nowHours() - 1;
+    await seedStorage(
+        context,
+        baseStorage({
+            'hrt-events': JSON.stringify([
+                { id: 'excluded-estradiol', ester: 'E2', route: 'nasal', doseMG: 1.25, timeH, extras: {} },
+                { id: 'modeled-cpa', ester: 'CPA', route: 'oral', doseMG: 12.5, timeH, extras: {} },
+            ]),
+        }),
+    );
+    await page.goto('/');
+
+    await expect(page.getByText('Hormone estimates exclude doses without a model', { exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Hormone level timeline', exact: true })).toBeVisible();
+    await expect(page.getByText('CPA ng/mL', { exact: true })).toBeVisible();
+    await expect(page.getByText('Estradiol pg/mL', { exact: true })).toHaveCount(0);
+});
+
 for (const [lang, all, e2Label, cpaLabel, labCta] of [
     ['en', 'All', 'Estradiol', 'CPA', 'Add a blood test'],
     ['zh', '全部', '雌二醇', '醋酸环丙孕酮', '添加血检结果'],

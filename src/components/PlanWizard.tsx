@@ -17,6 +17,7 @@ import PatchReplacementSwitch from './PatchReplacementSwitch';
 import PlanClockFields from './PlanClockFields';
 import { useTranslation } from '../contexts/LanguageContext';
 import { useHRTMode } from '../contexts/HRTModeContext';
+import { hasDefaultDoseModel } from '../domain/dispatch';
 import CustomRhythm from './CustomRhythm';
 import HoldMinutes from './HoldMinutes';
 import GelDoseConverter from './dose_form/GelDoseConverter';
@@ -375,6 +376,9 @@ const PlanWizard: React.FC<PlanWizardProps> = ({ plan, nowMs, onAdd, onCancel, a
 
                     {step === 'freq' && draft && (
                         <div className="mt-6">
+                            {!hasDefaultDoseModel(draft) && (
+                                <p className="field-hint mb-3">{t('plan.model_excluded')}</p>
+                            )}
                             <PlanClockFields draft={draft} onChange={patch} today={localPlanDay(nowMs)} />
                             {FREQUENCIES.filter(f => listed.includes(f.key)).map(f => (
                                 <Row

@@ -35,7 +35,8 @@ export const RU = {
     'plan.clock_enable': 'Задать время приёма',
     'plan.clock_hint': 'Используется местное время устройства.',
     'plan.clock_reminder_hint':
-        'В разделе «{settings} → {general}» включите «{reminders}» и разрешите уведомления Android.',
+        'В разделе «{settings} → {general}» включите «{reminders}» и разрешите уведомления Android',
+    'plan.model_excluded': 'Это сочетание препарата и способа применения не учитывается при оценке уровня гормонов',
     'plan.clock_first_day': 'Дата первого приёма',
     'plan.clock_alternating': 'При таком интервале выбранное время чередуется со временем на 12 часов позже.',
     'plan.clock_slot': 'Время дозы {number}',
@@ -252,6 +253,7 @@ export const RU = {
     'status.level.t_upper': 'Близко к верхней границе',
     'status.level.t_high': 'Выше референсного диапазона',
     'chart.title': 'Уровень гормонов во времени',
+    'chart.excluded_doses': 'Дозы без модели не учитываются при оценке уровня гормонов',
     'chart.cal_factor': 'Калибровка ×{n}',
     'chart.range_7d': '7 дн.',
     'chart.range_30d': '30 дн.',
@@ -420,7 +422,7 @@ export const RU = {
     'timeline.batch_delete_confirm': 'Удалить выбранные записи ({n})? Это нельзя отменить.',
     'timeline.batch': 'Добавить серией',
     'timeline.batch_desc':
-        'Добавьте заданное количество доз с одинаковым интервалом. Для повторяющегося расписания откройте «{plan}».',
+        'Добавьте заданное количество доз с одинаковым интервалом или настройте повторяющееся расписание в разделе «{plan}»',
     'timeline.batch_interval': 'Интервал (дни)',
     'timeline.batch_count': 'Количество',
     'timeline.batch_count_min': 'Введите как минимум 2 дозы.',
