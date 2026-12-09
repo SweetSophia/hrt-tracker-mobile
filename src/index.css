@@ -788,6 +788,7 @@ dialog.crystal-sheet[open]::backdrop {
 @layer components {
     /* Frosted glass input well retaining clean focus contrast and autofill parity. */
     .input-base {
+        --input-border-width: 1px;
         display: block;
         width: 100%;
         min-height: 3rem;
@@ -796,7 +797,7 @@ dialog.crystal-sheet[open]::backdrop {
         line-height: 1.4;
         color: var(--text);
         background-color: var(--glass-input);
-        border: 1px solid var(--ink-rule-color);
+        border: var(--input-border-width) solid var(--ink-rule-color);
         border-radius: var(--radius-md);
         outline: none;
         transition:

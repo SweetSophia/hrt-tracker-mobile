@@ -43,10 +43,14 @@ test('the lab date picker keeps the year and month controls usable with enlarged
 
     const year = page.getByRole('textbox', { name: 'Year', exact: true });
     // Override the phone input font rule as well as scaling the layout.
-    await year.evaluate(input => input.style.setProperty('font-size', '24px', 'important'));
+    await year.evaluate(input => {
+        input.style.setProperty('font-size', '24px', 'important');
+        input.style.setProperty('--space-2', '20px');
+    });
     await year.fill('2024');
     await year.press('Tab');
     await expect(year).toHaveValue('2024');
+    await expect(year).toHaveCSS('padding-inline-start', '20px');
     await expectDigitsToFit(year);
 
     await page.getByRole('button', { name: 'Next month', exact: true }).click();

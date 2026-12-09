@@ -111,9 +111,12 @@ const NumberPart: React.FC<NumberPartProps> = ({
                     if (draft !== null) finish(draft);
                 }
             }}
-            className={`input-base shrink-0 px-2 text-center text-sm tabular-nums font-medium ${className ?? ''}`}
+            className={`input-base shrink-0 text-center text-sm tabular-nums font-medium ${className ?? ''}`}
             // Reserve space for the digits, caret, padding, and borders.
-            style={{ width: `calc(${digits + 1}ch + 1rem + 2px)` }}
+            style={{
+                paddingInline: 'var(--space-2)',
+                inlineSize: `calc(${digits + 1}ch + 2 * var(--space-2) + 2 * var(--input-border-width))`,
+            }}
         />
     );
 };
