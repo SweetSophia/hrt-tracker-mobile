@@ -111,7 +111,12 @@ const NumberPart: React.FC<NumberPartProps> = ({
                     if (draft !== null) finish(draft);
                 }
             }}
-            className={`input-base text-center tabular-nums font-medium ${className ?? 'w-12 text-sm'}`}
+            className={`input-base shrink-0 text-center text-sm tabular-nums font-medium ${className ?? ''}`}
+            // Reserve space for the digits, caret, padding, and borders.
+            style={{
+                paddingInline: 'var(--space-2)',
+                inlineSize: `calc(${digits + 1}ch + 2 * var(--space-2) + 2 * var(--input-border-width))`,
+            }}
         />
     );
 };
@@ -296,8 +301,8 @@ const DateTimePicker: React.FC<DateTimePickerProps> = ({
         <div className={inline ? 'pt-3 pb-1 space-y-4' : 'space-y-4'}>
             {showDate && (
                 <section aria-labelledby={`${id}-month`}>
-                    <div className="flex items-center justify-between mb-2">
-                        <div className="flex items-baseline gap-2">
+                    <div className="mb-2 flex flex-wrap items-center gap-x-2 gap-y-1">
+                        <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-1">
                             <p id={`${id}-month`} className="text-sm font-medium text-[var(--text)]" aria-live="polite">
                                 {monthName}
                             </p>
@@ -309,10 +314,10 @@ const DateTimePicker: React.FC<DateTimePickerProps> = ({
                                 digits={4}
                                 onChange={setYear}
                                 onDraftChange={dirty => setPartDraft('year', dirty)}
-                                className="w-14 min-h-0 py-1 text-sm"
+                                className="min-h-0 py-1"
                             />
                         </div>
-                        <div className="flex items-center -me-2">
+                        <div className="ms-auto -me-2 flex shrink-0 items-center">
                             <button
                                 type="button"
                                 onClick={() => shiftMonth(-1)}
@@ -379,25 +384,27 @@ const DateTimePicker: React.FC<DateTimePickerProps> = ({
             )}
 
             {showTime && (
-                <section className="flex items-center gap-3">
+                <section className="flex flex-wrap items-center gap-x-3 gap-y-2">
                     <span className="text-sm text-[var(--text-muted)] me-auto">{t('time.select')}</span>
-                    <NumberPart
-                        label={t('time.hour')}
-                        value={selectedDate.getHours()}
-                        max={23}
-                        onChange={v => setTime('hour', v)}
-                        onDraftChange={dirty => setPartDraft('hour', dirty)}
-                    />
-                    <span className="text-[var(--text-muted)] -mx-1" aria-hidden="true">
-                        :
-                    </span>
-                    <NumberPart
-                        label={t('time.minute')}
-                        value={selectedDate.getMinutes()}
-                        max={59}
-                        onChange={v => setTime('minute', v)}
-                        onDraftChange={dirty => setPartDraft('minute', dirty)}
-                    />
+                    <div className="flex shrink-0 items-center gap-2">
+                        <NumberPart
+                            label={t('time.hour')}
+                            value={selectedDate.getHours()}
+                            max={23}
+                            onChange={v => setTime('hour', v)}
+                            onDraftChange={dirty => setPartDraft('hour', dirty)}
+                        />
+                        <span className="text-[var(--text-muted)]" aria-hidden="true">
+                            :
+                        </span>
+                        <NumberPart
+                            label={t('time.minute')}
+                            value={selectedDate.getMinutes()}
+                            max={59}
+                            onChange={v => setTime('minute', v)}
+                            onDraftChange={dirty => setPartDraft('minute', dirty)}
+                        />
+                    </div>
                     <button
                         type="button"
                         onClick={() => {
