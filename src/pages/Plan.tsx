@@ -53,7 +53,7 @@ const AmountFields: React.FC<{
     t: (k: string) => string;
 }> = ({ draft, original, onChange, t }) => {
     // A rhythm the list doesn't offer opens the typed-in fields, and so does
-    // choosing "Another rhythm"; choosing one of the list closes them.
+    // choosing "Custom interval"; choosing a preset closes them.
     const [custom, setCustom] = useState(() => !isPresetFrequency(draft.freq));
     const [announcement, setAnnouncement] = useState('');
     return (

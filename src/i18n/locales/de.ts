@@ -25,9 +25,11 @@ export const DE = {
     'settings.section.clear': 'Daten löschen',
     'settings.section.about': 'Über die App',
     'settings.section.developer': 'Für Entwickler',
-    'plan.freq_custom': 'Anderer Rhythmus',
+    'plan.freq_custom': 'Eigener Abstand',
     'plan.clock_enable': 'Einnahmezeiten festlegen',
     'plan.clock_hint': 'Die Zeiten richten sich nach der Ortszeit dieses Geräts.',
+    'plan.clock_reminder_hint':
+        'Aktiviere unter „{settings} → {general}“ die Option „{reminders}“ und erlaube Android-Benachrichtigungen.',
     'plan.clock_first_day': 'Erster geplanter Tag',
     'plan.clock_alternating':
         'Bei diesem Rhythmus wechseln sich die gewählte Uhrzeit und die Uhrzeit 12 Stunden später ab.',
@@ -420,7 +422,8 @@ export const DE = {
     'timeline.select_all': 'Alle auswählen',
     'timeline.batch_delete_confirm': '{n} ausgewählte Einträge löschen? Das kann nicht rückgängig gemacht werden.',
     'timeline.batch': 'Serie hinzufügen',
-    'timeline.batch_desc': 'Diese Dosis in festem Abstand wiederholen',
+    'timeline.batch_desc':
+        'Füge eine feste Anzahl von Dosen in gleichen Abständen hinzu. Wiederkehrende Termine stellst du unter „{plan}“ ein.',
     'timeline.batch_interval': 'Abstand (Tage)',
     'timeline.batch_count': 'Anzahl',
     'timeline.batch_count_min': 'Gib mindestens 2 Dosen ein.',

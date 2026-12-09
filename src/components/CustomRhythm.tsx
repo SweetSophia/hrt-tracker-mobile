@@ -1,16 +1,13 @@
 import React, { useId, useState } from 'react';
 import Segmented from './Segmented';
 import Stepper from './Stepper';
-import { MAX_EVERY_DAYS, MAX_TIMES_PER_DAY, parseFrequency } from '../utils/plan';
+import { MAX_EVERY_DAYS, MAX_TIMES_PER_DAY, UNSET_RHYTHM, parseFrequency } from '../utils/plan';
 import { useTranslation } from '../contexts/LanguageContext';
 import { LOCALE_MAP } from '../utils/helpers';
 import { formatRecordDecimal, recordDecimalValue } from '../utils/recordDecimal';
 import { Warning } from './icons';
 
 type Kind = 'every' | 'daily';
-
-/** What a half-typed custom field leaves in the draft: no rhythm, so the step's Next and the row's Save wait. */
-export const UNSET_RHYTHM = 'custom';
 
 /**
  * A rhythm the list doesn't have, typed in: every so many days, or so many
@@ -73,7 +70,7 @@ const CustomRhythm: React.FC<{
                     const top = next === 'daily' ? MAX_TIMES_PER_DAY : MAX_EVERY_DAYS;
                     const n = Math.min(top, Math.max(2, Math.round(recordDecimalValue(text, locale)) || 2));
                     setKind(next);
-                    changeRhythm(next, String(n));
+                    changeRhythm(next, text.trim() ? String(n) : '');
                 }}
             />
             <Stepper

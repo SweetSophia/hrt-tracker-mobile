@@ -36,9 +36,11 @@ export const JA = {
     'settings.section.clear': 'データの消去',
     'settings.section.about': 'このアプリについて',
     'settings.section.developer': '開発者向け',
-    'plan.freq_custom': 'ほかの間隔',
+    'plan.freq_custom': '間隔を指定',
     'plan.clock_enable': '服用時刻を設定',
     'plan.clock_hint': 'この端末の現地時刻が使われます。',
+    'plan.clock_reminder_hint':
+        '「{settings} → {general}」で「{reminders}」をオンにして、Android の通知を許可してください。',
     'plan.clock_first_day': '予定の開始日',
     'plan.clock_alternating': 'この間隔では、選んだ時刻とその12時間後が交互になります。',
     'plan.clock_slot': '{number} 回目の時刻',
@@ -299,7 +301,8 @@ export const JA = {
     'timeline.select_all': 'すべて選択',
     'timeline.batch_delete_confirm': '選択した {n} 件の記録を削除しますか？この操作は取り消せません。',
     'timeline.batch': '一括追加',
-    'timeline.batch_desc': '一定間隔でこの用量を繰り返し追加',
+    'timeline.batch_desc':
+        '指定した回数分の投薬記録を一定の間隔で追加します。繰り返し予定を設定するには「{plan}」を開いてください。',
     'timeline.batch_interval': '間隔（日）',
     'timeline.batch_count': '回数',
     'timeline.batch_count_min': '2 回以上入力してください。',

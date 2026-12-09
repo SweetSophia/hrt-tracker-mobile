@@ -1,5 +1,6 @@
 import React from 'react';
 import { useTranslation } from '../contexts/LanguageContext';
+import { getAndroidDoseReminders } from '../platform/capacitor/doseReminders';
 import { parseFrequency, type PlanDraft } from '../utils/plan';
 import { fill } from '../utils/regimenText';
 import {
@@ -39,13 +40,21 @@ export default function PlanClockFields({ draft, onChange, schedule, today }: Pl
     const filled = times?.filter(isPlanClockTime) ?? [];
     const missing = !!times && filled.length < count;
     const duplicates = new Set(filled).size < filled.length;
+    const reminderHint = getAndroidDoseReminders()
+        ? fill(t('plan.clock_reminder_hint'), {
+              settings: t('nav.settings'),
+              general: t('settings.group.general'),
+              reminders: t('doseReminder.title'),
+          })
+        : null;
     return (
         <fieldset className="space-y-3 border-t-(length:--hairline) border-[var(--border)] pt-3">
             <div className="flex items-center justify-between gap-4">
-                <label htmlFor={id} className="text-sm text-body">
+                <label htmlFor={id} className="text-sm font-medium text-body">
                     {t('plan.clock_enable')}
-                    <span id={`${id}-hint`} className="mt-0.5 block text-xs text-muted">
+                    <span id={`${id}-hint`} className="mt-0.5 block text-xs font-normal text-muted">
                         {t('plan.clock_hint')}
+                        {reminderHint && <span className="mt-1 block">{reminderHint}</span>}
                     </span>
                 </label>
                 <Switch

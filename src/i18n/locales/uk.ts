@@ -31,9 +31,11 @@ export const UK = {
     'settings.section.clear': 'Видалення даних',
     'settings.section.about': 'Про застосунок',
     'settings.section.developer': 'Для розробників',
-    'plan.freq_custom': 'Інший ритм',
+    'plan.freq_custom': 'Власний інтервал',
     'plan.clock_enable': 'Установити час прийому',
     'plan.clock_hint': 'Використовується місцевий час пристрою.',
+    'plan.clock_reminder_hint':
+        'У розділі «{settings} → {general}» увімкніть «{reminders}» і дозвольте сповіщення Android.',
     'plan.clock_first_day': 'Дата першого прийому',
     'plan.clock_alternating': 'За такого інтервалу вибраний час чергується з часом на 12 годин пізніше.',
     'plan.clock_slot': 'Час дози {number}',
@@ -416,7 +418,8 @@ export const UK = {
     'timeline.select_all': 'Вибрати всі',
     'timeline.batch_delete_confirm': 'Видалити вибрані записи ({n})? Це не можна скасувати.',
     'timeline.batch': 'Додати серією',
-    'timeline.batch_desc': 'Повторювати цю дозу з постійним інтервалом',
+    'timeline.batch_desc':
+        'Додайте задану кількість доз з однаковим інтервалом. Для повторюваного розкладу відкрийте «{plan}».',
     'timeline.batch_interval': 'Інтервал (дні)',
     'timeline.batch_count': 'Кількість',
     'timeline.batch_count_min': 'Введіть щонайменше 2 дози.',

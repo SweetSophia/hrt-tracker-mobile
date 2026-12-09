@@ -31,9 +31,11 @@ export const RU = {
     'settings.section.clear': 'Удаление данных',
     'settings.section.about': 'О приложении',
     'settings.section.developer': 'Для разработчиков',
-    'plan.freq_custom': 'Другой ритм',
+    'plan.freq_custom': 'Свой интервал',
     'plan.clock_enable': 'Задать время приёма',
     'plan.clock_hint': 'Используется местное время устройства.',
+    'plan.clock_reminder_hint':
+        'В разделе «{settings} → {general}» включите «{reminders}» и разрешите уведомления Android.',
     'plan.clock_first_day': 'Дата первого приёма',
     'plan.clock_alternating': 'При таком интервале выбранное время чередуется со временем на 12 часов позже.',
     'plan.clock_slot': 'Время дозы {number}',
@@ -417,7 +419,8 @@ export const RU = {
     'timeline.select_all': 'Выбрать все',
     'timeline.batch_delete_confirm': 'Удалить выбранные записи ({n})? Это нельзя отменить.',
     'timeline.batch': 'Добавить серией',
-    'timeline.batch_desc': 'Повторять эту дозу с постоянным интервалом',
+    'timeline.batch_desc':
+        'Добавьте заданное количество доз с одинаковым интервалом. Для повторяющегося расписания откройте «{plan}».',
     'timeline.batch_interval': 'Интервал (дни)',
     'timeline.batch_count': 'Количество',
     'timeline.batch_count_min': 'Введите как минимум 2 дозы.',

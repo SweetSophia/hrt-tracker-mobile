@@ -41,7 +41,7 @@ const divider = 'border-b-(length:--hairline) border-[var(--border)]';
 
 type StepKey = 'route' | 'drug' | 'dose' | 'site' | 'hold' | 'freq';
 
-/** The rhythms a route is usually on. Any other is typed in under the last row. */
+/** Presets shown alongside the custom interval. */
 const COMMON_FREQ: Partial<Record<Route, string[]>> = {
     [Route.injection]: ['e3', 'e5', 'e7', 'e10', 'e14'],
     [Route.oral]: ['d1', 'd2', 'd3', 'e2'],
@@ -51,7 +51,7 @@ const COMMON_FREQ: Partial<Record<Route, string[]>> = {
 };
 /** A GnRH agonist is injected too, but as a monthly or three-monthly depot. */
 const commonFreq = (route: Route, ester: Ester): string[] =>
-    GNRH_AGONISTS.has(ester) ? ['e28', 'e84'] : (COMMON_FREQ[route] ?? []);
+    GNRH_AGONISTS.has(ester) ? ['e28', 'e84'] : (COMMON_FREQ[route] ?? ['d1', 'e7']);
 
 interface RowProps {
     on: boolean;
@@ -99,9 +99,8 @@ interface PlanWizardProps {
  * bottom. It is the Plan page's own content while it runs, not a layer over
  * the app, so the sidebar and the way back stay where they always are.
  *
- * Choosing a route fills in everything after it with what is usual for that
- * route, so the later screens open already answered and Next is enough when
- * the usual fits.
+ * Established routes have presets for the dose and interval. Nasal sprays,
+ * subcutaneous injections, and pellets start with both fields empty.
  */
 const PlanWizard: React.FC<PlanWizardProps> = ({ plan, nowMs, onAdd, onCancel, aboveNav = true }) => {
     const { t } = useTranslation();
@@ -115,8 +114,7 @@ const PlanWizard: React.FC<PlanWizardProps> = ({ plan, nowMs, onAdd, onCancel, a
     const [at, setAt] = useState(0);
     const [direction, setDirection] = useState<'forward' | 'backward'>('forward');
     const [announcement, setAnnouncement] = useState('');
-    // "Another rhythm" chosen on the last step: the rows above lose their
-    // tick and the custom fields unfold under it.
+    // Choosing the custom interval unfolds its fields and clears the preset tick.
     const [custom, setCustom] = useState(false);
     const customRef = useRef<HTMLDivElement>(null);
     // Unfolded under the last row, the fields would sit below the bottom bar;
@@ -377,6 +375,7 @@ const PlanWizard: React.FC<PlanWizardProps> = ({ plan, nowMs, onAdd, onCancel, a
 
                     {step === 'freq' && draft && (
                         <div className="mt-6">
+                            <PlanClockFields draft={draft} onChange={patch} today={localPlanDay(nowMs)} />
                             {FREQUENCIES.filter(f => listed.includes(f.key)).map(f => (
                                 <Row
                                     key={f.key}
@@ -412,9 +411,6 @@ const PlanWizard: React.FC<PlanWizardProps> = ({ plan, nowMs, onAdd, onCancel, a
                                         </div>
                                     )}
                                 </div>
-                            </div>
-                            <div className="mt-4 pb-3">
-                                <PlanClockFields draft={draft} onChange={patch} today={localPlanDay(nowMs)} />
                             </div>
                         </div>
                     )}

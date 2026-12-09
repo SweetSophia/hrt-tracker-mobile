@@ -1,6 +1,6 @@
 import { expect, test, type BrowserContext, type Locator, type Page } from '@playwright/test';
 import { sublingualThetaFromHold } from '../../src/domain/engine';
-import { baseStorage, gotoApp, seedStorage, type PlanFixture } from '../helpers';
+import { baseStorage, gotoApp, readStorage, seedStorage, type PlanFixture } from '../helpers';
 
 const samplePlan: PlanFixture = {
     id: 'miao-plan-sample',
@@ -199,7 +199,7 @@ test('the narrow plan wizard announces invalid holds and rhythms after blur', as
     await expect(next).toBeEnabled();
     await next.click();
 
-    await wizard.getByRole('button', { name: /^Another rhythm/ }).click();
+    await wizard.getByRole('button', { name: /^Custom interval/ }).click();
     const cadence = wizard.getByRole('spinbutton', { name: 'Days between doses', exact: true });
     const add = wizard.getByRole('button', { name: 'Add', exact: true });
     await cadence.fill('200');
@@ -215,4 +215,105 @@ test('the narrow plan wizard announces invalid holds and rhythms after blur', as
     await expect
         .poll(() => storedPlan(page))
         .toMatchObject([{ everyDays: 2.5, extras: { sublingualTheta: sublingualThetaFromHold(8.5) } }]);
+});
+
+test.describe('repeat medication plans', () => {
+    test.use({ timezoneId: 'UTC' });
+
+    for (const { route, ester, days } of [
+        { route: 'Oral', ester: /^Estradiol \(E2\)/, days: 4 },
+        { route: 'Injection', ester: /^Estradiol valerate \(EV\)/, days: 7 },
+    ]) {
+        test(`${route} can repeat every ${days} days at a time of day`, async ({ page, context }) => {
+            await page.setViewportSize({ width: 320, height: 700 });
+            await page.clock.setFixedTime(new Date('2026-03-03T07:00:00Z'));
+            await seedStorage(context, baseStorage());
+            await gotoApp(page);
+            await page.getByRole('button', { name: 'Medication plan', exact: true }).first().click();
+            const wizard = page.getByRole('region', { name: 'Add a drug', exact: true });
+            const next = wizard.getByRole('button', { name: 'Next', exact: true });
+            await wizard.getByRole('button', { name: route, exact: true }).click();
+            await next.click();
+            await wizard.getByRole('button', { name: ester }).click();
+            await next.click();
+            await next.click();
+
+            const times = wizard.getByRole('switch', { name: 'Set dose times', exact: true });
+            await expect(times).toBeInViewport();
+            if (days === 4) {
+                await wizard.getByRole('button', { name: /^Custom interval/ }).click();
+                await wizard.getByRole('spinbutton', { name: 'Days between doses', exact: true }).fill('4');
+            } else {
+                await wizard.getByRole('button', { name: 'Weekly', exact: true }).click();
+            }
+            await times.click();
+            await wizard.getByLabel('Dose 1 time', { exact: true }).fill('08:00');
+            await wizard.getByRole('button', { name: 'Add', exact: true }).click();
+            await expect
+                .poll(() => storedPlan(page))
+                .toMatchObject([
+                    {
+                        route: route.toLowerCase(),
+                        everyDays: days,
+                        schedule: [{ firstDay: '2026-03-03', everyDays: days, clockTimes: ['08:00'] }],
+                    },
+                ]);
+        });
+    }
+
+    for (const mode of ['transfem', 'transmasc'] as const) {
+        for (const [label, route] of [
+            ['Nasal spray', 'nasal'],
+            ['Subcutaneous injection', 'sc'],
+            ['Pellet', 'pellet'],
+        ]) {
+            test(`${label} requires a dose and interval and logs the entered dose in ${mode}`, async ({
+                page,
+                context,
+            }) => {
+                await seedStorage(context, baseStorage({ 'hrt-mode': mode }));
+                await gotoApp(page);
+                await page.getByRole('button', { name: 'Medication plan', exact: true }).first().click();
+                const wizard = page.getByRole('region', { name: 'Add a drug', exact: true });
+                const next = wizard.getByRole('button', { name: 'Next', exact: true });
+                await wizard.getByRole('button', { name: label, exact: true }).click({ timeout: 5000 });
+                await next.click();
+                const dose = wizard.getByRole('spinbutton', { name: 'How much each time?', exact: true });
+                await expect(dose).toHaveValue('');
+                await expect(next).toBeDisabled();
+                await dose.fill('1.25');
+                await next.click();
+
+                const add = wizard.getByRole('button', { name: 'Add', exact: true });
+                await expect(add).toBeDisabled();
+                await wizard.getByRole('button', { name: /^Custom interval/ }).click();
+                const days = wizard.getByRole('spinbutton', { name: 'Days between doses', exact: true });
+                await expect(days).toHaveValue('');
+                await expect(add).toBeDisabled();
+                await wizard.getByRole('tab', { name: 'Several times a day', exact: true }).click();
+                await expect(wizard.getByRole('spinbutton', { name: 'Doses a day', exact: true })).toHaveValue('');
+                await expect(add).toBeDisabled();
+                await wizard.getByRole('tab', { name: 'Every few days', exact: true }).click();
+                await days.fill('4');
+                await add.click();
+
+                const ester = mode === 'transmasc' ? 'T' : 'E2';
+                const prefix = mode === 'transmasc' ? 'hrt-masc' : 'hrt';
+                await expect
+                    .poll(() => readStorage(page, `${prefix}-plan`))
+                    .toMatchObject([{ route, ester, doseMG: 1.25, everyDays: 4, timesPerDay: 1 }]);
+                await page.getByRole('button', { name: /Medication plan.*Back/ }).click();
+                const edit = page.getByRole('button', { name: 'Edit', exact: true });
+                await expect(edit).toHaveAccessibleDescription(mode === 'transmasc' ? 'Testosterone' : 'Estradiol');
+                await edit.click();
+                const editor = page.getByRole('form', { name: 'Edit dose', exact: true });
+                await expect(editor.getByRole('textbox', { name: 'Dose (mg)', exact: true })).toHaveValue('1.25');
+                await editor.getByRole('button', { name: 'Cancel', exact: true }).click();
+                await page.getByRole('button', { name: 'Done', exact: true }).click();
+                await expect
+                    .poll(() => readStorage(page, `${prefix}-events`))
+                    .toMatchObject([{ route, ester, doseMG: 1.25 }]);
+            });
+        }
+    }
 });

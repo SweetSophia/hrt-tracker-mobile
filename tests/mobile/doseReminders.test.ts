@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { Ester, Route } from '../../logic';
 import { reminderDay, resolveReminder, scheduleDoseReminders } from '../../src/utils/doseReminders';
+import { widgetItems } from '../../src/utils/doseWidgets';
 import { draftToItem, freshDraft, itemToDraft, planEvent } from '../../src/utils/plan';
+import { planToCalendar } from '../../src/utils/planCalendar';
 
 const at = (day: string, time: string) => new Date(`${day}T${time}:00`).getTime();
 const today = '2026-03-03';
@@ -10,6 +12,27 @@ const draft = { ...freshDraft(Route.oral, Ester.E2), freq: 'd2' as const, clockT
 const plan = () => draftToItem(draft, 'imported name with private details', undefined, at(today, '07:00'))!;
 
 describe('Android reminder schedules', () => {
+    it.each([
+        { route: Route.oral, ester: Ester.E2, days: 4 },
+        { route: Route.injection, ester: Ester.EV, days: 7 },
+    ])('shares the $days-day $route interval across reminders, widgets, and calendar', ({ route, ester, days }) => {
+        const beforeDose = at(today, '07:00');
+        const input = { ...freshDraft(route, ester), freq: `e${days}` };
+        const item = draftToItem({ ...input, clockTimes: ['08:00'] }, 'plan', undefined, beforeDose)!;
+        const rule = { firstDay: reminderDay(beforeDose), untilDay: null, intervalDays: days, minuteOfDay: 480 };
+
+        expect(scheduleDoseReminders('transfem', [item], [], beforeDose)).toMatchObject([rule]);
+        expect(widgetItems('transfem', [item], [], beforeDose, () => 'Example', 1)).toMatchObject([
+            { rules: [rule], times: ['08:00'] },
+        ]);
+        const calendar = planToCalendar([item], [], { title: () => 'Example', note: '' }, beforeDose);
+        expect(calendar).toContain('DTSTART:20260303T080000');
+        expect(calendar).toContain(`RRULE:FREQ=DAILY;INTERVAL=${days}`);
+
+        const untimed = draftToItem(input, 'untimed', undefined, beforeDose)!;
+        expect(scheduleDoseReminders('transfem', [untimed], [], beforeDose)).toEqual([]);
+    });
+
     it('exports only opaque plan keys, local recurrence and covered days', () => {
         const item = plan();
         item.outcomes = [{ slot: `${today}T08:00`, eventId: null }];
