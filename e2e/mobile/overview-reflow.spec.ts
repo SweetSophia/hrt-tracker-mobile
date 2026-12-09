@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { baseStorage, nowHours, seedStorage } from '../helpers';
+import { observeWorkers, resultCount } from './worker-fixture';
 
 test('Overview keeps the modeled curve when another logged dose has no model', async ({ page, context }) => {
     const timeH = nowHours() - 1;
@@ -19,6 +20,30 @@ test('Overview keeps the modeled curve when another logged dose has no model', a
     await expect(page.getByText('CPA ng/mL', { exact: true })).toBeVisible();
     await expect(page.getByText('Estradiol pg/mL', { exact: true })).toHaveCount(0);
 });
+
+for (const includeCPA of [false, true]) {
+    test(`an orphaned patch removal supplies no estradiol curve${includeCPA ? ' alongside cyproterone' : ''}`, async ({
+        page,
+        context,
+    }) => {
+        const timeH = nowHours() - 1;
+        const events = [
+            { id: 'excluded-estradiol', ester: 'E2', route: 'nasal', doseMG: 1.25, timeH, extras: {} },
+            { id: 'orphan-removal', ester: 'E2', route: 'patchRemove', doseMG: 0, timeH: timeH - 1, extras: {} },
+        ];
+        if (includeCPA) events.push({ id: 'cpa', ester: 'CPA', route: 'oral', doseMG: 10, timeH, extras: {} });
+        await seedStorage(context, baseStorage({ 'hrt-events': JSON.stringify(events) }));
+        await observeWorkers(page);
+        await page.goto('/');
+        await expect.poll(() => resultCount(page)).toBeGreaterThan(0);
+        await expect(page.getByText('Updating estimates…', { exact: true })).toHaveCount(0);
+        await expect(page.getByText('Hormone estimates exclude doses without a model', { exact: true })).toBeVisible();
+        await expect(page.getByRole('heading', { name: 'Hormone level timeline', exact: true })).toHaveCount(
+            includeCPA ? 1 : 0,
+        );
+        await expect(page.getByText('Estradiol pg/mL', { exact: true })).toHaveCount(0);
+    });
+}
 
 for (const [lang, all, e2Label, cpaLabel, labCta] of [
     ['en', 'All', 'Estradiol', 'CPA', 'Add a blood test'],

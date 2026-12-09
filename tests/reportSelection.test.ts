@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { Ester, ExtraKey, Route, type DoseEvent, type LabResult, type SimulationResult } from '../logic';
+import { Ester, ExtraKey, Route, runSimulation, type DoseEvent, type LabResult, type SimulationResult } from '../logic';
 import {
     defaultReportSelection,
     estimatedGraphState,
@@ -629,6 +629,22 @@ describe('the estimated graph', () => {
             estimate,
         );
         expect(report.charts).toEqual([]);
+    });
+
+    it('keeps logged nasal estradiol and cyproterone without exporting a zero estradiol curve', () => {
+        const cpa = dose('cpa', Route.oral, Ester.CPA, 10, at(2026, 11, 26, 8));
+        const nasal = dose('nasal', Route.nasal, Ester.E2, 1.25, at(2026, 11, 26, 9));
+        const events = [nasal, cpa];
+        const report = prepareReport({ events, labResults: [] }, selection({ estimatedGraph: true }), NOW, {
+            mode: 'transfem',
+            events,
+            simulation: runSimulation([cpa], 70, null)!,
+            calibrationFn: () => 1,
+            nowH: NOW.getTime() / HOUR,
+        });
+        expect(report.charts).toEqual([]);
+        expect(estimatedGraphState(report)).toBe('absent');
+        expect(report.events).toEqual(events);
     });
 
     it('draws no estradiol for a history of drugs with no level model', () => {

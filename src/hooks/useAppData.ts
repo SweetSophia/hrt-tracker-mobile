@@ -4,6 +4,7 @@ import type { ShowDialog } from '../contexts/DialogContext';
 import { defaultModelEvents, hasDefaultDoseModel } from '../domain/dispatch';
 import {
     DoseEvent,
+    Route,
     interpolateConcentration_E2,
     interpolateConcentration_CPA,
     interpolateConcentration_T,
@@ -140,7 +141,11 @@ export const useAppData = (showDialog: ShowDialog, { withPrediction = false }: {
         const nowH = currentTime.getTime() / 3600000;
         return plan.length ? regimensFromPlan(plan, events, nowH) : detectRegimens(events, nowH);
     }, [plan, events, currentTime]);
-    const modeledEvents = useMemo(() => defaultModelEvents(events), [events]);
+    const modeledEvents = useMemo(() => {
+        const modeled = defaultModelEvents(events);
+        // A removal can end a modeled patch's wear, but cannot supply a concentration on its own.
+        return modeled.some(event => event.route !== Route.patchRemove) ? modeled : [];
+    }, [events]);
     const modeledRegimens = useMemo(() => regimens.filter(hasDefaultDoseModel), [regimens]);
     const {
         simulation,

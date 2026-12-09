@@ -31,7 +31,7 @@ import GelFields from './dose_form/GelFields';
 import PatchFields from './dose_form/PatchFields';
 import PatchReplacementSwitch from './PatchReplacementSwitch';
 import QuickDoseButtons, { QuickDose } from './dose_form/QuickDoseButtons';
-import type { DoseErrorField } from './dose_form/refusedField';
+import { refusedFieldProps, type DoseErrorField } from './dose_form/refusedField';
 import { useHRTMode } from '../contexts/HRTModeContext';
 
 import { useEscapeLayer, SelectChevron } from './CustomSelect';
@@ -452,8 +452,9 @@ const DoseForm: React.FC<DoseFormProps> = ({
         if (!isSavingRef.current) onCancel();
     });
 
+    const rawDoseOnly = route === Route.nasal || route === Route.sc || route === Route.pellet;
     const patchByRate = route === Route.patchApply && patchMode === 'rate';
-    const useRawAmount = route === Route.patchApply || (ester !== Ester.E2 && lastEditedField === 'raw');
+    const useRawAmount = rawDoseOnly || route === Route.patchApply || (ester !== Ester.E2 && lastEditedField === 'raw');
     const amount = parseRecordDecimal(patchByRate ? patchRate : useRawAmount ? rawDose : e2Dose, locale);
     // An empty pair starts with the raw field when it is available. For typed text,
     // target the field that supplied the amount.
@@ -554,6 +555,9 @@ const DoseForm: React.FC<DoseFormProps> = ({
     };
 
     const doseExtras = (): DoseEvent['extras'] => {
+        if (rawDoseOnly && eventToEdit?.route === route && eventToEdit.ester === ester) {
+            return { ...eventToEdit.extras };
+        }
         const extras: DoseEvent['extras'] = slExtras ? { ...slExtras } : {};
         if (patchByRate) extras[ExtraKey.releaseRateUGPerDay] = amountValue;
         if (route === Route.patchApply && patchWearH > 0) extras[ExtraKey.patchWearH] = patchWearH;
@@ -561,6 +565,7 @@ const DoseForm: React.FC<DoseFormProps> = ({
         return extras;
     };
 
+    const rawDoseId = React.useId();
     const doseErrorId = React.useId();
     const saveBlockedReasonId = React.useId();
     const fieldsRef = useRef<HTMLDivElement>(null);
@@ -1046,6 +1051,25 @@ const DoseForm: React.FC<DoseFormProps> = ({
                         )}
 
                         <div ref={fieldsRef} className="dose-fields mt-2">
+                            {rawDoseOnly && (
+                                <div className="space-y-1.5">
+                                    <label htmlFor={rawDoseId} className="field-label">
+                                        {t('field.dose_raw')}
+                                    </label>
+                                    <input
+                                        id={rawDoseId}
+                                        name="doseMG"
+                                        {...refusedFieldProps(shownIssue?.field === 'raw', doseErrorId)}
+                                        type="text"
+                                        inputMode="decimal"
+                                        value={rawDose}
+                                        onChange={event => handleRawChange(event.target.value)}
+                                        className="input-base w-full text-[var(--text)] font-medium"
+                                        placeholder="0.0"
+                                        style={{ fontSize: '16px' }}
+                                    />
+                                </div>
+                            )}
                             {route === Route.injection && (
                                 <InjectionFields
                                     ester={ester}

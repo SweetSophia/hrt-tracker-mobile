@@ -25,7 +25,7 @@ import ForecastChart, { ChartLine } from '../components/ForecastChart';
 import { useTranslation } from '../contexts/LanguageContext';
 import { useHRTMode } from '../contexts/HRTModeContext';
 import { useDialog } from '../contexts/DialogContext';
-import { defaultModelEvents, hasDefaultDoseModel } from '../domain/dispatch';
+import { defaultModelEvents, hasDefaultDoseModel, hasDefaultHormoneDose } from '../domain/dispatch';
 import { DoseTemplate } from '../hooks/useAppData';
 import { Regimen, PlanSpec, Scenario, ForecastInput, adherenceOf } from '../utils/regimen';
 import type { ForecastCompute, ForecastRequest } from '../application/forecastProjection';
@@ -144,36 +144,41 @@ const Forecast: React.FC<ForecastProps> = ({
     const hourNow = Math.floor(nowH);
     const regimens = useMemo(() => trackedRegimens.filter(hasDefaultDoseModel), [trackedRegimens]);
 
-    const main = useMemo(
+    const currentRegimens = useMemo(
         () =>
             regimens
-                .filter(r => r.hormone === (isTransmasc ? 'T' : 'E2') && DRUGS[mode][r.route]?.includes(r.ester))
-                .sort((a, b) => b.intervalH - a.intervalH)[0] ?? null,
-        [regimens, isTransmasc, mode],
+                .filter(r => hasDefaultHormoneDose(r, isTransmasc ? 'T' : 'E2'))
+                .sort((a, b) => b.intervalH - a.intervalH),
+        [regimens, isTransmasc],
     );
+    const main = currentRegimens[0];
+    const editableRegimen = currentRegimens.find(r => DRUGS[mode][r.route]?.includes(r.ester));
 
-    // A plan starts as the current regimen, so the first thing on screen is
-    // where things are heading and every edit reads as a change from it.
-    const fromMain = (): Draft => {
-        const rate = main?.extras[ExtraKey.releaseRateUGPerDay];
-        const wearH = main?.extras[ExtraKey.patchWearH];
+    // Seed the editor from a regimen its controls can represent.
+    const initialDraft = (): Draft => {
+        const rate = editableRegimen?.extras[ExtraKey.releaseRateUGPerDay];
+        const wearH = editableRegimen?.extras[ExtraKey.patchWearH];
         return {
-            route: main?.route ?? Route.injection,
-            ester: main?.ester ?? (isTransmasc ? Ester.TC : Ester.EV),
-            dose: main
-                ? String(main.route === Route.patchApply && rate ? rate : Number(main.doseMG.toFixed(3)))
+            route: editableRegimen?.route ?? Route.injection,
+            ester: editableRegimen?.ester ?? (isTransmasc ? Ester.TC : Ester.EV),
+            dose: editableRegimen
+                ? String(
+                      editableRegimen.route === Route.patchApply && rate
+                          ? rate
+                          : Number(editableRegimen.doseMG.toFixed(3)),
+                  )
                 : isTransmasc
                   ? '50'
                   : '5',
-            intervalH: main?.intervalH ?? 168,
-            slTier: main?.extras[ExtraKey.sublingualTier] ?? 2,
-            slTheta: main?.extras[ExtraKey.sublingualTheta] ?? null,
+            intervalH: editableRegimen?.intervalH ?? 168,
+            slTier: editableRegimen?.extras[ExtraKey.sublingualTier] ?? 2,
+            slTheta: editableRegimen?.extras[ExtraKey.sublingualTheta] ?? null,
             wearDays: wearH ? String(Number((wearH / 24).toFixed(2))) : '',
-            startH: main ? Math.max(main.nextH, hourNow) : hourNow,
+            startH: editableRegimen ? Math.max(editableRegimen.nextH, hourNow) : hourNow,
             replace: true,
         };
     };
-    const [initialPlan] = useState(fromMain);
+    const [initialPlan] = useState(initialDraft);
     const [plans, setPlans] = useState<PlanState[]>(() => [
         { ...initialPlan, id: uuidv4(), originalStartH: initialPlan.startH },
     ]);
@@ -389,7 +394,7 @@ const Forecast: React.FC<ForecastProps> = ({
     );
 
     const intervalOptions = Array.from(
-        new Set([...INTERVALS, ...(main ? [main.intervalH] : []), active.intervalH]),
+        new Set([...INTERVALS, ...(editableRegimen ? [editableRegimen.intervalH] : []), active.intervalH]),
     ).sort((a, b) => a - b);
     const tierOptions = SL_TIER_ORDER.map((tierKey, index) => ({
         value: String(index),

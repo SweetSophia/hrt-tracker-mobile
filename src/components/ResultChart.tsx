@@ -1,6 +1,6 @@
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useTranslation } from '../contexts/LanguageContext';
-import { defaultModelEvents } from '../domain/dispatch';
+import { defaultModelEvents, hasDefaultHormoneDose } from '../domain/dispatch';
 import { formatDate, formatTime } from '../utils/helpers';
 import { fill } from '../utils/regimenText';
 import { labVsModelPct } from '../utils/labReport';
@@ -9,6 +9,7 @@ import {
     DoseEvent,
     LabResult,
     HRTMode,
+    Route,
     interpolateConcentration_E2,
     interpolateConcentration_CPA,
     interpolateConcentration_T,
@@ -17,7 +18,6 @@ import {
     isT_LabUnit,
     T_ESTERS,
     CPA_MIN_NGML,
-    isEstradiolEster,
     isUnmodelledDrug,
 } from '../../logic';
 import { useHRTMode } from '../contexts/HRTModeContext';
@@ -351,8 +351,9 @@ const ResultChart = ({
     // for transmasc; E2 for transfem, with cyproterone on its own right-hand
     // axis, or cyproterone alone when it is all that has been logged.
     const modeledEvents = useMemo(() => defaultModelEvents(events), [events]);
-    const hasE2 = !isTransmasc && modeledEvents.some(e => isEstradiolEster(e.ester));
-    const hasCPA = !isTransmasc && modeledEvents.some(e => e.ester === 'CPA');
+    const hasE2 = !isTransmasc && modeledEvents.some(event => hasDefaultHormoneDose(event, 'E2'));
+    const hasCPA =
+        !isTransmasc && modeledEvents.some(event => event.ester === 'CPA' && event.route !== Route.patchRemove);
     const primaryIsCPA = hasCPA && !hasE2;
     const hasSecondary = hasE2 && hasCPA;
 
@@ -499,7 +500,8 @@ const ResultChart = ({
             .map(e => {
                 const isT = T_ESTERS.has(e.ester);
                 const isCPA = e.ester === 'CPA';
-                if ((isTransmasc ? !isT : isT) || isUnmodelledDrug(e.ester)) return null;
+                const showMarker = isTransmasc ? isT : isCPA ? hasCPA : !isT && hasE2;
+                if (!showMarker || isUnmodelledDrug(e.ester)) return null;
                 let value: number | null, axis: 'p' | 's';
                 if (isTransmasc) {
                     value = interpolateConcentration_T(sim, e.timeH);
@@ -516,7 +518,7 @@ const ResultChart = ({
                 return { t: e.timeH * HOUR, v, axis, event: e };
             })
             .filter((m): m is { t: number; v: number; axis: 'p' | 's'; event: DoseEvent } => !!m);
-    }, [sim, modeledEvents, isTransmasc, hasSecondary, calibrationFn]);
+    }, [sim, modeledEvents, isTransmasc, hasE2, hasCPA, hasSecondary, calibrationFn]);
 
     const onScreen = (time: number) => time >= Math.min(t0, vt0) && time <= Math.max(t1, vt1);
     const labPoints = allLabPoints.filter(l => onScreen(l.t));

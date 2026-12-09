@@ -1,3 +1,4 @@
+import { hasDefaultHormoneDose } from '../domain/dispatch';
 import {
     DoseEvent,
     Route,
@@ -566,7 +567,10 @@ function simulateScenario(
         fitErrPct,
         target,
     } = input;
-    const all = [...fixed, ...projected].sort((a, b) => a.timeH - b.timeH);
+    const all = [...fixed, ...projected];
+    const hormone = isTransmasc ? 'T' : 'E2';
+    if (!all.some(event => hasDefaultHormoneDose(event, hormone))) return null;
+    all.sort((a, b) => a.timeH - b.timeH);
     const sim: SimulationResult | null = runSimulation(all, weight, birthYear);
     if (!sim || !sim.timeH.length) return null;
 
@@ -670,13 +674,13 @@ function simulateScenario(
     };
 }
 
-const mainOf = (regimens: Regimen[], target: Hormone) =>
-    regimens.filter(r => r.hormone === target).sort((a, b) => b.intervalH - a.intervalH)[0];
+const mainOf = (regimens: Regimen[], target: 'E2' | 'T') =>
+    regimens.filter(r => hasDefaultHormoneDose(r, target)).sort((a, b) => b.intervalH - a.intervalH)[0];
 
 /** Carry on exactly as now: every current regimen continues on its interval. */
 export function forecastCurrent(input: ForecastInput, regimens: Regimen[]): Scenario | null {
     const { events, nowH, horizonH, isTransmasc } = input;
-    const target: Hormone = isTransmasc ? 'T' : 'E2';
+    const target = isTransmasc ? 'T' : 'E2';
     const main = mainOf(regimens, target);
     const habits = main ? adherenceOf(main, events) : { missRate: 0, jitterSdH: 0 };
     const projected = regimens.flatMap(r => continuation(r, nowH + horizonH, nowH));
@@ -696,7 +700,7 @@ export function forecastCurrent(input: ForecastInput, regimens: Regimen[]): Scen
 export function forecastPlan(input: ForecastInput, regimens: Regimen[], plan: PlanSpec): Scenario | null {
     const { events, nowH, horizonH, isTransmasc } = input;
     const endH = nowH + horizonH;
-    const target: Hormone = isTransmasc ? 'T' : 'E2';
+    const target = isTransmasc ? 'T' : 'E2';
     const main = mainOf(regimens, target);
     // A new plan is kept the way the person keeps the one they have now.
     const habits = main ? adherenceOf(main, events) : { missRate: 0, jitterSdH: 0 };

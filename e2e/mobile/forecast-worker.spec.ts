@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { installForecastReference } from './forecast-reference';
 import { DEFAULT_PK_PARAMS } from '../../src/domain/engine';
-import { seedStorage } from '../helpers';
+import { baseStorage, nowHours, seedStorage } from '../helpers';
 import { observeWorkers, resultCount, seed } from './worker-fixture';
 
 for (const mode of ['transfem', 'transmasc']) {
@@ -44,6 +44,69 @@ for (const mode of ['transfem', 'transmasc']) {
         expect(observed.output).toEqual(expected);
         expect(await page.locator('svg[role="img"] path[stroke-dasharray="5 3"]').getAttribute('d')).toMatch(/^M/);
         expect(errors).toEqual([]);
+    });
+}
+
+test('What-if leaves the current estradiol estimate unavailable when only cyproterone is modeled', async ({
+    page,
+    context,
+}) => {
+    const timeH = nowHours() - 4;
+    await seedStorage(
+        context,
+        baseStorage({
+            'hrt-events': JSON.stringify([
+                { id: 'nasal', route: 'nasal', ester: 'E2', doseMG: 1.25, timeH, extras: {} },
+                { id: 'cpa', route: 'oral', ester: 'CPA', doseMG: 10, timeH, extras: {} },
+            ]),
+            'hrt-plan': JSON.stringify([
+                {
+                    id: 'nasal-plan',
+                    route: 'nasal',
+                    ester: 'E2',
+                    doseMG: 1.25,
+                    everyDays: 4,
+                    timesPerDay: 1,
+                    extras: {},
+                },
+                { id: 'cpa-plan', route: 'oral', ester: 'CPA', doseMG: 10, everyDays: 1, timesPerDay: 1, extras: {} },
+            ]),
+        }),
+    );
+    await observeWorkers(page);
+    await page.goto('/');
+    await page.getByRole('button', { name: 'What-if', exact: true }).click();
+    await expect.poll(() => page.evaluate(() => window.screenWorkerTest.forecastResults.length)).toBeGreaterThan(0);
+    await expect(page.locator('section[aria-busy]')).toHaveAttribute('aria-busy', 'false');
+    const { output } = await page.evaluate(() => window.screenWorkerTest.forecastResults.at(-1)!);
+    expect(output.current).toBeNull();
+    expect(Object.values(output.results)[0]?.stats.peak).toBeGreaterThan(0);
+    await expect(page.locator('svg[role="img"] path[stroke-dasharray="4 3"][d^="M"]')).toHaveCount(0);
+});
+
+for (const [route, doseMG, everyDays] of [
+    ['nasal', 1.25, 4],
+    ['pellet', 75, 60],
+] as const) {
+    test(`What-if shows the current testosterone ${route} regimen and can replace it`, async ({ page, context }) => {
+        const timeH = nowHours() - 4;
+        await seedStorage(
+            context,
+            baseStorage({
+                'hrt-mode': 'transmasc',
+                'hrt-masc-events': JSON.stringify([
+                    { id: 'testosterone', route, ester: 'T', doseMG, timeH, extras: {} },
+                ]),
+                'hrt-masc-plan': JSON.stringify([
+                    { id: 'testosterone-plan', route, ester: 'T', doseMG, everyDays, timesPerDay: 1, extras: {} },
+                ]),
+            }),
+        );
+        await page.goto('/');
+        await page.getByRole('button', { name: 'What-if', exact: true }).click();
+        await expect(page.getByText('Current', { exact: true }).locator('..')).toContainText('Testosterone');
+        await expect(page.getByRole('switch', { name: 'Replace current regimen' })).toBeVisible();
+        await expect(page.getByRole('button', { name: 'Route Injection', exact: true })).toBeVisible();
     });
 }
 

@@ -1,7 +1,7 @@
 import { Ester, Route } from './types';
 import type { DoseEvent, ExtraKey, PKParams } from './types';
 import type { PkRouteModule } from './shared/module';
-import { isTestosteroneEster } from './constants';
+import { isEstradiolEster, isTestosteroneEster } from './constants';
 import { e2Clearance, tClearance, zeroPKParams } from './shared/params';
 import { e2InjectionModule } from './transfem/e2-injection';
 import { e2SublingualModule } from './transfem/e2-sublingual';
@@ -52,6 +52,15 @@ export function moduleFor(route: Route, ester: Ester): PkRouteModule | null {
 /** Coverage of the app's estimates. Bicalutamide's optional model is used only when requested. */
 export function hasDefaultDoseModel({ route, ester }: Pick<DoseEvent, 'route' | 'ester'>): boolean {
     return ester !== Ester.BICA && moduleFor(route, ester) !== null;
+}
+
+/** A modeled administration that supplies the requested hormone. */
+export function hasDefaultHormoneDose(dose: Pick<DoseEvent, 'route' | 'ester'>, hormone: 'E2' | 'T'): boolean {
+    return (
+        dose.route !== Route.patchRemove &&
+        hasDefaultDoseModel(dose) &&
+        (hormone === 'E2' ? isEstradiolEster(dose.ester) : isTestosteroneEster(dose.ester))
+    );
 }
 
 /** Patch removals remain available to end their paired applications. */

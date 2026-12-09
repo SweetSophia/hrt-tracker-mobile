@@ -1,5 +1,5 @@
 import { expect, test, type BrowserContext, type Locator, type Page } from '@playwright/test';
-import { sublingualThetaFromHold } from '../../src/domain/engine';
+import { sublingualThetaFromHold, type DoseEvent } from '../../src/domain/engine';
 import { baseStorage, gotoApp, readStorage, seedStorage, type PlanFixture } from '../helpers';
 
 const samplePlan: PlanFixture = {
@@ -325,7 +325,47 @@ test.describe('repeat medication plans', () => {
                 } else {
                     await expect(chart).toBeVisible();
                 }
+
+                const [logged] = (await readStorage<DoseEvent[]>(page, `${prefix}-events`))!;
+                await page.getByRole('button', { name: 'History', exact: true }).click();
+                const row = page.locator(`[data-event-id="${logged.id}"]`);
+                await row.getByRole('button', { expanded: false }).click();
+                const amount = row.getByRole('textbox', { name: 'Dose (mg)', exact: true });
+                await expect(amount).toHaveValue('1.25');
+                await amount.fill('2,5');
+                await row.getByRole('button', { name: 'Save', exact: true }).click();
+                await expect
+                    .poll(() => readStorage(page, `${prefix}-events`))
+                    .toMatchObject([{ id: logged.id, timeH: logged.timeH, route, ester, doseMG: 2.5 }]);
             });
         }
     }
+});
+
+test('editing a pellet amount keeps its saved release rate and wear time', async ({ page, context }) => {
+    const pellet = {
+        id: 'legacy-pellet',
+        route: 'pellet',
+        ester: 'T',
+        doseMG: 75,
+        timeH: Date.now() / 3600000 - 24,
+        extras: { releaseRateUGPerDay: 500, patchWearH: 2400 },
+    };
+    await seedStorage(context, baseStorage({ 'hrt-mode': 'transmasc', 'hrt-masc-events': JSON.stringify([pellet]) }));
+    await gotoApp(page);
+    await page.getByRole('button', { name: 'History', exact: true }).click();
+    const row = page.locator('[data-event-id="legacy-pellet"]');
+    await row.getByRole('button', { expanded: false }).click();
+    const amount = row.getByRole('textbox', { name: 'Dose (mg)', exact: true });
+    const save = row.getByRole('button', { name: 'Save', exact: true });
+    await amount.fill('1,234');
+    await expect(amount).toHaveAttribute('aria-invalid', 'true');
+    await expect(amount).toHaveAccessibleDescription(/1\.5/);
+    await save.click();
+    await expect(amount).toBeFocused();
+    expect(await readStorage(page, 'hrt-masc-events')).toMatchObject([pellet]);
+
+    await amount.fill('100');
+    await save.click();
+    await expect.poll(() => readStorage(page, 'hrt-masc-events')).toMatchObject([{ ...pellet, doseMG: 100 }]);
 });
