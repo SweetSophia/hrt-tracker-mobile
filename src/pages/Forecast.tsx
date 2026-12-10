@@ -27,7 +27,7 @@ import { useHRTMode } from '../contexts/HRTModeContext';
 import { useDialog } from '../contexts/DialogContext';
 import { defaultModelEvents, hasDefaultDoseModel, hasDefaultHormoneDose } from '../domain/dispatch';
 import { DoseTemplate } from '../hooks/useAppData';
-import { Regimen, PlanSpec, Scenario, ForecastInput, adherenceOf } from '../utils/regimen';
+import { Regimen, PlanSpec, Scenario, ForecastInput, adherenceOf, forecastScheduleKey } from '../utils/regimen';
 import type { ForecastCompute, ForecastRequest } from '../application/forecastProjection';
 import { useForecastProjection } from '../hooks/useForecastProjection';
 import type { AppModelStatus } from '../hooks/appModelTypes';
@@ -270,15 +270,35 @@ const Forecast: React.FC<ForecastProps> = ({
         ],
     );
 
-    // The editor stays mounted; only a complete batch for the current inputs is visible.
-    // Include contents and the captured PK profile: equal-length record edits are not equal models.
-    const inputKey = useMemo(() => JSON.stringify({ input, regimens, pkParams }), [input, regimens, pkParams]);
     const specsKey = JSON.stringify(plans.map(p => ({ id: p.id, spec: toSpec(p) })));
-    const request = useMemo<ForecastRequest>(
-        () => ({ ...JSON.parse(inputKey), plans: JSON.parse(specsKey) }),
-        [inputKey, specsKey],
+    const specs = useMemo<ForecastRequest['plans']>(() => JSON.parse(specsKey), [specsKey]);
+    const inputsKey = useMemo(
+        () =>
+            JSON.stringify([
+                { ...input, nowH: undefined },
+                pkParams,
+                specs,
+                forecastScheduleKey(
+                    input,
+                    regimens,
+                    specs.map(plan => plan.spec),
+                ),
+            ]),
+        [input, pkParams, specs, regimens],
     );
-    const { current, results, busy, failed, retry } = useForecastProjection(request, modelStatus, runForecast);
+    const samplingHour = Math.floor(nowH);
+    // Capture the exact clock when the schedule, sampling hour or model inputs change.
+    const request = useMemo<ForecastRequest>(
+        () => ({ input, regimens, pkParams, plans: specs }),
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+        [inputsKey, samplingHour],
+    );
+    const { current, results, busy, failed, retry } = useForecastProjection(
+        request,
+        inputsKey,
+        modelStatus,
+        runForecast,
+    );
 
     const addPlan = () => {
         if (plans.length >= MAX_PLANS) return;

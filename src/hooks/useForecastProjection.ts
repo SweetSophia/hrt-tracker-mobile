@@ -11,9 +11,10 @@ import { getBuildTarget } from '../platform/runtime';
 
 const requiresWorker = getBuildTarget() === 'mobile';
 
-/** Editor state lives in the page; only a complete matching calculation is published. */
+/** Keep a complete batch visible while its sampling clock catches up. */
 export function useForecastProjection(
     request: ForecastRequest,
+    inputsKey: string,
     modelStatus: AppModelStatus,
     compute?: ForecastCompute,
 ) {
@@ -24,14 +25,18 @@ export function useForecastProjection(
     const [published, setPublished] = useState<
         | (ForecastProjection & {
               key: string;
+              inputsKey: string;
               attempt: number;
               compute?: ForecastCompute;
               failed?: boolean;
           })
         | null
     >(null);
+    const sameRun = published?.attempt === attempt && published.compute === compute;
+    const matching = sameRun && published.key === key && published.inputsKey === inputsKey;
+    const compatible = sameRun && published.inputsKey === inputsKey && !published.failed;
     useEffect(() => {
-        if (modelStatus !== 'ready') return;
+        if (modelStatus !== 'ready' || matching) return;
         let active = true;
         const abort = new AbortController();
         const timer = window.setTimeout(async () => {
@@ -40,9 +45,10 @@ export function useForecastProjection(
                 const projection = compute
                     ? await compute(request, { signal: abort.signal })
                     : projectForecast(request, cache.current);
-                if (active) setPublished({ ...projection, key, attempt, compute });
+                if (active) setPublished({ ...projection, key, inputsKey, attempt, compute });
             } catch {
-                if (active) setPublished({ current: null, results: {}, key, attempt, compute, failed: true });
+                if (active)
+                    setPublished({ current: null, results: {}, key, inputsKey, attempt, compute, failed: true });
             }
         }, 280);
         return () => {
@@ -50,14 +56,14 @@ export function useForecastProjection(
             window.clearTimeout(timer);
             abort.abort();
         };
-    }, [request, key, modelStatus, compute, attempt]);
+    }, [request, key, inputsKey, modelStatus, compute, attempt, matching]);
     const ready = modelStatus === 'ready';
-    const matching = ready && published?.key === key && published.attempt === attempt && published.compute === compute;
+    const visible = (compatible && modelStatus !== 'error') || (ready && matching) ? published : null;
     return {
-        current: matching ? published.current : null,
-        results: matching ? published.results : {},
-        busy: modelStatus === 'pending' || (ready && !matching),
-        failed: matching && published.failed,
+        current: visible?.current ?? null,
+        results: visible?.results ?? {},
+        busy: (modelStatus === 'pending' && !visible) || (ready && !matching),
+        failed: ready && matching && published.failed,
         retry,
     };
 }

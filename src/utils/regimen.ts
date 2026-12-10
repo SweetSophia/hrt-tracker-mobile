@@ -742,6 +742,33 @@ function ongoingCadenceStartH(r: Regimen, events: DoseEvent[], nowH: number): nu
     return nowH <= r.lastH + r.intervalH ? r.sinceH : undefined;
 }
 
+/** Changes when clock movement affects the doses or cadence used by What-if. */
+export function forecastScheduleKey(input: ForecastInput, regimens: Regimen[], plans: (PlanSpec | null)[]): string {
+    const { events, nowH, horizonH, isTransmasc } = input;
+    const endH = nowH + horizonH;
+    const main = mainOf(regimens, isTransmasc ? 'T' : 'E2');
+    const cadence = main ? ongoingCadenceStartH(main, events, nowH) : undefined;
+    const schedules = regimens.map(r => {
+        const { nextH: _nextH, ...regimen } = r;
+        const synthetic = isSyntheticStart(r, r.lastH);
+        const record = synthetic ? { ...regimen, lastH: null, sinceH: null } : regimen;
+        if (synthetic && !r.scheduledH.length) {
+            // A new untimed course starts relative to the forecast clock. Only
+            // fixed appointments can change its schedule within a sampling hour.
+            const timing = r.planSchedule;
+            const slots = timing
+                ? planClockSlotsBetween(timing.revisions, nowH * 3600000, endH * 3600000)
+                      .filter(slot => !timing.handled.includes(slot.slot))
+                      .map(slot => slot.ms / 3600000)
+                : [];
+            return [record, slots];
+        }
+        return [record, continuation(r, endH, nowH).map(event => event.timeH)];
+    });
+    const planEnds = plans.map(plan => (plan ? Math.max(-1, Math.floor((endH - plan.startH) / plan.intervalH)) : null));
+    return JSON.stringify([schedules, cadence, planEnds]);
+}
+
 /** Carry on exactly as now: every current regimen continues on its interval. */
 export function forecastCurrent(input: ForecastInput, regimens: Regimen[]): Scenario | null {
     const { events, nowH, horizonH, isTransmasc } = input;

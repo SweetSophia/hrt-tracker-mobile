@@ -129,8 +129,7 @@ test('What-if draws logged estradiol at four weeks with a tracking-only medicati
 test.describe('timed What-if', () => {
     test.use({ timezoneId: 'UTC' });
 
-    test('does not project an unlogged slot earlier in the current hour', async ({ page, context }) => {
-        const now = new Date('2026-03-04T08:45:00Z');
+    test.beforeEach(async ({ page, context }) => {
         const clockMs = Date.parse('2026-03-04T08:15:00Z');
         const everyDays = 70;
         const events = Array.from({ length: 7 }, (_, index) => ({
@@ -143,7 +142,6 @@ test.describe('timed What-if', () => {
         }));
         const firstDay = new Date(events[0].timeH * 3_600_000).toISOString().slice(0, 10);
         const { route, ester, doseMG, extras } = events[0];
-        await page.clock.setFixedTime(now);
         await seedStorage(
             context,
             baseStorage({
@@ -166,6 +164,11 @@ test.describe('timed What-if', () => {
             }),
         );
         await observeWorkers(page);
+    });
+
+    test('does not project an unlogged slot earlier in the current hour', async ({ page }) => {
+        const now = new Date('2026-03-04T08:45:00Z');
+        await page.clock.setFixedTime(now);
         await page.goto('/');
         await page.getByRole('button', { name: 'What-if', exact: true }).click();
         await page.getByRole('tab', { name: '4 wk', exact: true }).click();
@@ -176,12 +179,60 @@ test.describe('timed What-if', () => {
             .toBe(4 * 7 * 24);
         const observed = await page.evaluate(() => window.screenWorkerTest.forecastResults.at(-1)!);
         expect(observed.input.request.input.nowH).toBe(now.getTime() / 3_600_000);
+        expect(observed.output.current?.steadyFromH).toBe(observed.input.request.input.nowH);
         expect(observed.output.current?.steadyAfterH).toBeNull();
         const currentRow = page
             .getByText('not steady within 4 wk', { exact: true })
             .locator('..')
             .filter({ hasText: 'As now' });
         await expect(currentRow).toBeVisible();
+    });
+
+    test('retains the forecast on an idle minute and recalculates after a timed slot passes', async ({ page }) => {
+        await page.clock.install({ time: new Date('2026-03-04T08:10:00Z') });
+        await page.goto('/');
+        await page.getByRole('button', { name: 'What-if', exact: true }).click();
+        await page.getByRole('tab', { name: '4 wk', exact: true }).click();
+        const forecast = page.locator('section[aria-busy]');
+        await expect(forecast).toHaveAttribute('aria-busy', 'false');
+        const before = await page.evaluate(() => {
+            const state = window.screenWorkerTest;
+            state.hold = true;
+            return { forecasts: state.forecastRequests.length, modelReads: state.requests.length };
+        });
+        await page.clock.fastForward(60_000);
+        await expect
+            .poll(() => page.evaluate(() => window.screenWorkerTest.requests.length))
+            .toBeGreaterThan(before.modelReads);
+        await expect(forecast).toHaveAttribute('aria-busy', 'false');
+        await expect(forecast.locator('svg[role="img"]')).toBeVisible();
+        await page.evaluate(() => window.screenWorkerTest.release());
+        await page.clock.runFor(1_000);
+        expect(await page.evaluate(() => window.screenWorkerTest.forecastRequests.length)).toBe(before.forecasts);
+
+        await page.clock.fastForward(5 * 60_000);
+        const slotH = Date.parse('2026-03-04T08:15:00Z') / 3_600_000;
+        await expect
+            .poll(() => page.evaluate(() => window.screenWorkerTest.forecastResults.at(-1)?.input.request.input.nowH))
+            .toBeGreaterThan(slotH);
+        await expect(forecast).toHaveAttribute('aria-busy', 'false');
+        const after = await page.evaluate(() => window.screenWorkerTest.forecastResults.at(-1)!);
+        expect(after.output.current?.steadyFromH).toBe(after.input.request.input.nowH);
+        expect(after.output.current?.steadyAfterH).toBeNull();
+
+        const afterSlot = await page.evaluate(() => {
+            const state = window.screenWorkerTest;
+            state.holdForecast = true;
+            return state.forecastRequests.length;
+        });
+        await page.clock.fastForward(60 * 60_000);
+        await expect
+            .poll(() => page.evaluate(() => window.screenWorkerTest.forecastRequests.length))
+            .toBeGreaterThan(afterSlot);
+        await expect(forecast).toHaveAttribute('aria-busy', 'true');
+        await expect(forecast.locator('svg[role="img"]')).toBeVisible();
+        await page.evaluate(() => window.screenWorkerTest.release());
+        await expect(forecast).toHaveAttribute('aria-busy', 'false');
     });
 });
 
