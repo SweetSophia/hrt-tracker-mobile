@@ -5,7 +5,7 @@ import * as engine from '../../src/domain/engine';
 import { PrecomputedEventModel } from '../../src/domain/shared/eventModel';
 import * as regimen from '../../src/utils/regimen';
 import { regimensFromPlan } from '../../src/utils/plan';
-import { localPlanDay } from '../../src/utils/planOccurrences';
+import { localPlanDay, shiftPlanDay } from '../../src/utils/planOccurrences';
 import { fixtureCases, frozen, NOW_H } from '../../mobile/probe/reference';
 import { dose, lab, regimen as recordedRegimen } from '../helpers';
 
@@ -209,6 +209,61 @@ it('does not use pre-lapse cycles to mark a falling pellet forecast or a restart
     expect(current?.steadyAfterH).toBeNull();
     expect(results.restart?.steadyAfterH).toBeNull();
     expect(results.restart?.steadyFromH).toBe(NOW_H + 24);
+});
+it('uses actual clock-slot logs to decide whether a timed pellet cadence is still steady', () => {
+    const r = request();
+    const everyDays = 70;
+    const day = localPlanDay(NOW_H * 3_600_000);
+    const firstDay = shiftPlanDay(day, -7 * everyDays);
+    const slot = `${day}T08:00`;
+    const slotH = new Date(`${slot}:00`).getTime() / 3_600_000;
+    const events = Array.from({ length: 7 }, (_, index) => {
+        const day = shiftPlanDay(firstDay, index * everyDays);
+        const at = new Date(`${day}T08:00:00`).getTime() / 3_600_000;
+        return dose(engine.Route.pellet, engine.Ester.T, 100, at);
+    });
+    const { route, ester, doseMG, extras } = events[0];
+    const plan = {
+        id: 'timed-pellets',
+        route,
+        ester,
+        doseMG,
+        extras,
+        everyDays,
+        timesPerDay: 1,
+        schedule: [{ firstDay, effectiveOn: firstDay, everyDays, timesPerDay: 1, clockTimes: ['08:00'] }],
+    };
+    const clock = vi.spyOn(Date, 'now');
+    const forecastAt = (nowH: number, eventId: string | null | undefined, doses = events) => {
+        clock.mockReturnValue(nowH * 3_600_000);
+        return projectForecast(
+            {
+                ...r,
+                input: { ...r.input, events: doses, nowH, isTransmasc: true },
+                regimens: regimensFromPlan(
+                    [{ ...plan, outcomes: eventId === undefined ? [] : [{ slot, eventId }] }],
+                    doses,
+                    nowH,
+                ),
+                plans: [],
+            },
+            new Map(),
+        ).current;
+    };
+
+    expect(forecastAt(slotH - 1, undefined)?.steadyAfterH).toBeGreaterThan(0);
+    expect(forecastAt(slotH, undefined)?.steadyAfterH).toBeGreaterThan(0);
+    expect(forecastAt(slotH - 1, null)?.steadyAfterH).toBeNull();
+    const skipped = forecastAt(slotH + 12, null);
+    expect(skipped?.band?.hi[0]).toBeGreaterThan(skipped?.band?.hi.at(-1) ?? Infinity);
+    expect(skipped?.steadyAfterH).toBeNull();
+    expect(forecastAt(slotH + 12, undefined)?.steadyAfterH).toBeNull();
+
+    const taken = dose(route, ester, doseMG, slotH + 2);
+    expect(forecastAt(slotH + 12, taken.id, [...events, taken])?.steadyAfterH).toBeGreaterThan(0);
+    const resumed = forecastAt(slotH + 12, taken.id, [...events.slice(0, -1), taken]);
+    expect(resumed?.steadyFromH).toBe(taken.timeH);
+    expect(resumed?.steadyAfterH).toBeNull();
 });
 it('skips expired total-dose patches when evaluating the forecast window', () => {
     const r = request();

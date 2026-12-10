@@ -15,8 +15,10 @@ import {
     hasNoE2Equivalent,
 } from '../domain/engine';
 import {
+    followingPlanDay,
     localPlanDay,
     matchPlanDoses,
+    nextPlanOccurrence,
     nextUntimedPlanDoseH,
     planClockSlotsBetween,
     planScheduleOn,
@@ -670,18 +672,58 @@ function simulateScenario(
 const mainOf = (regimens: Regimen[], target: 'E2' | 'T') =>
     regimens.filter(r => hasDefaultHormoneDose(r, target)).sort((a, b) => b.intervalH - a.intervalH)[0];
 
+function timedCadenceStartH(
+    r: Regimen,
+    events: DoseEvent[],
+    revision: PlanScheduleRevision,
+    nowH: number,
+): number | undefined {
+    const item = {
+        id: r.key,
+        route: r.route,
+        ester: r.ester,
+        schedule: [revision],
+        outcomes: r.planSchedule?.outcomes,
+    };
+    const startH = Math.max(r.sinceH, planDayStartH(revision.effectiveOn));
+    const matches = matchPlanDoses(
+        item,
+        events.filter(event => event.timeH >= startH && regimenMatches(r, event)),
+        nowH,
+    )
+        .filter(match => match.event.timeH <= nowH)
+        .sort((a, b) => a.ms - b.ms);
+    if (!matches.length) return undefined;
+
+    const nowMs = nowH * 3600000;
+    const lastMs = matches[matches.length - 1].ms;
+    // Detect a long trailing gap without generating every missed slot after the last log.
+    const nextDaySlot = nextPlanOccurrence(item, followingPlanDay(localPlanDay(lastMs)));
+    if (nextDaySlot && nextDaySlot.ms < nowMs) return undefined;
+
+    const taken = new Map(matches.map(({ slot, event }) => [slot, event.timeH]));
+    const skipped = new Set(item.outcomes?.filter(outcome => outcome.eventId === null).map(outcome => outcome.slot));
+    const todayEndMs = planDayStartH(followingPlanDay(localPlanDay(nowMs))) * 3600000 - 1;
+    const slots = planClockSlotsBetween([revision], matches[0].ms, Math.max(nowMs, lastMs, todayEndMs));
+    let sinceH: number | undefined;
+    for (const { slot, ms } of slots) {
+        const timeH = taken.get(slot);
+        if (timeH !== undefined) sinceH ??= timeH;
+        else if (ms < nowMs || skipped.has(slot)) sinceH = undefined;
+    }
+    return sinceH;
+}
+
 /** Reuse past steady-state cycles only while the recorded cadence is current. */
-function ongoingCadenceStartH(r: Regimen, nowH: number): number | undefined {
+function ongoingCadenceStartH(r: Regimen, events: DoseEvent[], nowH: number): number | undefined {
     if (isSyntheticStart(r, r.lastH)) return undefined;
-    // Clock slots can be unevenly spaced within a day. Use their local repeat
-    // period, and allow day-based plans through the end of the next dose day.
     const activeClock = r.planSchedule?.activeClock;
-    const intervalH = activeClock ? activeClock.everyDays * 24 : r.intervalH;
-    if (r.loose && intervalH >= 24) {
-        const dueH = nextUntimedPlanDoseH(intervalH / 24, r.lastH, r.priorH);
+    if (activeClock) return timedCadenceStartH(r, events, activeClock, nowH);
+    if (r.loose && r.intervalH >= 24) {
+        const dueH = nextUntimedPlanDoseH(r.intervalH / 24, r.lastH, r.priorH);
         return localPlanDay(nowH * 3600000) <= localPlanDay(dueH * 3600000) ? r.sinceH : undefined;
     }
-    return nowH <= r.lastH + intervalH ? r.sinceH : undefined;
+    return nowH <= r.lastH + r.intervalH ? r.sinceH : undefined;
 }
 
 /** Carry on exactly as now: every current regimen continues on its interval. */
@@ -694,7 +736,9 @@ export function forecastCurrent(input: ForecastInput, regimens: Regimen[]): Scen
     const mainProjected = main ? continuation(main, endH, nowH) : [];
     const projected = regimens.flatMap(r => (r === main ? mainProjected : continuation(r, endH, nowH)));
     const nextDoseH = Math.min(main?.scheduledH[0] ?? Infinity, mainProjected[0]?.timeH ?? Infinity);
-    const steadyFromH = main ? (ongoingCadenceStartH(main, nowH) ?? (nextDoseH <= endH ? nextDoseH : null)) : null;
+    const steadyFromH = main
+        ? (ongoingCadenceStartH(main, events, nowH) ?? (nextDoseH <= endH ? nextDoseH : null))
+        : null;
     return simulateScenario(
         input,
         events,
@@ -742,7 +786,7 @@ export function forecastPlan(input: ForecastInput, regimens: Regimen[], plan: Pl
         Math.max(24, plan.intervalH),
         habits,
         seed,
-        (continues ? ongoingCadenceStartH(main, nowH) : undefined) ?? plan.startH,
+        (continues ? ongoingCadenceStartH(main, events, nowH) : undefined) ?? plan.startH,
     );
 }
 
