@@ -18,11 +18,19 @@ export interface EngineScreenRequest {
 export interface EngineScreenOutput {
     nowMs: number;
     simulationAhead: SimulationResult | null;
-    /** Fitted E2 factors aligned to the projected simulation grid. */
-    predictionFactors?: number[];
+    /** Calibrated E2 in pg/mL, aligned to the projected simulation grid. */
+    predictionE2?: number[];
     sampleTimesH: number[];
     factors: number[];
     factorSDs: number[] | null;
+}
+
+export function finiteNumberArray(value: unknown, length: number): value is number[] {
+    if (!Array.isArray(value) || value.length !== length) return false;
+    for (let i = 0; i < length; i++) {
+        if (!Number.isFinite(value[i])) return false;
+    }
+    return true;
 }
 
 export interface EngineInput {

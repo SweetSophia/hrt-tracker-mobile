@@ -39,15 +39,15 @@ export function useWebAppModel(input: AppModelInput): AppModelState {
         return runSimulation([...events, ...doses], weightKG, birthYear, { historyStartH });
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [dosesKey, events, weightKG, birthYear, pkParams]);
-    const { calibration, projectFactors } = useMemo(
+    const { calibration, projectE2 } = useMemo(
         () => fitCalibration(simulation, events, weightKG, labs, calibrationMethod, historyMode, birthYear),
         [simulation, events, weightKG, birthYear, labs, calibrationMethod, historyMode],
     );
-    const predictionFactors = useMemo(
-        () => (simulationAhead && projectFactors ? projectFactors(simulationAhead, [...events, ...doses]) : undefined),
+    const predictionE2 = useMemo(
+        () => (simulationAhead && projectE2 ? projectE2(simulationAhead, [...events, ...doses]) : undefined),
         // The dose key follows the same schedule identity as the projection grid.
         // eslint-disable-next-line react-hooks/exhaustive-deps
-        [simulationAhead, projectFactors, events, dosesKey],
+        [simulationAhead, projectE2, events, dosesKey],
     );
-    return { simulation, simulationAhead, predictionFactors, calibration, modelStatus: 'ready', retryModel };
+    return { simulation, simulationAhead, predictionE2, calibration, modelStatus: 'ready', retryModel };
 }

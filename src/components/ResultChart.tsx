@@ -267,7 +267,7 @@ const ResultChart = ({
     sim,
     showAhead = false,
     ahead = null,
-    predictionFactors,
+    predictionE2,
     aheadBasis = 'none',
     events,
     labResults = [],
@@ -285,8 +285,8 @@ const ResultChart = ({
     showAhead?: boolean;
     /** `sim` run on with the doses `aheadBasis` expects; drawn in its place after "now". */
     ahead?: SimulationResult | null;
-    /** Fitted E2 factors for the samples on the combined schedule. */
-    predictionFactors?: number[];
+    /** Calibrated E2 samples for the combined schedule. */
+    predictionE2?: number[];
     aheadBasis?: AheadBasis;
     events: DoseEvent[];
     labResults?: LabResult[];
@@ -374,10 +374,10 @@ const ResultChart = ({
         const hasProjectedLevel = (values: number[]) =>
             projection.timeH.some((h, i) => h > nowH && h <= endH && values[i] > 0);
         return {
-            hasE2: loggedE2 || hasProjectedLevel(projection.concPGmL_E2),
+            hasE2: loggedE2 || hasProjectedLevel(predictionE2 ?? projection.concPGmL_E2),
             hasCPA: loggedCPA || hasProjectedLevel(projection.concPGmL_CPA),
         };
-    }, [endH, isTransmasc, loggedCPA, loggedE2, nowH, projection]);
+    }, [endH, isTransmasc, loggedCPA, loggedE2, nowH, predictionE2, projection]);
     const primaryIsCPA = hasCPA && !hasE2;
     const hasSecondary = hasE2 && hasCPA;
 
@@ -407,10 +407,8 @@ const ResultChart = ({
             if (isTransmasc) return { t: time, p: src.concNGdL_T?.[i] ?? 0, s: null, f };
             const cpa = loggedCPA || projected ? (src.concPGmL_CPA[i] ?? 0) : null;
             if (primaryIsCPA) return { t: time, p: cpa, s: null, f };
-            const e2 =
-                loggedE2 || projected
-                    ? src.concPGmL_E2[i] * (projected ? (predictionFactors?.[i] ?? calibrationFn(h)) : calibrationFn(h))
-                    : null;
+            const fittedE2 = projected ? predictionE2?.[i] : undefined;
+            const e2 = loggedE2 || projected ? (fittedE2 ?? src.concPGmL_E2[i] * calibrationFn(h)) : null;
             return { t: time, p: e2, s: hasSecondary ? cpa : null, f };
         };
         const out: Pt[] = [];
@@ -434,7 +432,7 @@ const ResultChart = ({
         loggedCPA,
         loggedE2,
         nowH,
-        predictionFactors,
+        predictionE2,
         primaryIsCPA,
         projection,
         showAhead,

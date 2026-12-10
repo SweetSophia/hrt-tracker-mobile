@@ -296,10 +296,15 @@ function continuation(r: Regimen, untilH: number, fromH: number): DoseEvent[] {
  *
  * Untimed regimens can include an overdue dose at the next whole hour,
  * capped at the next schedule revision's start. A projected dose within
- * half an interval stands in for it.
+ * half an interval stands in for it. With no logged anchor, use an hourly
+ * start so a readout refresh does not shift every projected dose.
  */
 export const dosesAhead = (regimens: Regimen[], nowH: number, untilH: number): DoseEvent[] =>
-    regimens.flatMap(r => {
+    regimens.flatMap(regimen => {
+        const startH = Math.floor(nowH) + 1;
+        const r = isSyntheticStart(regimen, regimen.lastH)
+            ? { ...regimen, lastH: startH - regimen.intervalH, sinceH: startH }
+            : regimen;
         const out = continuation(r, untilH, nowH);
         const revisions = r.planSchedule?.revisions;
         if (revisions) {

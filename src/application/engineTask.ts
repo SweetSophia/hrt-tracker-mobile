@@ -42,7 +42,7 @@ export function executeEngineTask(input: EngineInput, cache?: EngineTaskCache): 
         const simulation = prepared
             ? prepared.simulation
             : runSimulation(input.events, input.weightKG, input.birthYear);
-        const { calibration: fitted, projectFactors } =
+        const { calibration: fitted, projectE2 } =
             prepared ??
             fitCalibration(
                 simulation,
@@ -61,7 +61,7 @@ export function executeEngineTask(input: EngineInput, cache?: EngineTaskCache): 
             factors: input.sampleTimesH.map(factorFn),
             factorSDs: factorSdFn ? input.sampleTimesH.map(factorSdFn) : null,
             ...(input.screen
-                ? { screen: projectEngineScreen(input, simulation, fitted, cache?.screen, projectFactors) }
+                ? { screen: projectEngineScreen(input, simulation, fitted, cache?.screen, projectE2) }
                 : {}),
         };
     } catch {

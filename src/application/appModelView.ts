@@ -1,10 +1,11 @@
 import type { CalibrationResult, SimulationResult } from '../domain/engine';
+import { finiteNumberArray } from './engineProtocol';
 import type { EngineOutput } from './engineProtocol';
 
 export interface AppModelView {
     simulation: SimulationResult | null;
     simulationAhead: SimulationResult | null;
-    predictionFactors?: number[];
+    predictionE2?: number[];
     calibration: CalibrationResult;
     /** Mobile screen readout time, independent of the simulation grid clock. */
     modelNowMs?: number;
@@ -20,10 +21,8 @@ export function screenModelView(output: EngineOutput): AppModelView {
         screen.nowMs <= 0 ||
         screen.sampleTimesH.length !== screen.factors.length ||
         (screen.factorSDs !== null && screen.factorSDs.length !== screen.sampleTimesH.length) ||
-        (screen.predictionFactors !== undefined &&
-            (!Array.isArray(screen.predictionFactors) ||
-                screen.predictionFactors.length !== screen.simulationAhead?.timeH.length ||
-                screen.predictionFactors.some(factor => !Number.isFinite(factor))))
+        (screen.predictionE2 !== undefined &&
+            (!screen.simulationAhead || !finiteNumberArray(screen.predictionE2, screen.simulationAhead.timeH.length)))
     )
         throw invalid();
     const factors = new Map<number, number>();
@@ -48,7 +47,7 @@ export function screenModelView(output: EngineOutput): AppModelView {
     return {
         simulation: output.simulation,
         simulationAhead: screen.simulationAhead,
-        ...(screen.predictionFactors ? { predictionFactors: screen.predictionFactors } : {}),
+        ...(screen.predictionE2 ? { predictionE2: screen.predictionE2 } : {}),
         modelNowMs: screen.nowMs,
         calibration: {
             ...output.calibration,

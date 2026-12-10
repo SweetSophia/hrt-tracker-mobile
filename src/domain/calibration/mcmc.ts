@@ -1,4 +1,4 @@
-import type { CalibrationHistoryMode, CalibrationPoint, CalibrationResult, ProjectCalibrationFactors } from './types';
+import type { CalibrationHistoryMode, CalibrationPoint, CalibrationResult, ProjectCalibratedE2 } from './types';
 import type { DoseEvent, Route, SimulationResult } from '../types';
 import { getActivePKParams, setActivePKParams } from '../shared/activeParams';
 import {
@@ -436,7 +436,7 @@ export function mcmcCalibrate(
     birthYear: number | null,
     points: CalibrationPoint[],
     historyMode: CalibrationHistoryMode,
-): Omit<CalibrationResult, 'method' | 'n' | 'fitErrPct' | 'points'> & { projectFactors: ProjectCalibrationFactors } {
+): Omit<CalibrationResult, 'method' | 'n' | 'fitErrPct' | 'points'> & { projectE2: ProjectCalibratedE2 } {
     const n = points.length;
     const labTimes = points.map(p => p.timeH);
     const grid = buildPkGrid(events, bodyWeightKG, birthYear, labTimes);
@@ -596,21 +596,19 @@ export function mcmcCalibrate(
         const m = logs.reduce((a, x) => a + x, 0) / logs.length;
         return Math.sqrt(logs.reduce((a, x) => a + (x - m) ** 2, 0) / Math.max(1, logs.length - 1));
     });
-    const projectFactors: ProjectCalibrationFactors = (simulation, schedule) => {
+    const projectE2: ProjectCalibratedE2 = (simulation, schedule) => {
         const routes = [...grid.routes, ...e2Routes(schedule).filter(route => !grid.routes.includes(route))];
         const curves = buildCurves(schedule, simulation.timeH, routes);
         return simulation.timeH.map((t, i) => {
             const seg = segmentAt(t);
-            if (seg < 0) return 1;
-            const baseline = simulation.concPGmL_E2[i];
-            if (baseline < 1) return clampFactor(levelOnly[seg]);
+            if (seg < 0) return simulation.concPGmL_E2[i];
             let mean = 0;
             for (const [c, row] of coefs[seg]) {
                 const { conc } = curves.get(c)!;
                 // Routes absent from the log use the fitted shared amplitude.
                 for (let r = 0; r < routes.length; r++) mean += row[Math.min(r, R)] * conc[r][i];
             }
-            return clampFactor(mean / baseline);
+            return mean;
         });
     };
 
@@ -660,7 +658,7 @@ export function mcmcCalibrate(
     return {
         factorFn,
         factorSdFn,
-        projectFactors,
+        projectE2,
         scale: clampFactor(Math.exp(amplitudes.reduce((a, x) => a + x, 0) / D)),
         latestInterval: [clampFactor(quantile(levels, 0.05)), clampFactor(quantile(levels, 0.95))],
         kMul,

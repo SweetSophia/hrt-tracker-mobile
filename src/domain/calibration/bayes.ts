@@ -3,7 +3,7 @@ import type {
     CalibrationHistoryMode,
     CalibrationPoint,
     CalibrationResult,
-    ProjectCalibrationFactors,
+    ProjectCalibratedE2,
 } from './types';
 import type { DoseEvent, LabAssay, SimulationResult } from '../types';
 import { interpolateConcentration_E2 } from '../simulation/interpolate';
@@ -23,6 +23,7 @@ import {
     fieldGSlope,
     fieldLogConcAt,
     knotLogConc,
+    projectedE2At,
 } from './estimators';
 
 // --- Full Bayes ---------------------------------------------------------------
@@ -604,7 +605,7 @@ export function bayesCalibrate(
     points: CalibrationPoint[],
     historyMode: CalibrationHistoryMode,
     projectField: (simulation: SimulationResult, events: DoseEvent[]) => ClearanceField,
-): Omit<CalibrationResult, 'method' | 'n' | 'fitErrPct' | 'points'> & { projectFactors: ProjectCalibrationFactors } {
+): Omit<CalibrationResult, 'method' | 'n' | 'fitErrPct' | 'points'> & { projectE2: ProjectCalibratedE2 } {
     const n = points.length;
     const labTimes = points.map(p => p.timeH);
     const sigma = points.map(p => labLogSd(field.baselineSim, p));
@@ -627,17 +628,15 @@ export function bayesCalibrate(
         mixAt = () => full;
     }
 
-    const bindFactor = (curves: ClearanceField) =>
-        memoByTime((t: number) => {
-            const mix = mixAt(t);
-            if (!mix) return 1;
-            let mean = 0;
-            mix.fits.forEach((fit, h) => {
-                if (mix.weights[h] >= 1e-12) mean += mix.weights[h] * bayesMean(curves, fit, t, true);
-            });
-            return clampFactor(Math.exp(mean));
+    const factorFn = memoByTime((t: number) => {
+        const mix = mixAt(t);
+        if (!mix) return 1;
+        let mean = 0;
+        mix.fits.forEach((fit, h) => {
+            if (mix.weights[h] >= 1e-12) mean += mix.weights[h] * bayesMean(field, fit, t, true);
         });
-    const factorFn = bindFactor(field);
+        return clampFactor(Math.exp(mean));
+    });
     const factorSdFn = memoByTime((t: number) => {
         const mix = mixAt(t);
         return mix ? Math.sqrt(mixtureMoments(field, mix, t, true)[1]) : 0;
@@ -659,8 +658,27 @@ export function bayesCalibrate(
     return {
         factorFn,
         factorSdFn,
-        projectFactors: (simulation, projectedEvents) =>
-            simulation.timeH.map(bindFactor(projectField(simulation, projectedEvents))),
+        projectE2: (simulation, projectedEvents) => {
+            const curves = projectField(simulation, projectedEvents);
+            return simulation.timeH.map((t, i) => {
+                const mix = mixAt(t);
+                if (!mix?.fits.length) return simulation.concPGmL_E2[i];
+                let logScale = 0;
+                let logShape = 0;
+                let hasLevel = false;
+                mix.fits.forEach((fit, h) => {
+                    const weight = mix.weights[h];
+                    if (weight < 1e-12) return;
+                    const level = projectedE2At(curves, fit.k, i);
+                    hasLevel ||= level > 0;
+                    logScale += weight * bayesMean(curves, fit, t, false);
+                    logShape += weight * Math.log(Math.max(level, 1e-6));
+                });
+                // Keep the log-space mixture while preserving exactly zero
+                // exposure when every supported curve has washed out.
+                return hasLevel ? clampFactor(Math.exp(logScale)) * Math.exp(logShape) : 0;
+            });
+        },
         scale: clampFactor(Math.exp(ampMean)),
         latestInterval: [
             clampFactor(Math.exp(levelMean - Z90 * levelSd)),

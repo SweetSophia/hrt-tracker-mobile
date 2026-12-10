@@ -1,4 +1,4 @@
-import type { CalibrationHistoryMode, CalibrationMethod, CalibrationResult, ProjectCalibrationFactors } from './types';
+import type { CalibrationHistoryMode, CalibrationMethod, CalibrationResult, ProjectCalibratedE2 } from './types';
 import { computeCalibrationPoints } from './types';
 import type { DoseEvent, LabResult, SimulationResult } from '../types';
 import { getActivePKParams } from '../shared/activeParams';
@@ -12,6 +12,7 @@ import {
     mipdFit,
     ouCalibrate,
     piecewiseFactor,
+    projectedE2At,
     type ClearanceField,
 } from './estimators';
 import { bayesCalibrate } from './bayes';
@@ -28,7 +29,7 @@ export { computeCalibrationPoints, geometricMeanRatio, normalizeCalibrationMetho
 
 export interface FittedCalibration {
     calibration: CalibrationResult;
-    projectFactors?: ProjectCalibrationFactors;
+    projectE2?: ProjectCalibratedE2;
 }
 
 export function computeCalibration(...args: Parameters<typeof fitCalibration>): CalibrationResult {
@@ -71,17 +72,10 @@ export function fitCalibration(
     // Personal PK samples its own (route, clearance, absorption) model and
     // builds its own grid; it does not use the clearance field.
     if (method === 'mcmc') {
-        const { projectFactors, ...out } = mcmcCalibrate(
-            baselineSim,
-            events,
-            bodyWeightKG,
-            birthYear,
-            points,
-            historyMode,
-        );
+        const { projectE2, ...out } = mcmcCalibrate(baselineSim, events, bodyWeightKG, birthYear, points, historyMode);
         return {
             calibration: { method, ...out, n, fitErrPct: curveFitErrPct(points, out.factorFn), points },
-            projectFactors,
+            projectE2,
         };
     }
 
@@ -97,10 +91,10 @@ export function fitCalibration(
         });
 
     if (method === 'bayes') {
-        const { projectFactors, ...out } = bayesCalibrate(field, points, historyMode, projectField);
+        const { projectE2, ...out } = bayesCalibrate(field, points, historyMode, projectField);
         return {
             calibration: { method, ...out, n, fitErrPct: curveFitErrPct(points, out.factorFn), points },
-            projectFactors,
+            projectE2,
         };
     }
 
@@ -112,9 +106,7 @@ export function fitCalibration(
     const forward = historyMode === 'forward';
     const params = forward ? Array.from({ length: n }, (_, i) => fit(i + 1)) : [fit(n)];
     const { a, k } = params[params.length - 1];
-    const bindFactor = (curves: ClearanceField) =>
-        forward ? piecewiseFactor(curves, labTimes, params) : constantFactor(curves, a, k);
-    const factorFn = bindFactor(field);
+    const factorFn = forward ? piecewiseFactor(field, labTimes, params) : constantFactor(field, a, k);
     const kMul = Math.exp(k);
     return {
         calibration: {
@@ -129,8 +121,16 @@ export function fitCalibration(
         },
         ...(params.some(p => Math.abs(p.k) >= 1e-9)
             ? {
-                  projectFactors: (simulation, projectedEvents) =>
-                      simulation.timeH.map(bindFactor(projectField(simulation, projectedEvents))),
+                  projectE2: (simulation, projectedEvents) => {
+                      const curves: ClearanceField = projectField(simulation, projectedEvents);
+                      let segment = forward ? -1 : 0;
+                      return simulation.timeH.map((t, i) => {
+                          while (forward && segment + 1 < n && labTimes[segment + 1] <= t) segment++;
+                          if (segment < 0) return simulation.concPGmL_E2[i];
+                          const fit = params[segment];
+                          return clampFactor(Math.exp(fit.a)) * projectedE2At(curves, fit.k, i);
+                      });
+                  },
               }
             : {}),
     };

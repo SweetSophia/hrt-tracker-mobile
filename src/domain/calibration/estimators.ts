@@ -142,21 +142,38 @@ export function knotLogConc(field: ClearanceField, j: number, timeH: number): nu
     return Math.log(c);
 }
 
-/**
- * Log E2 at any time for log-clearance k, interpolated across the knots exactly
- * as fieldG does at the lab times. Snapping to the nearest knot instead drew a
- * curve up to about 5% away from the one that was fitted.
- */
+function upperClearanceKnot(logK: number[], k: number): number {
+    let j = 1;
+    while (j < logK.length - 1 && logK[j] < k) j++;
+    return j;
+}
+
+/** Log E2 at any time, using the same clearance interpolation as in the fit. */
 export function fieldLogConcAt(field: ClearanceField, k: number, timeH: number): number {
     const { logK } = field;
-    const n = logK.length;
     const kc = clampLogK(k);
-    let j = 1;
-    while (j < n - 1 && logK[j] < kc) j++;
+    const j = upperClearanceKnot(logK, kc);
     const w = (kc - logK[j - 1]) / (logK[j] - logK[j - 1]);
     if (w <= 0) return knotLogConc(field, j - 1, timeH);
     if (w >= 1) return knotLogConc(field, j, timeH);
     return knotLogConc(field, j - 1, timeH) * (1 - w) + knotLogConc(field, j, timeH) * w;
+}
+
+/** E2 on a projection field sampled on one common grid, including its washout tail. */
+export function projectedE2At(field: ClearanceField, k: number, i: number): number {
+    const baseline = field.baselineSim.concPGmL_E2[i];
+    if (Math.abs(k) < 1e-9) return baseline;
+    const { logK } = field;
+    const kc = clampLogK(k);
+    const j = upperClearanceKnot(logK, kc);
+    const w = (kc - logK[j - 1]) / (logK[j] - logK[j - 1]);
+    if (w <= 0) return field.simulationAt(j - 1)?.concPGmL_E2[i] ?? baseline;
+    if (w >= 1) return field.simulationAt(j)?.concPGmL_E2[i] ?? baseline;
+    const low = field.simulationAt(j - 1)?.concPGmL_E2[i] ?? baseline;
+    const high = field.simulationAt(j)?.concPGmL_E2[i] ?? baseline;
+    // Interpolate in log space where possible. At a zero endpoint, preserve
+    // actual washout and blend without introducing a concentration floor.
+    return low > 0 && high > 0 ? Math.exp(Math.log(low) * (1 - w) + Math.log(high) * w) : low * (1 - w) + high * w;
 }
 
 /** Constant-parameter factor: calibrated = model · scale · (curve_k / baseline). */

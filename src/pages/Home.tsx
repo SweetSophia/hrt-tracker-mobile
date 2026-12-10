@@ -59,7 +59,7 @@ interface HomeProps {
     simulation: SimulationResult | null;
     /** The same model with the regimens' next doses added: what the chart draws, dashed, after "now". */
     simulationAhead: SimulationResult | null;
-    predictionFactors?: number[];
+    predictionE2?: number[];
     /** Whether the chart carries on past "now" at all (Settings, off by default). */
     showPrediction: boolean;
     labResults: LabResult[];
@@ -105,7 +105,7 @@ const Home: React.FC<HomeProps> = ({
     events,
     simulation,
     simulationAhead,
-    predictionFactors,
+    predictionE2,
     showPrediction,
     labResults,
     onEditEvent,
@@ -899,7 +899,7 @@ const Home: React.FC<HomeProps> = ({
                                     sim={simulation}
                                     showAhead={showPrediction}
                                     ahead={simulationAhead}
-                                    predictionFactors={predictionFactors}
+                                    predictionE2={predictionE2}
                                     aheadBasis={simulationAhead ? (plan.length ? 'plan' : 'rhythm') : 'none'}
                                     events={events}
                                     onPointClick={onEditEvent}

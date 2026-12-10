@@ -154,6 +154,24 @@ const AppContent = ({ session }: { session: UiSession }) => {
     }, [controller, recordScope]);
     const androidUpdates = useAndroidUpdates(runtime.androidUpdates);
     const [showPrediction, setShowPrediction] = usePortablePreference('app-show-prediction', raw => raw === 'true');
+    const pendingScreenExport = useRef<AbortController | null>(null);
+    const cancelScreenExport = useCallback(() => {
+        pendingScreenExport.current?.abort();
+    }, []);
+    const {
+        currentView,
+        currentTab,
+        move,
+        handleViewChange,
+        handleTabSelect,
+        mainScrollRef,
+        navItems,
+        isViewActive,
+        hasPendingNavigation,
+    } = useAppNavigation(user, session, cancelScreenExport);
+    // Cancel work tied to the outgoing screen when a view update commits or
+    // record scope changes unmount this component.
+    useLayoutEffect(() => cancelScreenExport, [cancelScreenExport, currentView]);
 
     // Use Custom Hooks
     const {
@@ -194,7 +212,7 @@ const AppContent = ({ session }: { session: UiSession }) => {
         currentT,
         currentStatus,
         simulationAhead,
-        predictionFactors,
+        predictionE2,
         groupedEvents,
         addEvents,
         updateEvent,
@@ -229,7 +247,7 @@ const AppContent = ({ session }: { session: UiSession }) => {
         supplies,
         saveSupply,
         deleteSupply,
-    } = useAppData(showDialog, { withPrediction: showPrediction });
+    } = useAppData(showDialog, { withPrediction: showPrediction && currentView === 'home' });
     const nowH = currentTime.getTime() / 3600000;
     const reportSimulation = reportModel?.simulation ?? (modelStatus === 'ready' ? simulation : null);
     const reportCalibrationFn = reportModel?.calibration.factorFn ?? calibrationFn;
@@ -258,25 +276,6 @@ const AppContent = ({ session }: { session: UiSession }) => {
         modelReady: modelStatus === 'ready',
         calibrationFn,
     });
-
-    const pendingScreenExport = useRef<AbortController | null>(null);
-    const cancelScreenExport = useCallback(() => {
-        pendingScreenExport.current?.abort();
-    }, []);
-    const {
-        currentView,
-        currentTab,
-        move,
-        handleViewChange,
-        handleTabSelect,
-        mainScrollRef,
-        navItems,
-        isViewActive,
-        hasPendingNavigation,
-    } = useAppNavigation(user, session, cancelScreenExport);
-    // Cancel work tied to the outgoing screen when a view update commits or
-    // record scope changes unmount this component.
-    useLayoutEffect(() => cancelScreenExport, [cancelScreenExport, currentView]);
 
     // --- Local UI state ---
     // A dose on the Overview's chart sent here to be changed: History opens
@@ -1231,7 +1230,7 @@ const AppContent = ({ session }: { session: UiSession }) => {
                                 events={events}
                                 simulation={simulation}
                                 simulationAhead={simulationAhead}
-                                predictionFactors={predictionFactors}
+                                predictionE2={predictionE2}
                                 showPrediction={showPrediction}
                                 labResults={labResults}
                                 onEditEvent={handleEditEvent}

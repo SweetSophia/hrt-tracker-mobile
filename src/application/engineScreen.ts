@@ -1,6 +1,6 @@
 import { runSimulation } from '../domain/engine';
 import type { CalibrationResult, SimulationResult } from '../domain/engine';
-import type { ProjectCalibrationFactors } from '../domain/calibration/types';
+import type { ProjectCalibratedE2 } from '../domain/calibration/types';
 import { dosesAhead, overviewPredictionEndH, PROJECTION_HISTORY_H } from '../utils/regimen';
 import type { EngineInput, EngineScreenOutput } from './engineProtocol';
 import { screenSampleTimes } from './engineScreenSamples';
@@ -10,7 +10,7 @@ export interface EngineScreenCache {
     prediction?: {
         key: string;
         simulation: SimulationResult | null;
-        fit?: { project: ProjectCalibrationFactors; factors: number[] };
+        fit?: { project: ProjectCalibratedE2; e2: number[] };
     };
 }
 
@@ -20,13 +20,13 @@ export function projectEngineScreen(
     simulation: SimulationResult | null,
     calibration: CalibrationResult,
     cache?: EngineScreenCache,
-    projectFactors?: ProjectCalibrationFactors,
+    projectE2?: ProjectCalibratedE2,
 ): EngineScreenOutput {
     if (typeof document !== 'undefined') throw new Error('Model tasks require a worker.');
     const screen = input.screen;
     if (!screen) throw new Error('Invalid model screen.');
     let simulationAhead: SimulationResult | null = null;
-    let predictionFactors: number[] | undefined;
+    let predictionE2: number[] | undefined;
     if (screen.regimens) {
         const nowH = screen.nowMs / 3_600_000;
         const doses = dosesAhead(screen.regimens, nowH, overviewPredictionEndH(nowH, simulation));
@@ -57,11 +57,11 @@ export function projectEngineScreen(
                 if (cache) cache.prediction = prediction;
             }
             simulationAhead = prediction.simulation;
-            if (simulationAhead && projectFactors) {
-                if (prediction.fit?.project !== projectFactors) {
-                    prediction.fit = { project: projectFactors, factors: projectFactors(simulationAhead, schedule) };
+            if (simulationAhead && projectE2) {
+                if (prediction.fit?.project !== projectE2) {
+                    prediction.fit = { project: projectE2, e2: projectE2(simulationAhead, schedule) };
                 }
-                predictionFactors = prediction.fit.factors;
+                predictionE2 = prediction.fit.e2;
             } else prediction.fit = undefined;
         } else if (cache) cache.prediction = undefined;
     } else if (cache) cache.prediction = undefined;
@@ -69,7 +69,7 @@ export function projectEngineScreen(
     return {
         nowMs: screen.nowMs,
         simulationAhead,
-        ...(predictionFactors ? { predictionFactors } : {}),
+        ...(predictionE2 ? { predictionE2 } : {}),
         sampleTimesH,
         factors: sampleTimesH.map(calibration.factorFn),
         factorSDs: calibration.factorSdFn ? sampleTimesH.map(calibration.factorSdFn) : null,

@@ -129,7 +129,7 @@ export interface CalibrationResult {
     rHat?: number;
 }
 
-/** Reuse a fitted profile on a new dose schedule, aligned to its simulation grid. */
-export type ProjectCalibrationFactors = (simulation: SimulationResult, events: DoseEvent[]) => number[];
+/** Calibrated E2 in pg/mL for a new dose schedule, aligned to its simulation grid. */
+export type ProjectCalibratedE2 = (simulation: SimulationResult, events: DoseEvent[]) => number[];
 
 export type BayesDriftFamily = 'none' | 'weeks' | 'months' | 'year';
