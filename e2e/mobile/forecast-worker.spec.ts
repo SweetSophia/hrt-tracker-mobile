@@ -126,6 +126,65 @@ test('What-if draws logged estradiol at four weeks with a tracking-only medicati
     await expect(chart.locator('path[stroke-width="2"]:not([stroke-dasharray])')).toHaveAttribute('d', /^M.+[CL]/);
 });
 
+test.describe('timed What-if', () => {
+    test.use({ timezoneId: 'UTC' });
+
+    test('does not project an unlogged slot earlier in the current hour', async ({ page, context }) => {
+        const now = new Date('2026-03-04T08:45:00Z');
+        const clockMs = Date.parse('2026-03-04T08:15:00Z');
+        const everyDays = 70;
+        const events = Array.from({ length: 7 }, (_, index) => ({
+            id: `past-${index}`,
+            route: 'pellet',
+            ester: 'T',
+            doseMG: 100,
+            timeH: clockMs / 3_600_000 - (7 - index) * everyDays * 24,
+            extras: {},
+        }));
+        const firstDay = new Date(events[0].timeH * 3_600_000).toISOString().slice(0, 10);
+        const { route, ester, doseMG, extras } = events[0];
+        await page.clock.setFixedTime(now);
+        await seedStorage(
+            context,
+            baseStorage({
+                'hrt-mode': 'transmasc',
+                'hrt-masc-events': JSON.stringify(events),
+                'hrt-masc-plan': JSON.stringify([
+                    {
+                        id: 'timed-pellets',
+                        route,
+                        ester,
+                        doseMG,
+                        extras,
+                        everyDays,
+                        timesPerDay: 1,
+                        schedule: [
+                            { firstDay, effectiveOn: firstDay, everyDays, timesPerDay: 1, clockTimes: ['08:15'] },
+                        ],
+                    },
+                ]),
+            }),
+        );
+        await observeWorkers(page);
+        await page.goto('/');
+        await page.getByRole('button', { name: 'What-if', exact: true }).click();
+        await page.getByRole('tab', { name: '4 wk', exact: true }).click();
+        await expect
+            .poll(() =>
+                page.evaluate(() => window.screenWorkerTest.forecastResults.at(-1)?.input.request.input.horizonH),
+            )
+            .toBe(4 * 7 * 24);
+        const observed = await page.evaluate(() => window.screenWorkerTest.forecastResults.at(-1)!);
+        expect(observed.input.request.input.nowH).toBe(now.getTime() / 3_600_000);
+        expect(observed.output.current?.steadyAfterH).toBeNull();
+        const currentRow = page
+            .getByText('not steady within 4 wk', { exact: true })
+            .locator('..')
+            .filter({ hasText: 'As now' });
+        await expect(currentRow).toBeVisible();
+    });
+});
+
 for (const [route, doseMG, everyDays] of [
     ['nasal', 1.25, 4],
     ['pellet', 75, 60],

@@ -551,15 +551,16 @@ export function regimensFromPlan(plan: PlanItem[], events: DoseEvent[], nowH: nu
                 if (past[i + 1] - past[i] > lapseH(intervalH)) break;
                 sinceH = past[i];
             }
-            const remaining = item.schedule?.filter((_, index, revisions) => {
+            const schedule = item.schedule;
+            const remaining = schedule?.filter((_, index, revisions) => {
                 const next = revisions[index + 1];
                 return !next || next.effectiveOn > today;
             });
             const hasClockTimes = remaining?.some(revision => revision.clockTimes.length);
             const planSchedule =
-                remaining && (remaining.length > 1 || hasClockTimes)
+                schedule && remaining && (remaining.length > 1 || hasClockTimes)
                     ? {
-                          revisions: remaining,
+                          revisions: schedule,
                           handled: hasClockTimes ? handledPlanSlots(item, matching, nowMs) : [],
                           ...(active?.clockTimes.length ? { activeClock: active, outcomes: item.outcomes } : {}),
                       }

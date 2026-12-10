@@ -65,6 +65,7 @@ export interface Regimen {
     /** From the plan: its doses are matched by drug and route alone, since a logged amount can drift from the planned one. */
     loose?: boolean;
     planSchedule?: {
+        /** Includes historical revisions used to check recorded cadence. */
         revisions: PlanScheduleRevision[];
         handled: string[];
         activeClock?: PlanScheduleRevision;
@@ -678,14 +679,29 @@ function timedCadenceStartH(
     revision: PlanScheduleRevision,
     nowH: number,
 ): number | undefined {
+    const revisions = r.planSchedule?.revisions ?? [];
+    const active = revisions.findIndex(candidate => candidate.effectiveOn === revision.effectiveOn);
+    let first = active;
+    while (first > 0) {
+        const previous = revisions[first - 1];
+        if (
+            !previous.clockTimes.length ||
+            previous.everyDays !== revision.everyDays ||
+            previous.timesPerDay !== revision.timesPerDay ||
+            previous.firstDay !== revision.firstDay
+        )
+            break;
+        first--;
+    }
+    const schedule = active >= 0 ? revisions.slice(first, active + 1) : [revision];
     const item = {
         id: r.key,
         route: r.route,
         ester: r.ester,
-        schedule: [revision],
+        schedule,
         outcomes: r.planSchedule?.outcomes,
     };
-    const startH = Math.max(r.sinceH, planDayStartH(revision.effectiveOn));
+    const startH = Math.max(r.sinceH, planDayStartH(schedule[0].effectiveOn));
     const matches = matchPlanDoses(
         item,
         events.filter(event => event.timeH >= startH && regimenMatches(r, event)),
@@ -704,7 +720,7 @@ function timedCadenceStartH(
     const taken = new Map(matches.map(({ slot, event }) => [slot, event.timeH]));
     const skipped = new Set(item.outcomes?.filter(outcome => outcome.eventId === null).map(outcome => outcome.slot));
     const todayEndMs = planDayStartH(followingPlanDay(localPlanDay(nowMs))) * 3600000 - 1;
-    const slots = planClockSlotsBetween([revision], matches[0].ms, Math.max(nowMs, lastMs, todayEndMs));
+    const slots = planClockSlotsBetween(schedule, matches[0].ms, Math.max(nowMs, lastMs, todayEndMs));
     let sinceH: number | undefined;
     for (const { slot, ms } of slots) {
         const timeH = taken.get(slot);

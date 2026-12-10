@@ -141,7 +141,6 @@ const Forecast: React.FC<ForecastProps> = ({
     const { showDialog } = useDialog();
     const target = isTransmasc ? { low: 300, high: 1000 } : { low: 100, high: 200 };
     const unit = isTransmasc ? 'ng/dL' : 'pg/mL';
-    const hourNow = Math.floor(nowH);
     const regimens = useMemo(() => trackedRegimens.filter(hasDefaultDoseModel), [trackedRegimens]);
 
     const currentRegimens = useMemo(
@@ -174,7 +173,7 @@ const Forecast: React.FC<ForecastProps> = ({
             slTier: editableRegimen?.extras[ExtraKey.sublingualTier] ?? 2,
             slTheta: editableRegimen?.extras[ExtraKey.sublingualTheta] ?? null,
             wearDays: wearH ? String(Number((wearH / 24).toFixed(2))) : '',
-            startH: editableRegimen ? Math.max(editableRegimen.nextH, hourNow) : hourNow,
+            startH: editableRegimen ? Math.max(editableRegimen.nextH, nowH) : nowH,
             replace: true,
         };
     };
@@ -199,7 +198,7 @@ const Forecast: React.FC<ForecastProps> = ({
         const storedStart = [active.startH, active.originalStartH].find(
             startH => Math.floor((startH * 3_600_000) / 60_000) === selectedMinute,
         );
-        update({ startH: storedStart ?? Math.max(hourNow, selectedMs / 3_600_000) });
+        update({ startH: storedStart ?? Math.max(nowH, selectedMs / 3_600_000) });
         setPickingStart(false);
     };
 
@@ -251,7 +250,7 @@ const Forecast: React.FC<ForecastProps> = ({
             calibrationMethod,
             calibrationHistoryMode,
             isTransmasc,
-            nowH: hourNow,
+            nowH,
             horizonH,
             target,
             fitErrPct: labResults.length ? calibration.fitErrPct : null,
@@ -265,7 +264,7 @@ const Forecast: React.FC<ForecastProps> = ({
             calibrationMethod,
             calibrationHistoryMode,
             isTransmasc,
-            hourNow,
+            nowH,
             horizonH,
             calibration.fitErrPct,
         ],
@@ -355,8 +354,8 @@ const Forecast: React.FC<ForecastProps> = ({
         if (!sc) return '';
         if (sc.steadyAfterH === null) return fill(t('forecast.steady_beyond'), { n: horizonWeeks });
         const atH = sc.steadyFromH + sc.steadyAfterH;
-        if (atH <= hourNow) return t('forecast.steady_now');
-        return fill(t('forecast.steady_week'), { n: Math.max(1, Math.ceil((atH - hourNow) / 168)) });
+        if (atH <= nowH) return t('forecast.steady_now');
+        return fill(t('forecast.steady_week'), { n: Math.max(1, Math.ceil((atH - nowH) / 168)) });
     };
     const statCell = (sc: Scenario | null, key: 'trough' | 'peak' | 'average' | 'inRange') => {
         if (!sc) return <span className={`${cell} ${muted}`}>…</span>;
@@ -518,7 +517,7 @@ const Forecast: React.FC<ForecastProps> = ({
                                 className={`${inputCls} text-start`}
                                 style={{ fontSize: '16px' }}
                             >
-                                {dueLabel(active.startH, lang, true, hourNow)}
+                                {dueLabel(active.startH, lang, true, nowH)}
                             </button>
                         </label>
                     </div>
@@ -569,7 +568,7 @@ const Forecast: React.FC<ForecastProps> = ({
                         lines={lines}
                         band={results[active.id]?.band ?? null}
                         bandLabel={`${planName(activeIndex)} ${t('forecast.legend.band')}`}
-                        nowH={hourNow}
+                        nowH={nowH}
                         horizonH={horizonH}
                         target={target}
                         unit={unit}

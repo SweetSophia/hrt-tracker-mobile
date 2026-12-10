@@ -5,7 +5,7 @@ import * as engine from '../../src/domain/engine';
 import { PrecomputedEventModel } from '../../src/domain/shared/eventModel';
 import * as regimen from '../../src/utils/regimen';
 import { regimensFromPlan } from '../../src/utils/plan';
-import { localPlanDay, shiftPlanDay } from '../../src/utils/planOccurrences';
+import { localPlanDay, revisePlanSchedule, shiftPlanDay } from '../../src/utils/planOccurrences';
 import { fixtureCases, frozen, NOW_H } from '../../mobile/probe/reference';
 import { dose, lab, regimen as recordedRegimen } from '../helpers';
 
@@ -234,14 +234,14 @@ it('uses actual clock-slot logs to decide whether a timed pellet cadence is stil
         schedule: [{ firstDay, effectiveOn: firstDay, everyDays, timesPerDay: 1, clockTimes: ['08:00'] }],
     };
     const clock = vi.spyOn(Date, 'now');
-    const forecastAt = (nowH: number, eventId: string | null | undefined, doses = events) => {
+    const forecastAt = (nowH: number, eventId: string | null | undefined, doses = events, schedule = plan.schedule) => {
         clock.mockReturnValue(nowH * 3_600_000);
         return projectForecast(
             {
                 ...r,
                 input: { ...r.input, events: doses, nowH, isTransmasc: true },
                 regimens: regimensFromPlan(
-                    [{ ...plan, outcomes: eventId === undefined ? [] : [{ slot, eventId }] }],
+                    [{ ...plan, schedule, outcomes: eventId === undefined ? [] : [{ slot, eventId }] }],
                     doses,
                     nowH,
                 ),
@@ -264,6 +264,17 @@ it('uses actual clock-slot logs to decide whether a timed pellet cadence is stil
     const resumed = forecastAt(slotH + 12, taken.id, [...events.slice(0, -1), taken]);
     expect(resumed?.steadyFromH).toBe(taken.timeH);
     expect(resumed?.steadyAfterH).toBeNull();
+
+    const editAtMs = (slotH + 12) * 3_600_000;
+    const clockEdit = revisePlanSchedule(plan, ['09:00'], undefined, plan.schedule, editAtMs)!;
+    const withClockEdit = forecastAt(slotH + 36, taken.id, [...events, taken], clockEdit);
+    expect(withClockEdit?.steadyFromH).toBe(events[0].timeH);
+    expect(withClockEdit?.steadyAfterH).toBeGreaterThan(0);
+
+    const newRhythm = revisePlanSchedule({ ...plan, everyDays: 77 }, ['09:00'], undefined, plan.schedule, editAtMs)!;
+    const withRhythmEdit = forecastAt(slotH + 36, taken.id, [...events, taken], newRhythm);
+    expect(withRhythmEdit?.steadyFromH).toBeGreaterThan(taken.timeH);
+    expect(withRhythmEdit?.steadyAfterH).toBeNull();
 });
 it('skips expired total-dose patches when evaluating the forecast window', () => {
     const r = request();
