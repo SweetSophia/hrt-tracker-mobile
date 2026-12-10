@@ -1,6 +1,78 @@
 import { expect, test } from '@playwright/test';
+import { DEFAULT_PK_PARAMS, Ester, ExtraKey, Route, runSimulationWithParams } from '../../src/domain/engine';
+import { localPlanDay } from '../../src/utils/planOccurrences';
 import { baseStorage, nowHours, seedStorage } from '../helpers';
 import { observeWorkers, resultCount } from './worker-fixture';
+
+test('Overview starts a fitted patch forecast on its own falling curve', async ({ page, context }) => {
+    const timeH = 480_000;
+    const patch = {
+        id: 'synthetic-tail',
+        route: Route.patchApply,
+        ester: Ester.E2,
+        doseMG: 0.1,
+        timeH,
+        extras: { [ExtraKey.releaseRateUGPerDay]: 100, [ExtraKey.patchWearH]: 72 },
+    };
+    const times = Array.from({ length: 96 }, (_, i) => timeH + 72 + i / 4);
+    const nominal = runSimulationWithParams([patch], 70, DEFAULT_PK_PARAMS, null, { sampleTimesH: times })!;
+    const nowH = times[nominal.concPGmL_E2.findIndex(level => level < 0.95)];
+    const nowMs = nowH * 3_600_000;
+    const labTimes = [24, 73, 81].map(offset => timeH + offset);
+    const personal = runSimulationWithParams(
+        [patch],
+        70,
+        {
+            ...DEFAULT_PK_PARAMS,
+            e2_kClear: DEFAULT_PK_PARAMS.e2_kClear * 0.5,
+        },
+        null,
+        { sampleTimesH: labTimes },
+    )!;
+    const firstDay = localPlanDay((nowH + 3 * 24) * 3_600_000);
+    await page.clock.install({ time: nowMs });
+    await seedStorage(
+        context,
+        baseStorage({
+            'app-show-prediction': 'true',
+            'hrt-weight': '70',
+            'hrt-cal-method': 'mipd',
+            'hrt-events': JSON.stringify([patch]),
+            'hrt-lab-results': JSON.stringify(
+                labTimes.map((timeH, i) => ({
+                    id: `synthetic-tail-lab-${i}`,
+                    timeH,
+                    concValue: personal.concPGmL_E2[i],
+                    unit: 'pg/ml',
+                })),
+            ),
+            'hrt-plan': JSON.stringify([
+                {
+                    id: 'later-patch',
+                    route: patch.route,
+                    ester: patch.ester,
+                    doseMG: patch.doseMG,
+                    extras: patch.extras,
+                    everyDays: 14,
+                    timesPerDay: 1,
+                    schedule: [
+                        { everyDays: 14, timesPerDay: 1, effectiveOn: firstDay, firstDay, clockTimes: ['08:00'] },
+                    ],
+                },
+            ]),
+        }),
+    );
+    await page.goto('/');
+    await expect(page.getByRole('heading', { name: 'Hormone level timeline', exact: true })).toBeVisible();
+    const dashed = page.locator('path[stroke="var(--chart-line)"][stroke-dasharray="5 4"][d^="M"]');
+    await expect(dashed).toBeVisible();
+    const separation = await dashed.evaluate(path => {
+        const forecast = path as SVGPathElement;
+        const history = forecast.parentElement!.querySelector<SVGPathElement>('path:not([stroke-dasharray])')!;
+        return history.getPointAtLength(history.getTotalLength()).y - forecast.getPointAtLength(0).y;
+    });
+    expect(separation).toBeGreaterThan(1);
+});
 
 test('Overview keeps the modeled curve when another logged dose has no model', async ({ page, context }) => {
     const timeH = nowHours() - 1;

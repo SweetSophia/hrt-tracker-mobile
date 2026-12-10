@@ -380,6 +380,13 @@ const ResultChart = ({
     }, [endH, isTransmasc, loggedCPA, loggedE2, nowH, predictionE2, projection]);
     const primaryIsCPA = hasCPA && !hasE2;
     const hasSecondary = hasE2 && hasCPA;
+    const hasFittedE2Projection = !!projection && !!predictionE2 && !isTransmasc && !primaryIsCPA;
+    const fittedE2AtNow = useMemo(() => {
+        if (!hasFittedE2Projection || !projection || !predictionE2) return null;
+        const { timeH } = projection;
+        if (!timeH.length || nowH < timeH[0] || nowH > timeH[timeH.length - 1]) return null;
+        return interpolateConcentration_E2({ ...projection, concPGmL_E2: predictionE2 }, nowH);
+    }, [hasFittedE2Projection, nowH, predictionE2, projection]);
 
     const primaryMeta = isTransmasc
         ? { label: t('label.total_t'), unit: 'ng/dL', decimals: 0 }
@@ -565,6 +572,7 @@ const ResultChart = ({
             take('p', valueAt(data, 'p', time));
             take('s', valueAt(data, 's', time));
         }
+        if (now >= t0 && now <= t1) take('p', fittedE2AtNow);
         for (const d of data) {
             if (d.t < t0 || d.t > t1) continue;
             take('p', d.p);
@@ -573,7 +581,7 @@ const ResultChart = ({
         for (const l of allLabPoints) if (l.t >= t0 && l.t <= t1) take('p', l.v);
         for (const m of allMarkers) if (m.t >= t0 && m.t <= t1) take(m.axis, m.v);
         return e;
-    }, [data, allLabPoints, allMarkers, t0, t1]);
+    }, [data, allLabPoints, allMarkers, fittedE2AtNow, now, t0, t1]);
 
     // With cyproterone beside estradiol the chart splits in two, estradiol
     // above and cyproterone below, each on its own axis: on one shared plot
@@ -698,9 +706,10 @@ const ResultChart = ({
         return out;
     };
 
-    // One series, either the run up to "now" or the run after it. The run
-    // after starts from the last sample before, so the two meet at the line.
+    // One series before or after "now". A fitted E2 projection starts at its
+    // own estimate at the cutoff, where the historical estimate can differ.
     const linePath = (key: 'p' | 's', after: boolean) => {
+        const fittedRun = after && key === 'p' && hasFittedE2Projection;
         let d = '';
         let xs: number[] = [];
         let ys: number[] = [];
@@ -711,7 +720,13 @@ const ResultChart = ({
         };
         for (let i = 0; i < slice.length; i++) {
             const pt = slice[i];
-            const inRun = after ? pt.f || !!slice[i + 1]?.f : !pt.f;
+            const lastBefore = !pt.f && !!slice[i + 1]?.f;
+            if (fittedRun && lastBefore && fittedE2AtNow !== null) {
+                xs.push(X(now));
+                ys.push(YP(fittedE2AtNow));
+                continue;
+            }
+            const inRun = after ? pt.f || (lastBefore && !fittedRun) : !pt.f;
             const val = pt[key];
             if (!inRun || val == null || !Number.isFinite(val)) {
                 flush();

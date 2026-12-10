@@ -10,6 +10,7 @@ for (const mode of ['transfem', 'transmasc']) {
         page.on('pageerror', error => errors.push(error.message));
         await seedStorage(context, {
             ...seed(),
+            'app-show-prediction': 'true',
             'hrt-pk-params': JSON.stringify({ ...DEFAULT_PK_PARAMS, e2_oral_bio: 0.08 }),
         });
         await observeWorkers(page);
@@ -23,7 +24,16 @@ for (const mode of ['transfem', 'transmasc']) {
         }
         await expect.poll(() => resultCount(page)).toBeGreaterThan(0);
         await expect(page.getByText('Updating estimates…', { exact: true })).toHaveCount(0);
+        const modelRequests = await page.evaluate(() => {
+            window.screenWorkerTest.hold = true;
+            return window.screenWorkerTest.requests.length;
+        });
         await page.getByRole('button', { name: 'What-if', exact: true }).click();
+        await expect
+            .poll(() => page.evaluate(() => window.screenWorkerTest.forecastRequests.length))
+            .toBeGreaterThan(0);
+        expect(await page.evaluate(() => window.screenWorkerTest.requests.length)).toBe(modelRequests);
+        await page.evaluate(() => window.screenWorkerTest.release());
         await expect.poll(() => page.evaluate(() => window.screenWorkerTest.forecastResults.length)).toBeGreaterThan(0);
         await expect(page.locator('section[aria-busy]')).toHaveAttribute('aria-busy', 'false');
         const observed = await page.evaluate(() => window.screenWorkerTest.forecastResults[0]);

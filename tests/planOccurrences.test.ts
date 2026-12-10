@@ -830,6 +830,23 @@ describe('timed medication plan', () => {
         expect(projected('00:00')).toEqual([midnight]);
     });
 
+    it('keeps the first untimed dose before a midnight revision when the log is empty', () => {
+        const untimed = afterDisablingTimes();
+        const now = at('2026-03-03', '23:15');
+        const pending = draftToItem(
+            { ...itemToDraft(untimed), freq: 'd1', clockTimes: ['08:00'] },
+            untimed.id,
+            untimed,
+            now,
+        )!;
+        const from = now / 3600000;
+        const regimens = regimensFromPlan([pending], [], from);
+        expect(dosesAhead(regimens, from, clock('2026-03-04', '12:00')).map(dose => dose.timeH)).toEqual([
+            from,
+            clock('2026-03-04', '08:00'),
+        ]);
+    });
+
     it('exports the last slot of the day once before tomorrow’s edited schedule', () => {
         const now = at('2026-03-03', '14:00');
         const original = timed();

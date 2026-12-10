@@ -172,6 +172,8 @@ const AppContent = ({ session }: { session: UiSession }) => {
     // Cancel work tied to the outgoing screen when a view update commits or
     // record scope changes unmount this component.
     useLayoutEffect(() => cancelScreenExport, [cancelScreenExport, currentView]);
+    // Keep the shared Android worker's readout request stable across view changes.
+    const withPrediction = showPrediction && (getBuildTarget() === 'mobile' || currentView === 'home');
 
     // Use Custom Hooks
     const {
@@ -247,7 +249,7 @@ const AppContent = ({ session }: { session: UiSession }) => {
         supplies,
         saveSupply,
         deleteSupply,
-    } = useAppData(showDialog, { withPrediction: showPrediction && currentView === 'home' });
+    } = useAppData(showDialog, { withPrediction });
     const nowH = currentTime.getTime() / 3600000;
     const reportSimulation = reportModel?.simulation ?? (modelStatus === 'ready' ? simulation : null);
     const reportCalibrationFn = reportModel?.calibration.factorFn ?? calibrationFn;

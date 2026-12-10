@@ -74,18 +74,6 @@ test('a plan-only timeline retains its range during a worker clock refresh', asy
     await page.evaluate(() => window.screenWorkerTest.release());
     await expect.poll(() => resultCount(page)).toBeGreaterThan(count);
     await expect(all).toHaveAttribute('aria-selected', 'true');
-    await page.getByRole('button', { name: 'History', exact: true }).click();
-    await expect
-        .poll(() => page.evaluate(() => window.screenWorkerTest.requests.at(-1)?.input.screen?.regimens))
-        .toBeNull();
-    await expect
-        .poll(() => page.evaluate(() => window.screenWorkerTest.results.at(-1)?.screen?.simulationAhead))
-        .toBeNull();
-    await page.getByRole('button', { name: 'Overview', exact: true }).click();
-    await expect
-        .poll(() => page.evaluate(() => Boolean(window.screenWorkerTest.results.at(-1)?.screen?.simulationAhead)))
-        .toBe(true);
-    await expect(all).toBeVisible();
 });
 
 test('worker failure has a retry path while records and navigation remain available', async ({

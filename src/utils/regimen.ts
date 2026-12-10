@@ -297,22 +297,24 @@ function continuation(r: Regimen, untilH: number, fromH: number): DoseEvent[] {
  * Untimed regimens can include an overdue dose at the next whole hour,
  * capped at the next schedule revision's start. A projected dose within
  * half an interval stands in for it. With no logged anchor, use an hourly
- * start so a readout refresh does not shift every projected dose.
+ * start within the active revision so a readout refresh does not shift
+ * every projected dose.
  */
 export const dosesAhead = (regimens: Regimen[], nowH: number, untilH: number): DoseEvent[] =>
     regimens.flatMap(regimen => {
-        const startH = Math.floor(nowH) + 1;
+        const revisions = regimen.planSchedule?.revisions;
+        const pending = revisions?.find(revision => planDayStartH(revision.effectiveOn) > nowH);
+        const endH = pending ? planDayStartH(pending.effectiveOn) : Infinity;
+        const nextHour = Math.floor(nowH) + 1;
+        const startH = nextHour < endH ? nextHour : nowH;
         const r = isSyntheticStart(regimen, regimen.lastH)
             ? { ...regimen, lastH: startH - regimen.intervalH, sinceH: startH }
             : regimen;
         const out = continuation(r, untilH, nowH);
-        const revisions = r.planSchedule?.revisions;
         if (revisions) {
             const active = planScheduleOn(revisions, localPlanDay(nowH * 3600000));
             if (!active || active.clockTimes.length) return out;
         }
-        const pending = revisions?.find(revision => planDayStartH(revision.effectiveOn) > nowH);
-        const endH = pending ? planDayStartH(pending.effectiveOn) : Infinity;
         const [last, prior] = recordedBefore(r, endH);
         const dueH = advanceUntimed(r, r.intervalH, last, prior);
         const atH = Math.min(Math.ceil(nowH), endH);
