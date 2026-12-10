@@ -287,6 +287,38 @@ test('keeps synthetic doses off the logged line between forecast calculations', 
     await expect(logged).toHaveAttribute('d', initialPath);
 });
 
+test('refreshes the logged line when a saved dose outside the plan becomes historical', async ({ page, context }) => {
+    const now = new Date('2026-03-04T08:05:00Z');
+    const doseH = Date.parse('2026-03-04T08:15:00Z') / 3_600_000;
+    await page.clock.install({ time: now });
+    await seedStorage(
+        context,
+        baseStorage({
+            'hrt-events': JSON.stringify([
+                { id: 'later', route: 'oral', ester: 'E2', doseMG: 2, timeH: doseH, extras: {} },
+            ]),
+        }),
+    );
+    await observeWorkers(page);
+    await page.goto('/');
+    await page.getByRole('button', { name: 'What-if', exact: true }).click();
+    const forecast = page.locator('section[aria-busy]');
+    await expect(forecast).toHaveAttribute('aria-busy', 'false');
+    const before = await page.evaluate(() => window.screenWorkerTest.forecastResults.at(-1)!);
+    expect(before.input.request.regimens).toHaveLength(0);
+    expect(before.input.request.input.nowH).toBeLessThan(doseH);
+    const logged = forecast.locator('path[stroke-width="2"]:not([stroke-dasharray])');
+    const initialPath = await logged.getAttribute('d');
+
+    await page.clock.fastForward(30 * 60_000);
+    await expect
+        .poll(() => page.evaluate(() => window.screenWorkerTest.forecastResults.at(-1)?.input.request.input.nowH))
+        .toBeGreaterThan(doseH);
+    await expect(forecast).toHaveAttribute('aria-busy', 'false');
+    await expect(logged).toHaveAttribute('d', /^M.+[CL]/);
+    await expect(logged).not.toHaveAttribute('d', initialPath ?? '');
+});
+
 for (const [route, doseMG, everyDays] of [
     ['nasal', 1.25, 4],
     ['pellet', 75, 60],

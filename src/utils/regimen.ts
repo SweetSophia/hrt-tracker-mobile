@@ -779,7 +779,10 @@ export function forecastScheduleKey(input: ForecastInput, regimens: Regimen[], p
         return [record, projectedTimes];
     });
     const planEnds = plans.map(plan => (plan ? Math.max(-1, Math.floor((endH - plan.startH) / plan.intervalH)) : null));
-    return JSON.stringify([schedules, cadence, planEnds]);
+    // Future-dated records can become logged history between sampling hours,
+    // including individual doses with no regimen.
+    const loggedCount = events.filter(event => event.timeH <= nowH).length;
+    return JSON.stringify([schedules, cadence, planEnds, loggedCount]);
 }
 
 /** Carry on exactly as now: every current regimen continues on its interval. */
