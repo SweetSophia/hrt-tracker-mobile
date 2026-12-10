@@ -13,6 +13,7 @@ import {
     runSimulation,
     SimulationResult,
 } from '../logic';
+import { defaultModelEvents, hasDefaultDoseModel, hasDefaultHormoneDose } from '../src/domain/dispatch';
 import { patchEntriesWithReplacements } from '../src/domain/shared/patch';
 import { BW, NOW_H, VD_E2_ML, VD_T_ML, dose, regimen, relErr, scan, trapz } from './helpers';
 import { UpstreamCompound, upstreamE2Amount } from './reference/pkcoreUpstream';
@@ -22,6 +23,24 @@ const T = interpolateConcentration_T;
 const CPA = interpolateConcentration_CPA;
 
 const toPgMl = (amountMG: number) => (amountMG * 1e9) / VD_E2_ML;
+
+describe('default dose model coverage', () => {
+    it('distinguishes modeled administrations by route and compound', () => {
+        expect(hasDefaultDoseModel({ route: Route.injection, ester: Ester.T })).toBe(false);
+        expect(hasDefaultDoseModel({ route: Route.sc, ester: Ester.T })).toBe(false);
+        expect(hasDefaultHormoneDose({ route: Route.sc, ester: Ester.TE }, 'T')).toBe(true);
+        expect(hasDefaultHormoneDose({ route: Route.nasal, ester: Ester.E2 }, 'E2')).toBe(false);
+        expect(hasDefaultDoseModel({ route: Route.oral, ester: Ester.BICA })).toBe(false);
+    });
+
+    it('retains patch removals as markers without counting them as hormone doses', () => {
+        const application = dose(Route.patchApply, Ester.E2, 0, NOW_H - 72, { [ExtraKey.releaseRateUGPerDay]: 50 });
+        const removal = dose(Route.patchRemove, Ester.E2, 0, NOW_H - 24);
+        const unmodeled = dose(Route.nasal, Ester.E2, 1, NOW_H - 24);
+        expect(defaultModelEvents([application, removal, unmodeled])).toEqual([application, removal]);
+        expect(hasDefaultHormoneDose(removal, 'E2')).toBe(false);
+    });
+});
 
 /**
  * Exposure check that holds for every linear route: once a dose has fully

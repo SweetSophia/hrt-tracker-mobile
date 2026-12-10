@@ -9,6 +9,7 @@ import {
     sublingualHoldFromTheta,
     sublingualThetaFromHold,
 } from '../domain/engine';
+import { INJECTABLE_TESTOSTERONE_ESTERS } from '../domain/constants';
 import { cleanDoseMG } from './cleanDose';
 import { Regimen, hormoneOf, lapseH } from './regimen';
 import {
@@ -146,11 +147,11 @@ export const PLAN_DRUGS: Record<'transfem' | 'transmasc', Partial<Record<Route, 
         [Route.pellet]: [Ester.E2],
     },
     transmasc: {
-        [Route.injection]: [Ester.TC, Ester.TE, Ester.TU],
+        [Route.injection]: [...INJECTABLE_TESTOSTERONE_ESTERS],
         [Route.gel]: [Ester.T],
         [Route.patchApply]: [Ester.T],
         [Route.nasal]: [Ester.T],
-        [Route.sc]: [Ester.T],
+        [Route.sc]: [...INJECTABLE_TESTOSTERONE_ESTERS],
         [Route.pellet]: [Ester.T],
     },
 };

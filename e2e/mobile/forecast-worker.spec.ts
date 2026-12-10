@@ -102,11 +102,15 @@ for (const [route, doseMG, everyDays] of [
                 ]),
             }),
         );
+        await observeWorkers(page);
         await page.goto('/');
         await page.getByRole('button', { name: 'What-if', exact: true }).click();
         await expect(page.getByText('Current', { exact: true }).locator('..')).toContainText('Testosterone');
         await expect(page.getByRole('switch', { name: 'Replace current regimen' })).toBeVisible();
         await expect(page.getByRole('button', { name: 'Route Injection', exact: true })).toBeVisible();
+        await expect.poll(() => page.evaluate(() => window.screenWorkerTest.forecastResults.length)).toBeGreaterThan(0);
+        const { output } = await page.evaluate(() => window.screenWorkerTest.forecastResults.at(-1)!);
+        expect(output.current?.stats.peak).toBeGreaterThan(0);
     });
 }
 

@@ -1,13 +1,13 @@
-import { Ester, Route } from '../types';
+import { Route } from '../types';
 import type { PkRouteModule } from '../shared/module';
-import { T_DepotPK, T_EsterPK, getToE2Factor } from '../constants';
+import { INJECTABLE_TESTOSTERONE_ESTERS, T_DepotPK, T_EsterPK, getToE2Factor } from '../constants';
 import { _getTInjFF } from './t-injection';
 import { tClearance } from '../shared/params';
 import { buildTwoPartAmount } from '../shared/amounts';
 
 export const tScModule: PkRouteModule = {
     routes: [Route.sc],
-    esters: [Ester.TC, Ester.TE, Ester.TU],
+    esters: INJECTABLE_TESTOSTERONE_ESTERS,
     bioavailability(_route, ester) {
         return _getTInjFF(ester) * getToE2Factor(ester);
     },

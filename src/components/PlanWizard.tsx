@@ -226,6 +226,9 @@ const PlanWizard: React.FC<PlanWizardProps> = ({ plan, nowMs, onAdd, onCancel, a
     const isPatch = draft?.route === Route.patchApply;
 
     const heading = step === 'dose' && isPatch ? t('plan.q_rate') : t(`plan.q_${step}`);
+    const clockFields = draft && (
+        <PlanClockFields draft={draft} onChange={patch} today={localPlanDay(nowMs)} beforeIntervals={!custom} />
+    );
 
     return (
         <section aria-label={t('plan.add')} className="flex flex-1 select-none flex-col">
@@ -379,7 +382,7 @@ const PlanWizard: React.FC<PlanWizardProps> = ({ plan, nowMs, onAdd, onCancel, a
                             {!hasDefaultDoseModel(draft) && (
                                 <p className="field-hint mb-3">{t('plan.model_excluded')}</p>
                             )}
-                            <PlanClockFields draft={draft} onChange={patch} today={localPlanDay(nowMs)} />
+                            {!custom && clockFields}
                             {FREQUENCIES.filter(f => listed.includes(f.key)).map(f => (
                                 <Row
                                     key={f.key}
@@ -416,6 +419,8 @@ const PlanWizard: React.FC<PlanWizardProps> = ({ plan, nowMs, onAdd, onCancel, a
                                     )}
                                 </div>
                             </div>
+                            {/* Expanding clock fields below the custom input keeps it still while typing. */}
+                            {custom && clockFields}
                         </div>
                     )}
                 </div>

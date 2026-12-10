@@ -480,7 +480,7 @@ const ResultChart = ({
     // in what is on screen: mid-stretch that is wider than the window being
     // headed for, and filtering them to the target made them vanish early.
     const allLabPoints = useMemo(() => {
-        if (!labResults.length) return [];
+        if (primaryIsCPA || !labResults.length) return [];
         return labResults
             .filter(l => (isTransmasc ? isT_LabUnit(l.unit) : !isT_LabUnit(l.unit)))
             .map(l => ({
@@ -490,7 +490,7 @@ const ResultChart = ({
                 unit: l.unit,
                 id: l.id,
             }));
-    }, [labResults, isTransmasc]);
+    }, [labResults, isTransmasc, primaryIsCPA]);
 
     // Dose markers sit on whichever axis their compound belongs to. A drug
     // with no level model has no curve to sit on, so it gets no marker.

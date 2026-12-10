@@ -18,9 +18,10 @@ interface PlanClockFieldsProps {
     onChange: (patch: Partial<PlanDraft>) => void;
     schedule?: PlanScheduleRevision[];
     today: string;
+    beforeIntervals?: boolean;
 }
 
-export default function PlanClockFields({ draft, onChange, schedule, today }: PlanClockFieldsProps) {
+export default function PlanClockFields({ draft, onChange, schedule, today, beforeIntervals }: PlanClockFieldsProps) {
     const { t } = useTranslation();
     const id = React.useId();
     const rhythm = parseFrequency(draft.freq);
@@ -48,7 +49,9 @@ export default function PlanClockFields({ draft, onChange, schedule, today }: Pl
           })
         : null;
     return (
-        <fieldset className="space-y-3 border-t-(length:--hairline) border-[var(--border)] pt-3">
+        <fieldset
+            className={`space-y-3 border-[var(--border)] ${beforeIntervals ? 'border-b-(length:--hairline) pb-3' : 'border-t-(length:--hairline) pt-3'}`}
+        >
             <div className="flex items-center justify-between gap-4">
                 <label htmlFor={id} className="text-sm font-medium text-body">
                     {t('plan.clock_enable')}

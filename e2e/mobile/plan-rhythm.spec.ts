@@ -1,6 +1,7 @@
 import { expect, test, type BrowserContext, type Locator, type Page } from '@playwright/test';
 import { sublingualThetaFromHold, type DoseEvent } from '../../src/domain/engine';
 import { baseStorage, gotoApp, readStorage, seedStorage, type PlanFixture } from '../helpers';
+import { observeWorkers } from './worker-fixture';
 
 const samplePlan: PlanFixture = {
     id: 'miao-plan-sample',
@@ -278,13 +279,20 @@ test.describe('repeat medication plans', () => {
                 const next = wizard.getByRole('button', { name: 'Next', exact: true });
                 await wizard.getByRole('button', { name: label, exact: true }).click({ timeout: 5000 });
                 await next.click();
+                const modeledSC = mode === 'transmasc' && route === 'sc';
+                if (modeledSC) {
+                    await expect(wizard.getByRole('button', { name: /^Testosterone cypionate/ })).toBeVisible();
+                    await expect(wizard.getByRole('button', { name: /^Testosterone undecanoate/ })).toBeVisible();
+                    await wizard.getByRole('button', { name: /^Testosterone enanthate/ }).click();
+                    await next.click();
+                }
                 const dose = wizard.getByRole('spinbutton', { name: 'How much each time?', exact: true });
                 await expect(dose).toHaveValue('');
                 await expect(next).toBeDisabled();
                 await dose.fill('1.25');
                 await next.click();
 
-                const trackingOnly = mode === 'transfem' || route === 'sc';
+                const trackingOnly = mode === 'transfem';
                 const planNotice = 'Hormone estimates exclude this medication and route';
                 await expect(wizard.getByText(planNotice, { exact: true })).toHaveCount(trackingOnly ? 1 : 0);
 
@@ -301,7 +309,7 @@ test.describe('repeat medication plans', () => {
                 await days.fill('4');
                 await add.click();
 
-                const ester = mode === 'transmasc' ? 'T' : 'E2';
+                const ester = modeledSC ? 'TE' : mode === 'transmasc' ? 'T' : 'E2';
                 const prefix = mode === 'transmasc' ? 'hrt-masc' : 'hrt';
                 await expect
                     .poll(() => readStorage(page, `${prefix}-plan`))
@@ -309,7 +317,9 @@ test.describe('repeat medication plans', () => {
                 await expect(page.getByText(planNotice, { exact: true })).toHaveCount(trackingOnly ? 1 : 0);
                 await page.getByRole('button', { name: /Medication plan.*Back/ }).click();
                 const edit = page.getByRole('button', { name: 'Edit', exact: true });
-                await expect(edit).toHaveAccessibleDescription(mode === 'transmasc' ? 'Testosterone' : 'Estradiol');
+                await expect(edit).toHaveAccessibleDescription(
+                    modeledSC ? 'Testosterone enanthate' : mode === 'transmasc' ? 'Testosterone' : 'Estradiol',
+                );
                 await edit.click();
                 const editor = page.getByRole('form', { name: 'Edit dose', exact: true });
                 await expect(editor.getByRole('textbox', { name: 'Dose (mg)', exact: true })).toHaveValue('1.25');
@@ -342,7 +352,7 @@ test.describe('repeat medication plans', () => {
     }
 });
 
-test('editing a pellet amount keeps its saved release rate and wear time', async ({ page, context }) => {
+test('changing a pellet amount drops its old rate and keeps its wear time', async ({ page, context }) => {
     const pellet = {
         id: 'legacy-pellet',
         route: 'pellet',
@@ -352,12 +362,23 @@ test('editing a pellet amount keeps its saved release rate and wear time', async
         extras: { releaseRateUGPerDay: 500, patchWearH: 2400 },
     };
     await seedStorage(context, baseStorage({ 'hrt-mode': 'transmasc', 'hrt-masc-events': JSON.stringify([pellet]) }));
+    await observeWorkers(page);
     await gotoApp(page);
+    const peak = () =>
+        page.evaluate(() => Math.max(0, ...(window.screenWorkerTest.results.at(-1)?.simulation?.concNGdL_T ?? [])));
+    await expect.poll(peak).toBeGreaterThan(0);
+    const originalPeak = await peak();
     await page.getByRole('button', { name: 'History', exact: true }).click();
     const row = page.locator('[data-event-id="legacy-pellet"]');
-    await row.getByRole('button', { expanded: false }).click();
+    const open = row.getByRole('button', { expanded: false });
+    await open.click();
     const amount = row.getByRole('textbox', { name: 'Dose (mg)', exact: true });
     const save = row.getByRole('button', { name: 'Save', exact: true });
+    await save.click();
+    await expect(amount).toHaveCount(0);
+    expect(await readStorage(page, 'hrt-masc-events')).toMatchObject([pellet]);
+
+    await open.click();
     await amount.fill('1,234');
     await expect(amount).toHaveAttribute('aria-invalid', 'true');
     await expect(amount).toHaveAccessibleDescription(/1\.5/);
@@ -367,5 +388,97 @@ test('editing a pellet amount keeps its saved release rate and wear time', async
 
     await amount.fill('100');
     await save.click();
-    await expect.poll(() => readStorage(page, 'hrt-masc-events')).toMatchObject([{ ...pellet, doseMG: 100 }]);
+    await expect(amount).toHaveCount(0);
+    const [updated] = (await readStorage<DoseEvent[]>(page, 'hrt-masc-events'))!;
+    expect(updated).toMatchObject({ id: pellet.id, doseMG: 100, timeH: pellet.timeH });
+    expect(updated.extras).toEqual({ patchWearH: 2400 });
+    await expect(row.getByText('100.00 mg', { exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Overview', exact: true }).click();
+    await expect.poll(peak).toBeGreaterThan(originalPeak);
+});
+
+test('History can change the time of a rate-only pellet', async ({ page, context }) => {
+    const pellet = {
+        id: 'rate-only-pellet',
+        route: 'pellet',
+        ester: 'T',
+        doseMG: 0,
+        timeH: Date.parse('2026-03-04T06:00:00Z') / 3600000,
+        extras: { releaseRateUGPerDay: 500, patchWearH: 2400 },
+    };
+    await page.clock.setFixedTime(new Date('2026-03-04T12:15:00Z'));
+    await seedStorage(context, baseStorage({ 'hrt-mode': 'transmasc', 'hrt-masc-events': JSON.stringify([pellet]) }));
+    await gotoApp(page);
+    await page.getByRole('button', { name: 'History', exact: true }).click();
+    const row = page.locator('[data-event-id="rate-only-pellet"]');
+    await row.getByRole('button', { expanded: false }).click();
+    await row.getByRole('button', { name: /^Time / }).click();
+    await row.getByRole('textbox', { name: 'Min', exact: true }).fill('15');
+    await row.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect
+        .poll(() => readStorage(page, 'hrt-masc-events'))
+        .toMatchObject([{ ...pellet, timeH: pellet.timeH + 0.25 }]);
+});
+
+for (const [route, ester] of [
+    ['sc', 'TE'],
+    ['pellet', 'TC'],
+] as const) {
+    test(`History preserves a recorded ${ester} ester when changing a ${route} dose`, async ({ page, context }) => {
+        const record = {
+            id: 'saved-testosterone',
+            route,
+            ester,
+            doseMG: 50,
+            timeH: Date.now() / 3600000 - 4,
+            extras: {},
+        };
+        await seedStorage(
+            context,
+            baseStorage({ 'hrt-mode': 'transmasc', 'hrt-masc-events': JSON.stringify([record]) }),
+        );
+        await gotoApp(page);
+        const chart = page.getByRole('heading', { name: 'Hormone level timeline', exact: true });
+        await expect(chart).toBeVisible();
+        await page.getByRole('button', { name: 'History', exact: true }).click();
+        const row = page.locator('[data-event-id="saved-testosterone"]');
+        await row.getByRole('button', { expanded: false }).click();
+        await row.getByRole('textbox', { name: 'Dose (mg)', exact: true }).fill('60');
+        await row.getByRole('button', { name: 'Save', exact: true }).click();
+        await expect.poll(() => readStorage(page, 'hrt-masc-events')).toMatchObject([{ ...record, doseMG: 60 }]);
+        await page.getByRole('button', { name: 'Overview', exact: true }).click();
+        await expect(chart).toBeVisible();
+    });
+}
+
+test('entering a custom interval keeps the focused field in place on a narrow phone', async ({ page, context }) => {
+    await page.setViewportSize({ width: 320, height: 700 });
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await seedStorage(context, baseStorage());
+    await gotoApp(page);
+    await page.getByRole('button', { name: 'Medication plan', exact: true }).first().click();
+    const wizard = page.getByRole('region', { name: 'Add a drug', exact: true });
+    const next = wizard.getByRole('button', { name: 'Next', exact: true });
+    await wizard.getByRole('button', { name: 'Nasal spray', exact: true }).click();
+    await next.click();
+    await wizard.getByRole('spinbutton', { name: 'How much each time?', exact: true }).fill('1.25');
+    await next.click();
+    await wizard.getByRole('button', { name: /^Custom interval/ }).click();
+    const days = wizard.getByRole('spinbutton', { name: 'Days between doses', exact: true });
+    const times = wizard.getByRole('switch', { name: 'Set dose times', exact: true });
+    await days.scrollIntoViewIfNeeded();
+    await days.focus();
+    const offset = () =>
+        days.evaluate(
+            input => input.getBoundingClientRect().top - input.closest('section')!.getBoundingClientRect().top,
+        );
+    const before = await offset();
+    await days.fill('4');
+    await expect(times).toBeEnabled();
+    expect(Math.abs((await offset()) - before)).toBeLessThan(2);
+    await expect(days).toBeFocused();
+    const dividerWidth = await times.evaluate(button =>
+        parseFloat(getComputedStyle(button.closest('fieldset')!).borderTopWidth),
+    );
+    expect(dividerWidth).toBeGreaterThan(0);
 });

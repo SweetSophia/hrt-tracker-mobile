@@ -21,6 +21,35 @@ test('Overview keeps the modeled curve when another logged dose has no model', a
     await expect(page.getByText('Estradiol pg/mL', { exact: true })).toHaveCount(0);
 });
 
+test('Overview keeps estradiol lab measurements off the cyproterone axis', async ({ page, context }) => {
+    const timeH = nowHours() - 3;
+    await seedStorage(
+        context,
+        baseStorage({
+            'hrt-events': JSON.stringify([
+                { id: 'excluded-estradiol', ester: 'E2', route: 'nasal', doseMG: 1.25, timeH, extras: {} },
+                { id: 'modeled-cpa', ester: 'CPA', route: 'oral', doseMG: 12.5, timeH, extras: {} },
+            ]),
+            'hrt-lab-results': JSON.stringify([
+                { id: 'estradiol-lab', unit: 'pg/ml', concValue: 180, timeH: timeH + 1 },
+            ]),
+        }),
+    );
+    await page.goto('/');
+    await expect(page.getByText('CPA ng/mL', { exact: true })).toBeVisible();
+    const chart = page.locator('svg').filter({ has: page.locator('.chart-sweep') });
+    await expect(chart).toBeVisible();
+    await expect(chart.locator('g.chart-mark rect[transform^="rotate(45 "]')).toHaveCount(0);
+    const ticks = await chart.locator('text').evaluateAll(labels =>
+        labels
+            .map(label => label.textContent ?? '')
+            .filter(label => /^\d+(?:\.\d+)?$/.test(label))
+            .map(Number),
+    );
+    expect(ticks.length).toBeGreaterThan(0);
+    expect(Math.max(...ticks)).toBeLessThan(180);
+});
+
 for (const includeCPA of [false, true]) {
     test(`an orphaned patch removal supplies no estradiol curve${includeCPA ? ' alongside cyproterone' : ''}`, async ({
         page,

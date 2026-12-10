@@ -1,7 +1,7 @@
 import { Ester, Route } from '../types';
 import type { DoseEvent, PKParams } from '../types';
-import { CorePK, T_ESTERS, isPlausibleBirthYear, isUnmodelledDrug } from '../constants';
-import { resolveParams } from '../dispatch';
+import { CorePK, isPlausibleBirthYear, isUnmodelledDrug } from '../constants';
+import { hasDefaultHormoneDose, resolveParams } from '../dispatch';
 import { PrecomputedEventModel, computeMaxLifetimeH } from '../shared/eventModel';
 import { getActivePKParams, setActivePKParams } from '../shared/activeParams';
 
@@ -30,13 +30,7 @@ export function e2Routes(events: DoseEvent[]): Route[] {
 }
 
 function isE2Event(e: DoseEvent): boolean {
-    return (
-        e.route !== Route.patchRemove &&
-        !isUnmodelledDrug(e.ester) &&
-        e.ester !== Ester.CPA &&
-        e.ester !== Ester.BICA &&
-        !T_ESTERS.has(e.ester)
-    );
+    return hasDefaultHormoneDose(e, 'E2');
 }
 
 /**

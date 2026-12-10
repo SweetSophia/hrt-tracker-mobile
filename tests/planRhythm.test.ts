@@ -18,6 +18,8 @@ import {
     planStatus,
     normalizePlanItem,
     parseFrequency,
+    UNSET_RHYTHM,
+    usualFor,
     type PlanItem,
 } from '../src/utils/plan';
 import { planToCalendar } from '../src/utils/planCalendar';
@@ -77,6 +79,15 @@ describe('custom plan rhythms', () => {
         expect(customSeed('e3.5')).toBe('e3.5');
         expect(customSeed('d3')).toBe('d3');
         expect(customSeed('d1')).toBe('e4');
+        expect(customSeed(UNSET_RHYTHM)).toBe(UNSET_RHYTHM);
+    });
+
+    it.each([
+        [Route.nasal, Ester.E2],
+        [Route.sc, Ester.TE],
+        [Route.pellet, Ester.T],
+    ])('requires an explicit dose and interval for %s', (route, ester) => {
+        expect(usualFor(route, ester)).toEqual({ dose: '', freq: UNSET_RHYTHM });
     });
 
     it('no longer accepts an endless rhythm from storage', () => {

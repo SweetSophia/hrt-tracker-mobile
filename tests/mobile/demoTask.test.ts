@@ -14,8 +14,8 @@ afterEach(() => {
     vi.unstubAllGlobals();
     engine.applyPKOverrides(null);
 });
-// The source commit pins the inputs. The model commit records the reviewed
-// upstream engine that produced the digests and sampled readouts.
+// The source and model commits pin the original inputs and projections.
+// The subcutaneous fixtures cover the three modeled esters in the sandbox catalog.
 it.each(golden.cases)('$name matches the complete rendered projection', fixture => {
     const input = structuredClone(fixture.task) as DemoTaskInput;
     const result = executeDemoTask(input, new DemoProjectionCache());

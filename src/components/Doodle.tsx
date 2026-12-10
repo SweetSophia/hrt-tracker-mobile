@@ -46,7 +46,7 @@ export type DoodleName =
     | 'person'
     | 'report';
 
-const DRAWINGS: Partial<Record<DoodleName, React.ReactNode>> = {
+const DRAWINGS: Record<DoodleName, React.ReactNode> = {
     // A syringe drawn with volume, needle down to the left: a plump barrel
     // with the dose in it, its underside a shade deeper and a glint along its
     // top, the rubber stopper, the plunger through the flange to a thumb rest
@@ -90,6 +90,51 @@ const DRAWINGS: Partial<Record<DoodleName, React.ReactNode>> = {
                 />
             </g>
         </>
+    ),
+    // A pump bottle with a narrow nozzle and a spray at its tip.
+    [Route.nasal]: (
+        <>
+            <path
+                className={WASH}
+                d="M14.2 16.8 C 16.1 16.4, 22.3 16.9, 24.5 16.6 C 26.6 16.5, 28.1 18.2, 27.9 20.5 L27.7 30.1 C 27.8 32.7, 26.2 34, 24 33.9 C 21 33.7, 17.4 34, 14.3 33.9 C 11.9 33.9, 10.6 32.4, 10.7 30.3 L10.8 21 C 10.8 18.2, 12.1 17, 14.2 16.8 Z"
+            />
+            <Line d="M15.9 16.6 L16 10.9 C 15.9 8.9, 17.2 7.7, 19.1 7.8 L24.4 7.8 L24.5 10.4 L20.8 10.4 L20.7 16.5" />
+            <Line d="M14.1 23.3 C 17.4 23.1, 21 23.4, 24.9 23.2" w={1.4} />
+            <Line d="M28.7 6.8 L31.9 5.3 M29.2 9.9 L33.1 10.5" w={1.4} />
+        </>
+    ),
+    // A short needle beneath the top line of the skin.
+    [Route.sc]: (
+        <>
+            <Line d="M5.2 26.6 C 11 25.9, 17.2 26.7, 23.5 26.2 C 27.4 25.9, 31.7 26.4, 35 26" />
+            <Line d="M6.8 32.1 C 14.5 31.7, 20.6 32.2, 27.7 31.7" w={1.4} />
+            <g transform="translate(23.5 15.7) rotate(-52)">
+                <path
+                    className={WASH}
+                    d="M-7.4 -3.4 C -4.4 -3.6, -0.5 -3.2, 4.4 -3.4 L4.5 3.4 C 0.6 3.1, -3.9 3.6, -7.3 3.4 C -9 2, -9 0, -8.5 -1.7 C -8.3 -2.6, -7.9 -3.2, -7.4 -3.4 Z"
+                />
+                <Line d="M4.6 -5.3 L4.6 5.2 M4.8 0 L9.3 0 M9.4 -3.6 L9.4 3.5" w={1.6} />
+                <Line d="M-8.8 0 L-16.5 0 M-4.9 -3.3 L-4.9 -1.4 M-1.6 -3.3 L-1.6 -1.6" w={1.4} />
+            </g>
+        </>
+    ),
+    // Three small cylindrical pellets with a stroke across each rounded end.
+    [Route.pellet]: (
+        <g transform="rotate(-27 20 20)">
+            <path
+                className={WASH}
+                d="M8.6 10.7 C 10.3 10.1, 12.5 10.3, 14.2 10.5 L14.4 24.2 C 14.3 26.1, 8.8 26.4, 8.7 24.4 Z"
+            />
+            <path
+                className={WASH}
+                d="M17.3 14.1 C 19 13.6, 21.3 13.7, 23 14 L23.1 28.1 C 23 30, 17.7 30.1, 17.4 28.4 Z"
+            />
+            <path
+                className={WASH}
+                d="M26.1 10.4 C 27.7 9.9, 29.8 10, 31.5 10.3 L31.7 23.6 C 31.6 25.5, 26.3 25.8, 26.2 24 Z"
+            />
+            <Line d="M8.8 11.6 Q11.6 13 14 11.6 M17.5 15 Q20.2 16.4 22.9 15 M26.3 11.3 Q28.8 12.6 31.4 11.2" w={1.3} />
+        </g>
     ),
     // DoseDoodle's capsule, brought down to this size.
     [Route.oral]: (
