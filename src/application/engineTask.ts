@@ -1,11 +1,11 @@
 import {
     applyPKOverrides,
-    computeCalibration,
     getActivePKParams,
     isPlausibleBirthYear,
     isPlausibleBodyWeightKG,
     runSimulation,
 } from '../domain/engine';
+import { fitCalibration } from '../domain/calibration';
 import type { EngineInput, EngineOutput } from './engineProtocol';
 import { projectEngineScreen } from './engineScreen';
 import type { EngineTaskCache } from './engineTaskCache';
@@ -42,17 +42,17 @@ export function executeEngineTask(input: EngineInput, cache?: EngineTaskCache): 
         const simulation = prepared
             ? prepared.simulation
             : runSimulation(input.events, input.weightKG, input.birthYear);
-        const fitted = prepared
-            ? prepared.calibration
-            : computeCalibration(
-                  simulation,
-                  input.events,
-                  input.weightKG,
-                  input.labs,
-                  input.calibrationMethod,
-                  input.historyMode,
-                  input.birthYear,
-              );
+        const { calibration: fitted, projectFactors } =
+            prepared ??
+            fitCalibration(
+                simulation,
+                input.events,
+                input.weightKG,
+                input.labs,
+                input.calibrationMethod,
+                input.historyMode,
+                input.birthYear,
+            );
         const { factorFn, factorSdFn, ...calibration } = fitted;
         return {
             simulation,
@@ -60,7 +60,9 @@ export function executeEngineTask(input: EngineInput, cache?: EngineTaskCache): 
             sampleTimesH: [...input.sampleTimesH],
             factors: input.sampleTimesH.map(factorFn),
             factorSDs: factorSdFn ? input.sampleTimesH.map(factorSdFn) : null,
-            ...(input.screen ? { screen: projectEngineScreen(input, simulation, fitted, cache?.screen) } : {}),
+            ...(input.screen
+                ? { screen: projectEngineScreen(input, simulation, fitted, cache?.screen, projectFactors) }
+                : {}),
         };
     } catch {
         throw new Error('Model computation failed.');

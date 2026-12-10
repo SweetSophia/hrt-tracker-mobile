@@ -65,12 +65,14 @@ function validOutput(value: unknown, input: EngineInput): value is EngineOutput 
     const screen = value.screen;
     if (!object(screen) || screen.nowMs !== input.screen.nowMs || !validSimulation(screen.simulationAhead))
         return false;
+    const ahead = screen.simulationAhead as EngineOutput['simulation'];
+    if (
+        screen.predictionFactors !== undefined &&
+        (!ahead || !finiteArray(screen.predictionFactors, ahead.timeH.length))
+    )
+        return false;
     // Only consume the typed shapes after checking their complete numeric arrays.
-    const expected = screenSampleTimes(
-        input,
-        value.simulation as EngineOutput['simulation'],
-        screen.simulationAhead as EngineOutput['simulation'],
-    );
+    const expected = screenSampleTimes(input, value.simulation as EngineOutput['simulation'], ahead);
     if (
         !finiteArray(screen.sampleTimesH, expected.length) ||
         screen.sampleTimesH.some((time, i) => time !== expected[i]) ||

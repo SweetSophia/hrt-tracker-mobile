@@ -1,9 +1,15 @@
 import { afterEach, expect, it, vi } from 'vitest';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { screenModelView, type AppModelView } from '../../src/application/appModelView';
 import { projectEngineScreen, type EngineScreenCache } from '../../src/application/engineScreen';
 import { screenSampleTimes } from '../../src/application/engineScreenSamples';
 import type { EngineInput } from '../../src/application/engineProtocol';
+import { executeEngineTask } from '../../src/application/engineTask';
+import { EngineTaskCache } from '../../src/application/engineTaskCache';
 import { defaultModelEvents } from '../../src/domain/dispatch';
 import * as engine from '../../src/domain/engine';
+import { useWebAppModel } from '../../src/hooks/useWebAppModel';
 import { regimensFromPlan } from '../../src/utils/plan';
 import { localPlanDay } from '../../src/utils/planOccurrences';
 import { detectRegimens, dosesAhead } from '../../src/utils/regimen';
@@ -110,6 +116,130 @@ it('projects a weekly plan beyond the end of an old dose baseline', () => {
     const result = projectEngineScreen(request, baseline, fit());
     expect(result.simulationAhead).not.toBeNull();
     expect(Math.max(...result.simulationAhead!.concPGmL_E2)).toBeGreaterThan(0);
+});
+function fittedProjection(method: engine.CalibrationMethod, switchRoute = false) {
+    const timeH = NOW_H - 30 * 24;
+    const dose = { ...fixtureCases.injection[0], timeH };
+    const request = input([dose]);
+    request.calibrationMethod = method;
+    const pk = engine.getActivePKParams();
+    const personalParams = {
+        ...pk,
+        e2_kClear: pk.e2_kClear * 1.6,
+        e2_kClearInj: pk.e2_kClearInj * 1.6,
+    };
+    const personal = frozen(() => engine.runSimulationWithParams(request.events, 70, personalParams))!;
+    request.labs = [12, 72, 152].map((offset, index) => {
+        const h = timeH + offset;
+        return {
+            id: `synthetic-lab-${index}`,
+            timeH: h,
+            concValue: engine.interpolateConcentration_E2(personal, h)!,
+            unit: 'pg/ml',
+        };
+    });
+    const firstDay = localPlanDay((NOW_H + 3 * 24) * 3_600_000);
+    const { route, ester, doseMG, extras } = switchRoute
+        ? { route: engine.Route.sublingual, ester: engine.Ester.E2, doseMG: 2, extras: {} }
+        : dose;
+    const regimens = regimensFromPlan(
+        [
+            {
+                id: 'weekly',
+                route,
+                ester,
+                doseMG,
+                extras,
+                everyDays: 7,
+                timesPerDay: 1,
+                schedule: [{ everyDays: 7, timesPerDay: 1, effectiveOn: firstDay, firstDay, clockTimes: ['08:00'] }],
+            },
+        ],
+        request.events,
+        NOW_H,
+    );
+    request.screen!.regimens = regimens;
+    return { request, regimens, pk };
+}
+
+it.each(['mipd', 'ekf'] as const)('uses the fitted %s clearance for future doses on web and mobile', method => {
+    const { request, regimens, pk } = fittedProjection(method);
+    const cache = new EngineTaskCache();
+    const output = executeEngineTask(request, cache);
+    const mobile = screenModelView(output);
+    let web: AppModelView | undefined;
+    function ReadWebModel() {
+        web = useWebAppModel({
+            ...request,
+            scope: { backend: 'offline', owner: 'local', mode: 'transfem' },
+            regimens,
+            withPrediction: true,
+        });
+        return null;
+    }
+    frozen(() => renderToStaticMarkup(createElement(ReadWebModel)));
+
+    expect(mobile.calibration.kMul).toBeGreaterThan(1.15);
+    const projectedDoses = dosesAhead(regimens, NOW_H, NOW_H + 14 * 24);
+    const { kMul, scale } = mobile.calibration;
+    const combined = [...request.events, ...projectedDoses];
+    const labH = request.labs.at(-1)!.timeH;
+    for (const model of [mobile, web!]) {
+        const projection = model.simulationAhead!;
+        const i = projection.timeH.findIndex(h => h >= projectedDoses[0].timeH + 48);
+        const sampleH = projection.timeH[i];
+        const reference = engine.runSimulationWithParams(
+            combined,
+            70,
+            { ...pk, e2_kClear: pk.e2_kClear * kMul, e2_kClearInj: pk.e2_kClearInj * kMul },
+            null,
+            { sampleTimesH: [sampleH] },
+        )!;
+        const actual =
+            projection.concPGmL_E2[i] * (model.predictionFactors?.[i] ?? model.calibration.factorFn(sampleH));
+        const expected = reference.concPGmL_E2[0] * scale;
+        expect(Math.abs(actual / expected - 1)).toBeLessThan(0.02);
+        expect(model.calibration.factorFn(labH)).toBeCloseTo(mobile.calibration.factorFn(labH), 10);
+    }
+    const tick = executeEngineTask(
+        { ...request, screen: { ...request.screen!, nowMs: request.screen!.nowMs + 60_000 } },
+        cache,
+    );
+    expect(tick.screen!.simulationAhead).toBe(output.screen!.simulationAhead);
+    expect(tick.screen!.predictionFactors).toBe(output.screen!.predictionFactors);
+
+    const updatedLabs = request.labs.map(lab => ({ ...lab, concValue: lab.concValue * 1.15 }));
+    const edited = executeEngineTask({ ...request, labs: updatedLabs }, cache);
+    expect(edited.screen!.simulationAhead).toBe(output.screen!.simulationAhead);
+    expect(edited.screen!.predictionFactors).not.toEqual(output.screen!.predictionFactors);
+});
+it('projects the Full Bayes fit on the combined schedule using the same evidence', () => {
+    const { request, regimens } = fittedProjection('bayes');
+    const { calibration, screen } = executeEngineTask(request);
+    const projection = screen!.simulationAhead!;
+    const future = dosesAhead(regimens, NOW_H, NOW_H + 14 * 24);
+    const combined = [...request.events, ...future];
+    const reference = frozen(() => {
+        const sim = engine.runSimulation(combined, 70)!;
+        return engine.computeCalibration(sim, combined, 70, request.labs, 'bayes', request.historyMode);
+    });
+    const i = projection.timeH.findIndex(h => h >= future[0].timeH + 48);
+    const h = projection.timeH[i];
+
+    expect(calibration.kMul).toBeGreaterThan(1.15);
+    expect(screen!.predictionFactors?.[i]).toBeCloseTo(reference.factorFn(h), 2);
+});
+it('includes a newly planned route in the Personal PK projection', () => {
+    const { request, regimens } = fittedProjection('mcmc', true);
+    const { simulation, screen } = executeEngineTask(request);
+    const projection = screen!.simulationAhead!;
+    const future = dosesAhead(regimens, NOW_H, NOW_H + 14 * 24);
+    const i = projection.timeH.findIndex(h => h >= future[0].timeH + 1);
+    const h = projection.timeH[i];
+
+    expect(engine.interpolateConcentration_E2(simulation!, h)).toBeLessThan(1);
+    expect(projection.concPGmL_E2[i]).toBeGreaterThan(10);
+    expect(screen!.predictionFactors?.[i]).toBeGreaterThan(0.1);
 });
 it('keeps an active older pellet in the curve before the next injection', () => {
     const pellet = {

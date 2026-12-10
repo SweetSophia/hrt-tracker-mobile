@@ -267,6 +267,7 @@ const ResultChart = ({
     sim,
     showAhead = false,
     ahead = null,
+    predictionFactors,
     aheadBasis = 'none',
     events,
     labResults = [],
@@ -284,6 +285,8 @@ const ResultChart = ({
     showAhead?: boolean;
     /** `sim` run on with the doses `aheadBasis` expects; drawn in its place after "now". */
     ahead?: SimulationResult | null;
+    /** Fitted E2 factors for the samples on the combined schedule. */
+    predictionFactors?: number[];
     aheadBasis?: AheadBasis;
     events: DoseEvent[];
     labResults?: LabResult[];
@@ -404,7 +407,10 @@ const ResultChart = ({
             if (isTransmasc) return { t: time, p: src.concNGdL_T?.[i] ?? 0, s: null, f };
             const cpa = loggedCPA || projected ? (src.concPGmL_CPA[i] ?? 0) : null;
             if (primaryIsCPA) return { t: time, p: cpa, s: null, f };
-            const e2 = loggedE2 || projected ? src.concPGmL_E2[i] * calibrationFn(h) : null;
+            const e2 =
+                loggedE2 || projected
+                    ? src.concPGmL_E2[i] * (projected ? (predictionFactors?.[i] ?? calibrationFn(h)) : calibrationFn(h))
+                    : null;
             return { t: time, p: e2, s: hasSecondary ? cpa : null, f };
         };
         const out: Pt[] = [];
@@ -428,6 +434,7 @@ const ResultChart = ({
         loggedCPA,
         loggedE2,
         nowH,
+        predictionFactors,
         primaryIsCPA,
         projection,
         showAhead,

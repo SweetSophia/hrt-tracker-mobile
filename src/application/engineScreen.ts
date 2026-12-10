@@ -1,12 +1,17 @@
 import { runSimulation } from '../domain/engine';
 import type { CalibrationResult, SimulationResult } from '../domain/engine';
+import type { ProjectCalibrationFactors } from '../domain/calibration/types';
 import { dosesAhead, overviewPredictionEndH, PROJECTION_HISTORY_H } from '../utils/regimen';
 import type { EngineInput, EngineScreenOutput } from './engineProtocol';
 import { screenSampleTimes } from './engineScreenSamples';
 import { predictionDoseKey } from './predictionDoseKey';
 
 export interface EngineScreenCache {
-    prediction?: { key: string; simulation: SimulationResult | null };
+    prediction?: {
+        key: string;
+        simulation: SimulationResult | null;
+        fit?: { project: ProjectCalibrationFactors; factors: number[] };
+    };
 }
 
 /** Caller owns the active PK parameters and baseline clock for this worker turn. */
@@ -15,11 +20,13 @@ export function projectEngineScreen(
     simulation: SimulationResult | null,
     calibration: CalibrationResult,
     cache?: EngineScreenCache,
+    projectFactors?: ProjectCalibrationFactors,
 ): EngineScreenOutput {
     if (typeof document !== 'undefined') throw new Error('Model tasks require a worker.');
     const screen = input.screen;
     if (!screen) throw new Error('Invalid model screen.');
     let simulationAhead: SimulationResult | null = null;
+    let predictionFactors: number[] | undefined;
     if (screen.regimens) {
         const nowH = screen.nowMs / 3_600_000;
         const doses = dosesAhead(screen.regimens, nowH, overviewPredictionEndH(nowH, simulation));
@@ -33,26 +40,36 @@ export function projectEngineScreen(
                 input.nowMs,
                 dosesKey,
             ]);
-            if (cache?.prediction?.key === key) simulationAhead = cache.prediction.simulation;
-            else {
+            const schedule = [...input.events, ...doses];
+            let prediction = cache?.prediction;
+            if (prediction?.key !== key) {
                 const historyStartH = Math.min(...doses.map(e => e.timeH)) - PROJECTION_HISTORY_H;
                 const clock = Date.now;
                 try {
                     Date.now = () => screen.nowMs;
-                    simulationAhead = runSimulation([...input.events, ...doses], input.weightKG, input.birthYear, {
-                        historyStartH,
-                    });
+                    prediction = {
+                        key,
+                        simulation: runSimulation(schedule, input.weightKG, input.birthYear, { historyStartH }),
+                    };
                 } finally {
                     Date.now = clock;
                 }
-                if (cache) cache.prediction = { key, simulation: simulationAhead };
+                if (cache) cache.prediction = prediction;
             }
+            simulationAhead = prediction.simulation;
+            if (simulationAhead && projectFactors) {
+                if (prediction.fit?.project !== projectFactors) {
+                    prediction.fit = { project: projectFactors, factors: projectFactors(simulationAhead, schedule) };
+                }
+                predictionFactors = prediction.fit.factors;
+            } else prediction.fit = undefined;
         } else if (cache) cache.prediction = undefined;
     } else if (cache) cache.prediction = undefined;
     const sampleTimesH = screenSampleTimes(input, simulation, simulationAhead);
     return {
         nowMs: screen.nowMs,
         simulationAhead,
+        ...(predictionFactors ? { predictionFactors } : {}),
         sampleTimesH,
         factors: sampleTimesH.map(calibration.factorFn),
         factorSDs: calibration.factorSdFn ? sampleTimesH.map(calibration.factorSdFn) : null,

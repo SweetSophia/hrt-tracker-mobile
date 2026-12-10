@@ -18,6 +18,8 @@ export interface EngineScreenRequest {
 export interface EngineScreenOutput {
     nowMs: number;
     simulationAhead: SimulationResult | null;
+    /** Fitted E2 factors aligned to the projected simulation grid. */
+    predictionFactors?: number[];
     sampleTimesH: number[];
     factors: number[];
     factorSDs: number[] | null;

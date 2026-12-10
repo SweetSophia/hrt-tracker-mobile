@@ -194,6 +194,7 @@ const AppContent = ({ session }: { session: UiSession }) => {
         currentT,
         currentStatus,
         simulationAhead,
+        predictionFactors,
         groupedEvents,
         addEvents,
         updateEvent,
@@ -1230,6 +1231,7 @@ const AppContent = ({ session }: { session: UiSession }) => {
                                 events={events}
                                 simulation={simulation}
                                 simulationAhead={simulationAhead}
+                                predictionFactors={predictionFactors}
                                 showPrediction={showPrediction}
                                 labResults={labResults}
                                 onEditEvent={handleEditEvent}

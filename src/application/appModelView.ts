@@ -4,6 +4,7 @@ import type { EngineOutput } from './engineProtocol';
 export interface AppModelView {
     simulation: SimulationResult | null;
     simulationAhead: SimulationResult | null;
+    predictionFactors?: number[];
     calibration: CalibrationResult;
     /** Mobile screen readout time, independent of the simulation grid clock. */
     modelNowMs?: number;
@@ -18,7 +19,11 @@ export function screenModelView(output: EngineOutput): AppModelView {
         !Number.isSafeInteger(screen.nowMs) ||
         screen.nowMs <= 0 ||
         screen.sampleTimesH.length !== screen.factors.length ||
-        (screen.factorSDs !== null && screen.factorSDs.length !== screen.sampleTimesH.length)
+        (screen.factorSDs !== null && screen.factorSDs.length !== screen.sampleTimesH.length) ||
+        (screen.predictionFactors !== undefined &&
+            (!Array.isArray(screen.predictionFactors) ||
+                screen.predictionFactors.length !== screen.simulationAhead?.timeH.length ||
+                screen.predictionFactors.some(factor => !Number.isFinite(factor))))
     )
         throw invalid();
     const factors = new Map<number, number>();
@@ -43,6 +48,7 @@ export function screenModelView(output: EngineOutput): AppModelView {
     return {
         simulation: output.simulation,
         simulationAhead: screen.simulationAhead,
+        ...(screen.predictionFactors ? { predictionFactors: screen.predictionFactors } : {}),
         modelNowMs: screen.nowMs,
         calibration: {
             ...output.calibration,

@@ -150,6 +150,7 @@ export const useAppData = (showDialog: ShowDialog, { withPrediction = false }: {
     const {
         simulation,
         simulationAhead,
+        predictionFactors,
         calibration,
         modelStatus,
         retryModel,
@@ -572,6 +573,7 @@ export const useAppData = (showDialog: ShowDialog, { withPrediction = false }: {
         currentT,
         currentStatus,
         simulationAhead,
+        predictionFactors,
         groupedEvents,
         addEvents,
         updateEvent,

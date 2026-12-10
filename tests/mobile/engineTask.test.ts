@@ -1,6 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { executeEngineTask } from '../../src/application/engineTask';
 import type { EngineInput } from '../../src/application/engineProtocol';
+import * as calibration from '../../src/domain/calibration';
 import * as engine from '../../src/domain/engine';
 import { fixtureCases, NOW_H, frozen } from '../../mobile/probe/reference';
 const input = (events = fixtureCases.injection): EngineInput => ({
@@ -71,7 +72,7 @@ it('restores process parameters and clock after success and an engine failure', 
     executeEngineTask({ ...input(), pkParams: { ...engine.DEFAULT_PK_PARAMS, e2_oral_bio: 0.08 } });
     expect(engine.getActivePKParams()).toEqual(before);
     expect(Date.now).toBe(clock);
-    vi.spyOn(engine, 'computeCalibration').mockImplementationOnce(() => {
+    vi.spyOn(calibration, 'fitCalibration').mockImplementationOnce(() => {
         throw new Error('synthetic sensitive payload');
     });
     expect(() => executeEngineTask(input())).toThrow('Model computation failed.');

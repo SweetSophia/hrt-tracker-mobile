@@ -2,6 +2,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { EngineTaskCache } from '../../src/application/engineTaskCache';
 import { executeEngineTask } from '../../src/application/engineTask';
 import type { EngineInput } from '../../src/application/engineProtocol';
+import * as calibration from '../../src/domain/calibration';
 import * as engine from '../../src/domain/engine';
 import { fixtureCases, NOW_H } from '../../mobile/probe/reference';
 
@@ -24,7 +25,7 @@ afterEach(() => {
 it('reuses the baseline and fitted closure for readout ticks, and invalidates each dependency', () => {
     const cache = new EngineTaskCache();
     const simulate = vi.spyOn(engine, 'runSimulation');
-    const calibrate = vi.spyOn(engine, 'computeCalibration');
+    const calibrate = vi.spyOn(calibration, 'fitCalibration');
     const request = input();
     const first = executeEngineTask(request, cache);
     const tick = executeEngineTask(
