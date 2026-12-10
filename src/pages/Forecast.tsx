@@ -293,7 +293,7 @@ const Forecast: React.FC<ForecastProps> = ({
         // eslint-disable-next-line react-hooks/exhaustive-deps
         [inputsKey, samplingHour],
     );
-    const { current, results, busy, failed, retry } = useForecastProjection(
+    const { current, results, forecastNowH, busy, failed, retry } = useForecastProjection(
         request,
         inputsKey,
         modelStatus,
@@ -374,8 +374,8 @@ const Forecast: React.FC<ForecastProps> = ({
         if (!sc) return '';
         if (sc.steadyAfterH === null) return fill(t('forecast.steady_beyond'), { n: horizonWeeks });
         const atH = sc.steadyFromH + sc.steadyAfterH;
-        if (atH <= nowH) return t('forecast.steady_now');
-        return fill(t('forecast.steady_week'), { n: Math.max(1, Math.ceil((atH - nowH) / 168)) });
+        if (atH <= forecastNowH) return t('forecast.steady_now');
+        return fill(t('forecast.steady_week'), { n: Math.max(1, Math.ceil((atH - forecastNowH) / 168)) });
     };
     const statCell = (sc: Scenario | null, key: 'trough' | 'peak' | 'average' | 'inRange') => {
         if (!sc) return <span className={`${cell} ${muted}`}>…</span>;
@@ -588,7 +588,7 @@ const Forecast: React.FC<ForecastProps> = ({
                         lines={lines}
                         band={results[active.id]?.band ?? null}
                         bandLabel={`${planName(activeIndex)} ${t('forecast.legend.band')}`}
-                        nowH={nowH}
+                        nowH={forecastNowH}
                         horizonH={horizonH}
                         target={target}
                         unit={unit}

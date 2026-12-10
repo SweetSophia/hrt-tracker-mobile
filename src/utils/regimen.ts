@@ -746,24 +746,37 @@ function ongoingCadenceStartH(r: Regimen, events: DoseEvent[], nowH: number): nu
 export function forecastScheduleKey(input: ForecastInput, regimens: Regimen[], plans: (PlanSpec | null)[]): string {
     const { events, nowH, horizonH, isTransmasc } = input;
     const endH = nowH + horizonH;
-    const main = mainOf(regimens, isTransmasc ? 'T' : 'E2');
+    const target = isTransmasc ? 'T' : 'E2';
+    const main = mainOf(regimens, target);
     const cadence = main ? ongoingCadenceStartH(main, events, nowH) : undefined;
     const schedules = regimens.map(r => {
         const { nextH: _nextH, ...regimen } = r;
         const synthetic = isSyntheticStart(r, r.lastH);
         const record = synthetic ? { ...regimen, lastH: null, sinceH: null } : regimen;
+        const projectedTimes = continuation(r, endH, nowH).map(event => event.timeH);
         if (synthetic && !r.scheduledH.length) {
-            // A new untimed course starts relative to the forecast clock. Only
-            // fixed appointments can change its schedule within a sampling hour.
+            // Untimed doses move with the clock. Track how many fall before
+            // each fixed boundary, and keep exact times for clock appointments.
             const timing = r.planSchedule;
             const slots = timing
                 ? planClockSlotsBetween(timing.revisions, nowH * 3600000, endH * 3600000)
                       .filter(slot => !timing.handled.includes(slot.slot))
                       .map(slot => slot.ms / 3600000)
                 : [];
-            return [record, slots];
+            const boundaries = timing?.revisions.map(revision => planDayStartH(revision.effectiveOn)) ?? [];
+            if (hormoneOf(r.ester) === target) {
+                for (const plan of plans) {
+                    if (plan?.replace) boundaries.push(plan.startH);
+                }
+            }
+            return [
+                record,
+                slots,
+                projectedTimes.length,
+                boundaries.map(h => projectedTimes.filter(time => time < h).length),
+            ];
         }
-        return [record, continuation(r, endH, nowH).map(event => event.timeH)];
+        return [record, projectedTimes];
     });
     const planEnds = plans.map(plan => (plan ? Math.max(-1, Math.floor((endH - plan.startH) / plan.intervalH)) : null));
     return JSON.stringify([schedules, cadence, planEnds]);

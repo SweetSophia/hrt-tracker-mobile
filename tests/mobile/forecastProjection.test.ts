@@ -210,6 +210,31 @@ it('does not use pre-lapse cycles to mark a falling pellet forecast or a restart
     expect(results.restart?.steadyAfterH).toBeNull();
     expect(results.restart?.steadyFromH).toBe(NOW_H + 24);
 });
+it('invalidates an untimed synthetic forecast when a dose moves past a replacement within the hour', () => {
+    const r = request();
+    const plan = {
+        ...r.plans[0].spec!,
+        route: engine.Route.injection,
+        ester: engine.Ester.EV,
+        intervalH: 7 * 24,
+        startH: NOW_H + 24.5,
+    };
+    const current = {
+        id: 'untimed-oral',
+        route: engine.Route.oral,
+        ester: engine.Ester.E2,
+        doseMG: 2,
+        everyDays: 1,
+        timesPerDay: 1,
+        extras: {},
+    };
+    const keyAt = (nowH: number) => {
+        const input = { ...r.input, events: [], nowH };
+        return regimen.forecastScheduleKey(input, regimensFromPlan([current], [], nowH), [plan]);
+    };
+    expect(keyAt(NOW_H + 0.49)).toBe(keyAt(NOW_H + 0.47));
+    expect(keyAt(NOW_H + 0.51)).not.toBe(keyAt(NOW_H + 0.49));
+});
 it('uses actual clock-slot logs to decide whether a timed pellet cadence is still steady', () => {
     const r = request();
     const everyDays = 70;

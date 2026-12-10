@@ -26,6 +26,7 @@ export function useForecastProjection(
         | (ForecastProjection & {
               key: string;
               inputsKey: string;
+              nowH: number;
               attempt: number;
               compute?: ForecastCompute;
               failed?: boolean;
@@ -40,15 +41,15 @@ export function useForecastProjection(
         let active = true;
         const abort = new AbortController();
         const timer = window.setTimeout(async () => {
+            const batch = { key, inputsKey, nowH: request.input.nowH, attempt, compute };
             try {
                 if (requiresWorker && !compute) throw new Error('Forecast worker unavailable.');
                 const projection = compute
                     ? await compute(request, { signal: abort.signal })
                     : projectForecast(request, cache.current);
-                if (active) setPublished({ ...projection, key, inputsKey, attempt, compute });
+                if (active) setPublished({ ...projection, ...batch });
             } catch {
-                if (active)
-                    setPublished({ current: null, results: {}, key, inputsKey, attempt, compute, failed: true });
+                if (active) setPublished({ current: null, results: {}, ...batch, failed: true });
             }
         }, 280);
         return () => {
@@ -62,6 +63,7 @@ export function useForecastProjection(
     return {
         current: visible?.current ?? null,
         results: visible?.results ?? {},
+        forecastNowH: visible?.nowH ?? request.input.nowH,
         busy: (modelStatus === 'pending' && !visible) || (ready && !matching),
         failed: ready && matching && published.failed,
         retry,

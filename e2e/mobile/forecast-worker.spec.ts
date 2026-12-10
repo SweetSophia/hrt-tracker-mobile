@@ -194,19 +194,26 @@ test.describe('timed What-if', () => {
         await page.getByRole('button', { name: 'What-if', exact: true }).click();
         await page.getByRole('tab', { name: '4 wk', exact: true }).click();
         const forecast = page.locator('section[aria-busy]');
+        const projection = forecast.locator('path[stroke-dasharray="5 3"]');
         await expect(forecast).toHaveAttribute('aria-busy', 'false');
+        await expect(projection).toHaveAttribute('d', /^M.+[CL]/);
         const before = await page.evaluate(() => {
             const state = window.screenWorkerTest;
             state.hold = true;
-            return { forecasts: state.forecastRequests.length, modelReads: state.requests.length };
+            return {
+                forecasts: state.forecastRequests.length,
+                modelReads: state.requests.length,
+                modelResults: state.results.length,
+            };
         });
         await page.clock.fastForward(60_000);
         await expect
             .poll(() => page.evaluate(() => window.screenWorkerTest.requests.length))
             .toBeGreaterThan(before.modelReads);
         await expect(forecast).toHaveAttribute('aria-busy', 'false');
-        await expect(forecast.locator('svg[role="img"]')).toBeVisible();
+        await expect(projection).toHaveAttribute('d', /^M.+[CL]/);
         await page.evaluate(() => window.screenWorkerTest.release());
+        await expect.poll(() => resultCount(page)).toBeGreaterThan(before.modelResults);
         await page.clock.runFor(1_000);
         expect(await page.evaluate(() => window.screenWorkerTest.forecastRequests.length)).toBe(before.forecasts);
 
@@ -230,10 +237,54 @@ test.describe('timed What-if', () => {
             .poll(() => page.evaluate(() => window.screenWorkerTest.forecastRequests.length))
             .toBeGreaterThan(afterSlot);
         await expect(forecast).toHaveAttribute('aria-busy', 'true');
-        await expect(forecast.locator('svg[role="img"]')).toBeVisible();
+        await expect(projection).toHaveAttribute('d', /^M.+[CL]/);
         await page.evaluate(() => window.screenWorkerTest.release());
         await expect(forecast).toHaveAttribute('aria-busy', 'false');
     });
+});
+
+test('keeps synthetic doses off the logged line between forecast calculations', async ({ page, context }) => {
+    const now = new Date('2026-03-04T08:05:00Z');
+    await page.clock.install({ time: now });
+    await seedStorage(
+        context,
+        baseStorage({
+            'hrt-events': JSON.stringify([
+                {
+                    id: 'cpa',
+                    route: 'oral',
+                    ester: 'CPA',
+                    doseMG: 5,
+                    timeH: now.getTime() / 3_600_000 - 24,
+                    extras: {},
+                },
+            ]),
+            'hrt-plan': JSON.stringify([
+                {
+                    id: 'untimed-estradiol',
+                    route: 'sublingual',
+                    ester: 'E2',
+                    doseMG: 2,
+                    everyDays: 1,
+                    timesPerDay: 1,
+                    extras: {},
+                },
+            ]),
+        }),
+    );
+    await observeWorkers(page);
+    await page.goto('/');
+    await page.getByRole('button', { name: 'What-if', exact: true }).click();
+    const forecast = page.locator('section[aria-busy]');
+    await expect(forecast).toHaveAttribute('aria-busy', 'false');
+    const logged = forecast.locator('path[stroke-width="2"]:not([stroke-dasharray])');
+    await expect(logged).toHaveAttribute('d', /^M.+[CL]/);
+    const initialPath = (await logged.getAttribute('d'))!;
+    const reads = await resultCount(page);
+    await page.clock.fastForward(30 * 60_000);
+    await expect.poll(() => resultCount(page)).toBeGreaterThan(reads);
+    await expect(forecast).toHaveAttribute('aria-busy', 'false');
+    await expect(logged).toHaveAttribute('d', initialPath);
 });
 
 for (const [route, doseMG, everyDays] of [
