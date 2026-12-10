@@ -185,6 +185,31 @@ it('does not use a positive historical pellet cycle to mark a zero four-week for
     expect(current?.band?.hi.every(value => value === 0)).toBe(true);
     expect(current?.steadyAfterH).toBeNull();
 });
+it('does not use pre-lapse cycles to mark a falling pellet forecast or a restart steady', () => {
+    const r = request();
+    const intervalH = 60 * 24;
+    const events = recordedRegimen(engine.Route.pellet, engine.Ester.T, 100, intervalH, 7, NOW_H - 135 * 24);
+    const { route, ester, doseMG, extras } = events[0];
+    r.input = { ...r.input, events, isTransmasc: true };
+    r.regimens = regimensFromPlan(
+        [{ id: 'pellets', route, ester, doseMG, extras, everyDays: 60, timesPerDay: 1 }],
+        events,
+        NOW_H,
+    );
+    r.plans = [
+        {
+            id: 'restart',
+            spec: { route, ester, doseMG, extras, intervalH, startH: NOW_H + 24, replace: true },
+        },
+    ];
+
+    const { current, results } = frozen(() => projectForecast(r, new Map()));
+    expect(current?.band?.hi[0]).toBeGreaterThan(0);
+    expect(current?.band?.hi.at(-1)).toBe(0);
+    expect(current?.steadyAfterH).toBeNull();
+    expect(results.restart?.steadyAfterH).toBeNull();
+    expect(results.restart?.steadyFromH).toBe(NOW_H + 24);
+});
 it('skips expired total-dose patches when evaluating the forecast window', () => {
     const r = request();
     r.input.events = recordedRegimen(engine.Route.patchApply, engine.Ester.E2, 2, 84, 6, NOW_H - 365 * 24);

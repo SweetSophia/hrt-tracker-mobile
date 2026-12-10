@@ -670,14 +670,31 @@ function simulateScenario(
 const mainOf = (regimens: Regimen[], target: 'E2' | 'T') =>
     regimens.filter(r => hasDefaultHormoneDose(r, target)).sort((a, b) => b.intervalH - a.intervalH)[0];
 
+/** Reuse past steady-state cycles only while the recorded cadence is current. */
+function ongoingCadenceStartH(r: Regimen, nowH: number): number | undefined {
+    if (isSyntheticStart(r, r.lastH)) return undefined;
+    // Clock slots can be unevenly spaced within a day. Use their local repeat
+    // period, and allow day-based plans through the end of the next dose day.
+    const activeClock = r.planSchedule?.activeClock;
+    const intervalH = activeClock ? activeClock.everyDays * 24 : r.intervalH;
+    if (r.loose && intervalH >= 24) {
+        const dueH = nextUntimedPlanDoseH(intervalH / 24, r.lastH, r.priorH);
+        return localPlanDay(nowH * 3600000) <= localPlanDay(dueH * 3600000) ? r.sinceH : undefined;
+    }
+    return nowH <= r.lastH + intervalH ? r.sinceH : undefined;
+}
+
 /** Carry on exactly as now: every current regimen continues on its interval. */
 export function forecastCurrent(input: ForecastInput, regimens: Regimen[]): Scenario | null {
     const { events, nowH, horizonH, isTransmasc } = input;
     const target = isTransmasc ? 'T' : 'E2';
     const main = mainOf(regimens, target);
     const habits = main ? adherenceOf(main, events) : { missRate: 0, jitterSdH: 0 };
-    const projected = regimens.flatMap(r => continuation(r, nowH + horizonH, nowH));
-    // Measured from the regimen's own start, so "steady" reflects how long it has been running.
+    const endH = nowH + horizonH;
+    const mainProjected = main ? continuation(main, endH, nowH) : [];
+    const projected = regimens.flatMap(r => (r === main ? mainProjected : continuation(r, endH, nowH)));
+    const nextDoseH = Math.min(main?.scheduledH[0] ?? Infinity, mainProjected[0]?.timeH ?? Infinity);
+    const steadyFromH = main ? (ongoingCadenceStartH(main, nowH) ?? (nextDoseH <= endH ? nextDoseH : null)) : null;
     return simulateScenario(
         input,
         events,
@@ -685,7 +702,7 @@ export function forecastCurrent(input: ForecastInput, regimens: Regimen[]): Scen
         main ? Math.max(24, main.intervalH) : 24,
         habits,
         `current|${regimens.map(r => r.key).join(',')}|${Math.floor(nowH)}`,
-        main?.sinceH ?? null,
+        steadyFromH,
     );
 }
 
@@ -725,7 +742,7 @@ export function forecastPlan(input: ForecastInput, regimens: Regimen[], plan: Pl
         Math.max(24, plan.intervalH),
         habits,
         seed,
-        continues ? main.sinceH : plan.startH,
+        (continues ? ongoingCadenceStartH(main, nowH) : undefined) ?? plan.startH,
     );
 }
 

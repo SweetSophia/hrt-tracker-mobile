@@ -6,6 +6,7 @@ import {
     Route,
     applyPKOverrides,
     getBioavailabilityMultiplier,
+    getActivePKParams,
     getToE2Factor,
     interpolateConcentration_CPA,
     interpolateConcentration_E2,
@@ -13,7 +14,8 @@ import {
     runSimulation,
     SimulationResult,
 } from '../logic';
-import { defaultModelEvents, hasDefaultDoseModel, hasDefaultHormoneDose } from '../src/domain/dispatch';
+import { defaultModelEvents, hasDefaultDoseModel, hasDefaultHormoneDose, resolveParams } from '../src/domain/dispatch';
+import { computeMaxLifetimeH, PrecomputedEventModel } from '../src/domain/shared/eventModel';
 import { patchEntriesWithReplacements } from '../src/domain/shared/patch';
 import { BW, NOW_H, VD_E2_ML, VD_T_ML, dose, regimen, relErr, scan, trapz } from './helpers';
 import { UpstreamCompound, upstreamE2Amount } from './reference/pkcoreUpstream';
@@ -345,6 +347,27 @@ describe('patch', () => {
     it('with neither a removal nor a wear time the patch is worn indefinitely', () => {
         const sim = runSimulation([dose(Route.patchApply, Ester.E2, 0, NOW_H - 2000, rate(50))], BW)!;
         expect(relErr(E2(sim, NOW_H)!, toPgMl(0.05 / 24 / 0.41))).toBeLessThan(1e-6);
+    });
+
+    it.each([0.98, 1, 1.02])('bounds total-dose patch washout with a clearance-to-absorption ratio of %s', ratio => {
+        const patch = dose(Route.patchApply, Ester.E2, 2, NOW_H);
+        const previous = getActivePKParams();
+        const absorption = resolveParams(patch, null, BW).k1_fast;
+        applyPKOverrides({ ...previous, e2_kClear: absorption * ratio });
+        try {
+            const params = resolveParams(patch, null, BW);
+            expect(params.k3 / params.k1_fast).toBeCloseTo(ratio, 10);
+            const model = new PrecomputedEventModel(patch, [patch], params);
+            const lifetime = computeMaxLifetimeH(params, patch, [patch]);
+            expect(Number.isFinite(lifetime)).toBe(true);
+
+            const peakH = ratio === 1 ? 1 / absorption : Math.log(ratio) / (params.k3 - absorption);
+            const peak = model.amount(NOW_H + peakH);
+            expect(peak).toBeGreaterThan(0);
+            expect(model.amount(NOW_H + lifetime) / peak).toBeLessThan(1e-6);
+        } finally {
+            applyPKOverrides(previous);
+        }
     });
 
     it('staggered patches each get their own removal (FIFO), so the second keeps delivering after the first comes off', () => {

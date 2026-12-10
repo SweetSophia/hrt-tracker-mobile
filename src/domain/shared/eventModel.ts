@@ -34,23 +34,23 @@ export class PrecomputedEventModel {
 // --- Simulation Engine ---
 
 /**
- * Compute the maximum time (hours after dose) for which an event's PK model
- * contribution is non-negligible.  Once tau > maxLifetimeH the exponential
- * decay has reduced the amount to < 1e-6 of its peak, so we can safely skip
- * the evaluation — critical when there are hundreds of events (e.g. daily
- * oral recording for a year).
+ * Estimate how many hours a dose contributes to the simulation. The cutoff
+ * lets long histories skip evaluations of negligible tails.
  */
 export function computeMaxLifetimeH(params: PKParams, event: DoseEvent, allEvents: DoseEvent[]): number {
-    let wearAndDecayH = Infinity;
     if (event.route === Route.patchApply || event.route === Route.pellet) {
         const wearH = event.route === Route.pellet ? resolvePelletWearH(event) : resolvePatchWearH(event, allEvents);
-        if (wearH < Number.MAX_VALUE) {
-            const decayH = params.k3 > 0 ? Math.ceil(13.816 / params.k3) : 10000;
-            wearAndDecayH = wearH + decayH;
-        }
-        // A continuous-rate supply can deliver for the whole wear period.
-        // A total-dose patch also has its own first-order washout limit.
-        if (params.rateMGh > 0) return wearAndDecayH;
+        const decayH = params.k3 > 0 ? Math.ceil(13.816 / params.k3) : 10000;
+        const wearAndDecayH = wearH < Number.MAX_VALUE ? wearH + decayH : Infinity;
+        if (event.route === Route.pellet || params.rateMGh > 0) return wearAndDecayH;
+
+        // A total-dose patch has a two-stage absorption/clearance curve. Relative
+        // to the amount at 1 / slowRate, its tail is bounded by x * exp(1 - x)
+        // for x = slowRate * elapsedH >= 1, even when both rates coincide.
+        // At x = 18 the bound is below 1e-6, also relative to the peak.
+        const slowRate = Math.min(params.k1_fast, params.k3);
+        const absorptionAndDecayH = slowRate > 0 ? Math.ceil(18 / slowRate) : Infinity;
+        return Math.min(wearAndDecayH, absorptionAndDecayH);
     }
 
     // Collect all non-zero rate constants that govern exponential decay
@@ -62,10 +62,10 @@ export function computeMaxLifetimeH(params: PKParams, event: DoseEvent, allEvent
     if (params.k3 > 0) rates.push(params.k3);
     if ((params.k3_fast ?? 0) > 0) rates.push(params.k3_fast!);
 
-    if (rates.length === 0) return wearAndDecayH;
+    if (rates.length === 0) return Infinity;
 
     // The slowest exponential dominates at large tau.
     // exp(-kMin * tau) < 1e-6  =>  tau > ln(1e6) / kMin ≈ 13.816 / kMin
     const kMin = Math.min(...rates);
-    return Math.min(wearAndDecayH, Math.ceil(13.816 / kMin));
+    return Math.ceil(13.816 / kMin);
 }
