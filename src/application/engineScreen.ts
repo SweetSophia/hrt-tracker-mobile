@@ -1,6 +1,6 @@
 import { runSimulation } from '../domain/engine';
 import type { CalibrationResult, SimulationResult } from '../domain/engine';
-import { dosesAhead } from '../utils/regimen';
+import { dosesAhead, overviewPredictionEndH } from '../utils/regimen';
 import type { EngineInput, EngineScreenOutput } from './engineProtocol';
 import { screenSampleTimes } from './engineScreenSamples';
 import { predictionDoseKey } from './predictionDoseKey';
@@ -20,12 +20,9 @@ export function projectEngineScreen(
     const screen = input.screen;
     if (!screen) throw new Error('Invalid model screen.');
     let simulationAhead: SimulationResult | null = null;
-    if (screen.regimens && simulation?.timeH.length) {
-        const doses = dosesAhead(
-            screen.regimens,
-            screen.nowMs / 3_600_000,
-            simulation.timeH[simulation.timeH.length - 1],
-        );
+    if (screen.regimens) {
+        const nowH = screen.nowMs / 3_600_000;
+        const doses = dosesAhead(screen.regimens, nowH, overviewPredictionEndH(nowH, simulation));
         if (doses.length) {
             const dosesKey = predictionDoseKey(doses);
             const key = JSON.stringify([

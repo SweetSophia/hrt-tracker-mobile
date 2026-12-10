@@ -2,6 +2,7 @@ import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useTranslation } from '../contexts/LanguageContext';
 import { defaultModelEvents, hasDefaultHormoneDose } from '../domain/dispatch';
 import { formatDate, formatTime } from '../utils/helpers';
+import { overviewPredictionEndH } from '../utils/regimen';
 import { fill } from '../utils/regimenText';
 import { labVsModelPct } from '../utils/labReport';
 import {
@@ -347,13 +348,33 @@ const ResultChart = ({
         lab: 'var(--chart-lab)',
     };
 
-    // Which series are relevant for the current mode / logged doses: total T
-    // for transmasc; E2 for transfem, with cyproterone on its own right-hand
-    // axis, or cyproterone alone when it is all that has been logged.
+    // Keep logged markers and current values tied to the baseline.
     const modeledEvents = useMemo(() => defaultModelEvents(events), [events]);
-    const hasE2 = !isTransmasc && modeledEvents.some(event => hasDefaultHormoneDose(event, 'E2'));
-    const hasCPA =
+    const loggedE2 = !isTransmasc && modeledEvents.some(event => hasDefaultHormoneDose(event, 'E2'));
+    const loggedCPA =
         !isTransmasc && modeledEvents.some(event => event.ester === 'CPA' && event.route !== Route.patchRemove);
+
+    // Use a minute clock so the animation does not recalculate the plot on every frame.
+    const [clockNow, setNow] = useState(() => Date.now());
+    const now = modelNowMs ?? clockNow;
+    useEffect(() => {
+        if (modelNowMs !== undefined) return;
+        const id = setInterval(() => setNow(Date.now()), 60000);
+        return () => clearInterval(id);
+    }, [modelNowMs]);
+
+    const nowH = now / HOUR;
+    const endH = overviewPredictionEndH(nowH, sim);
+    const projection = showAhead ? ahead : null;
+    const { hasE2, hasCPA } = useMemo(() => {
+        if (isTransmasc || !projection) return { hasE2: loggedE2, hasCPA: loggedCPA };
+        const hasProjectedLevel = (values: number[]) =>
+            projection.timeH.some((h, i) => h > nowH && h <= endH && values[i] > 0);
+        return {
+            hasE2: loggedE2 || hasProjectedLevel(projection.concPGmL_E2),
+            hasCPA: loggedCPA || hasProjectedLevel(projection.concPGmL_CPA),
+        };
+    }, [endH, isTransmasc, loggedCPA, loggedE2, nowH, projection]);
     const primaryIsCPA = hasCPA && !hasE2;
     const hasSecondary = hasE2 && hasCPA;
 
@@ -373,53 +394,45 @@ const ResultChart = ({
         return { low: 100, high: 200 };
     }, [isTransmasc, primaryIsCPA]);
 
-    // A clock that ticks, not one that is read on every render. `now` anchors the
-    // visible window, the "now" marker and the calibration read-off; taking it
-    // from Date.now() inline made every one of those a fresh value on each of the
-    // ~60 renders a second an animation produces, so nothing downstream of it
-    // could ever settle. A minute is finer than this chart resolves, and it is
-    // the cadence the readings above it already refresh on.
-    const [clockNow, setNow] = useState(() => Date.now());
-    const now = modelNowMs ?? clockNow;
-    useEffect(() => {
-        if (modelNowMs !== undefined) return;
-        const id = setInterval(() => setNow(Date.now()), 60000);
-        return () => clearInterval(id);
-    }, [modelNowMs]);
-
-    // Resample the simulation into the (time, primary, secondary) shape we
-    // plot, `f` marking samples after "now". Those come from `ahead` when
-    // there is one, up to where `sim` itself ends, so the window spans the
-    // same dates either way. With `showAhead` off the chart is as it always
-    // was: `sim` throughout, past "now" too, solid, nothing marked as ahead.
-    // Cyproterone is drawn as modelled, all the way down, so its curve never
-    // breaks off as a dose washes out.
+    // Use the plan for future samples. A projected-only series has no historical values.
     const data = useMemo(() => {
         type Pt = { t: number; p: number | null; s: number | null; f: boolean };
-        if (!sim || sim.timeH.length === 0) return [] as Pt[];
-        const nowH = now / HOUR;
-        const point = (src: SimulationResult, i: number): Pt => {
+        const point = (src: SimulationResult, i: number, projected: boolean): Pt => {
             const h = src.timeH[i];
             const time = h * HOUR;
-            const f = showAhead && h > nowH;
+            const f = projected || (showAhead && h > nowH);
             if (isTransmasc) return { t: time, p: src.concNGdL_T?.[i] ?? 0, s: null, f };
-            const cpa = src.concPGmL_CPA[i] ?? 0;
+            const cpa = loggedCPA || projected ? (src.concPGmL_CPA[i] ?? 0) : null;
             if (primaryIsCPA) return { t: time, p: cpa, s: null, f };
-            return { t: time, p: src.concPGmL_E2[i] * calibrationFn(h), s: hasSecondary ? cpa : null, f };
+            const e2 = loggedE2 || projected ? src.concPGmL_E2[i] * calibrationFn(h) : null;
+            return { t: time, p: e2, s: hasSecondary ? cpa : null, f };
         };
         const out: Pt[] = [];
-        for (let i = 0; i < sim.timeH.length; i++) {
-            if (showAhead && ahead && sim.timeH[i] > nowH) break;
-            out.push(point(sim, i));
+        if (sim) {
+            for (let i = 0; i < sim.timeH.length; i++) {
+                if (projection && sim.timeH[i] > nowH) break;
+                out.push(point(sim, i, false));
+            }
         }
-        if (showAhead && ahead) {
-            const endH = sim.timeH[sim.timeH.length - 1];
-            for (let i = 0; i < ahead.timeH.length && ahead.timeH[i] <= endH; i++) {
-                if (ahead.timeH[i] > nowH) out.push(point(ahead, i));
+        if (projection) {
+            for (let i = 0; i < projection.timeH.length && projection.timeH[i] <= endH; i++) {
+                if (projection.timeH[i] > nowH) out.push(point(projection, i, true));
             }
         }
         return out;
-    }, [sim, showAhead, ahead, now, calibrationFn, isTransmasc, primaryIsCPA, hasSecondary]);
+    }, [
+        calibrationFn,
+        endH,
+        hasSecondary,
+        isTransmasc,
+        loggedCPA,
+        loggedE2,
+        nowH,
+        primaryIsCPA,
+        projection,
+        showAhead,
+        sim,
+    ]);
 
     const fullMin = data.length ? data[0].t : now;
     const fullMax = data.length ? data[data.length - 1].t : now;
@@ -500,7 +513,7 @@ const ResultChart = ({
             .map(e => {
                 const isT = T_ESTERS.has(e.ester);
                 const isCPA = e.ester === 'CPA';
-                const showMarker = isTransmasc ? isT : isCPA ? hasCPA : !isT && hasE2;
+                const showMarker = isTransmasc ? isT : isCPA ? loggedCPA : !isT && loggedE2;
                 if (!showMarker || isUnmodelledDrug(e.ester)) return null;
                 let value: number | null, axis: 'p' | 's';
                 if (isTransmasc) {
@@ -518,7 +531,7 @@ const ResultChart = ({
                 return { t: e.timeH * HOUR, v, axis, event: e };
             })
             .filter((m): m is { t: number; v: number; axis: 'p' | 's'; event: DoseEvent } => !!m);
-    }, [sim, modeledEvents, isTransmasc, hasE2, hasCPA, hasSecondary, calibrationFn]);
+    }, [sim, modeledEvents, isTransmasc, loggedE2, loggedCPA, hasSecondary, calibrationFn]);
 
     const onScreen = (time: number) => time >= Math.min(t0, vt0) && time <= Math.max(t1, vt1);
     const labPoints = allLabPoints.filter(l => onScreen(l.t));
@@ -755,7 +768,8 @@ const ResultChart = ({
     const nowVal = useMemo(() => {
         if (!sim) return null;
         const h = now / HOUR;
-        if (primaryIsCPA) return interpolateConcentration_CPA(sim, h);
+        if (primaryIsCPA) return loggedCPA ? interpolateConcentration_CPA(sim, h) : null;
+        if (!isTransmasc && !loggedE2) return null;
         const v = isTransmasc
             ? interpolateConcentration_T(sim, h)
             : (() => {
@@ -763,12 +777,12 @@ const ResultChart = ({
                   return e == null ? null : e * calibrationFn(h);
               })();
         return v != null && Number.isFinite(v) ? v : null;
-    }, [sim, now, isTransmasc, primaryIsCPA, calibrationFn]);
+    }, [sim, now, isTransmasc, primaryIsCPA, loggedCPA, loggedE2, calibrationFn]);
 
     // "Now" position on the secondary (CPA) curve.
     const nowValS = useMemo(
-        () => (sim && hasSecondary ? interpolateConcentration_CPA(sim, now / HOUR) : null),
-        [sim, now, hasSecondary],
+        () => (sim && hasSecondary && loggedCPA ? interpolateConcentration_CPA(sim, now / HOUR) : null),
+        [sim, now, hasSecondary, loggedCPA],
     );
 
     // Hover lookup — nearest sample to the pointer.
@@ -939,7 +953,7 @@ const ResultChart = ({
 
     // Keep room for the chart while its data is unavailable, or show the
     // explanation when the recorded doses are outside the model's coverage.
-    if (!sim || sim.timeH.length === 0) {
+    if (data.length === 0) {
         return modelNote ?? <div className="h-72 md:h-96" aria-hidden="true" />;
     }
 

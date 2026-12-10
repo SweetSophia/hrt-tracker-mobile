@@ -156,7 +156,6 @@ const MODEL_DEFS: { route: Route; ester: Ester }[] = [
     { route: Route.oral, ester: Ester.CPA },
     { route: Route.oral, ester: Ester.BICA },
     ...INJECTABLE_TESTOSTERONE_ESTERS.map(ester => ({ route: Route.injection, ester })),
-    ...INJECTABLE_TESTOSTERONE_ESTERS.map(ester => ({ route: Route.sc, ester })),
     { route: Route.gel, ester: Ester.T },
     { route: Route.pellet, ester: Ester.T },
     { route: Route.nasal, ester: Ester.T },

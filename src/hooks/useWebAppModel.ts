@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 import { computeCalibration, runSimulation } from '../domain/engine';
 import type { SimulationResult } from '../domain/engine';
-import { dosesAhead } from '../utils/regimen';
+import { dosesAhead, overviewPredictionEndH } from '../utils/regimen';
 import type { AppModelInput, AppModelState } from './appModelTypes';
 import { predictionDoseKey } from '../application/predictionDoseKey';
 
@@ -27,8 +27,9 @@ export function useWebAppModel(input: AppModelInput): AppModelState {
         [events, weightKG, birthYear, pkParams],
     );
     const doses = useMemo(() => {
-        if (!withPrediction || !simulation?.timeH.length) return [];
-        return dosesAhead(regimens, nowMs / 3_600_000, simulation.timeH[simulation.timeH.length - 1]);
+        if (!withPrediction) return [];
+        const nowH = nowMs / 3_600_000;
+        return dosesAhead(regimens, nowH, overviewPredictionEndH(nowH, simulation));
     }, [withPrediction, simulation, regimens, nowMs]);
     const dosesKey = predictionDoseKey(doses);
     const simulationAhead = useMemo<SimulationResult | null>(() => {

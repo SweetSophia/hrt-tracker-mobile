@@ -84,6 +84,28 @@ test('What-if leaves the current estradiol estimate unavailable when only cyprot
     await expect(page.locator('svg[role="img"] path[stroke-dasharray="4 3"][d^="M"]')).toHaveCount(0);
 });
 
+test('What-if draws logged estradiol at four weeks with a tracking-only medication plan', async ({ page, context }) => {
+    const timeH = nowHours() - 6;
+    await seedStorage(
+        context,
+        baseStorage({
+            'hrt-events': JSON.stringify([{ id: 'oral', route: 'oral', ester: 'E2', doseMG: 2, timeH, extras: {} }]),
+            'hrt-plan': JSON.stringify([
+                { id: 'nasal', route: 'nasal', ester: 'E2', doseMG: 1.25, everyDays: 4, timesPerDay: 1, extras: {} },
+            ]),
+        }),
+    );
+    await observeWorkers(page);
+    await page.goto('/');
+    await page.getByRole('button', { name: 'What-if', exact: true }).click();
+    await page.getByRole('tab', { name: '4 wk', exact: true }).click();
+    await expect
+        .poll(() => page.evaluate(() => window.screenWorkerTest.forecastResults.at(-1)?.input.request.input.horizonH))
+        .toBe(4 * 7 * 24);
+    const chart = page.locator('svg[role="img"]');
+    await expect(chart.locator('path[stroke-width="2"]:not([stroke-dasharray])')).toHaveAttribute('d', /^M.+[CL]/);
+});
+
 for (const [route, doseMG, everyDays] of [
     ['nasal', 1.25, 4],
     ['pellet', 75, 60],

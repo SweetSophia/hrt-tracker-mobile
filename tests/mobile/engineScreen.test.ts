@@ -3,6 +3,7 @@ import { projectEngineScreen, type EngineScreenCache } from '../../src/applicati
 import { screenSampleTimes } from '../../src/application/engineScreenSamples';
 import type { EngineInput } from '../../src/application/engineProtocol';
 import * as engine from '../../src/domain/engine';
+import { regimensFromPlan } from '../../src/utils/plan';
 import { detectRegimens, dosesAhead } from '../../src/utils/regimen';
 import { fixtureCases, NOW_H, frozen } from '../../mobile/probe/reference';
 
@@ -54,6 +55,28 @@ it('projects empty and prediction-disabled models without inventing a curve or S
     expect(result.simulationAhead).toBeNull();
     expect(result.factorSDs).toBeNull();
     expect(result.sampleTimesH).toEqual([NOW_H]);
+});
+it('projects a modeled plan without a baseline simulation', () => {
+    const request = input([]);
+    request.screen!.regimens = regimensFromPlan(
+        [
+            {
+                id: 'modeled-plan',
+                route: engine.Route.oral,
+                ester: engine.Ester.E2,
+                doseMG: 2,
+                everyDays: 1,
+                timesPerDay: 1,
+                extras: {},
+            },
+        ],
+        [],
+        NOW_H,
+    );
+    const result = projectEngineScreen(request, null, fit());
+    expect(result.simulationAhead).not.toBeNull();
+    expect(engine.interpolateConcentration_E2(result.simulationAhead!, NOW_H + 26)).toBeGreaterThan(0);
+    expect(result.sampleTimesH).toContain(result.simulationAhead!.timeH.at(-1));
 });
 it.each([{ fixture: fixtureCases.injection }, { fixture: fixtureCases.testosterone }])(
     'preserves exact prediction construction in either mode',

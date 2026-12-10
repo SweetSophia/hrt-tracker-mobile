@@ -28,7 +28,10 @@ describe('default dose model coverage', () => {
     it('distinguishes modeled administrations by route and compound', () => {
         expect(hasDefaultDoseModel({ route: Route.injection, ester: Ester.T })).toBe(false);
         expect(hasDefaultDoseModel({ route: Route.sc, ester: Ester.T })).toBe(false);
-        expect(hasDefaultHormoneDose({ route: Route.sc, ester: Ester.TE }, 'T')).toBe(true);
+        for (const ester of [Ester.TC, Ester.TE, Ester.TU]) {
+            expect(hasDefaultHormoneDose({ route: Route.sc, ester }, 'T')).toBe(false);
+            expect(hasDefaultHormoneDose({ route: Route.injection, ester }, 'T')).toBe(true);
+        }
         expect(hasDefaultHormoneDose({ route: Route.nasal, ester: Ester.E2 }, 'E2')).toBe(false);
         expect(hasDefaultDoseModel({ route: Route.oral, ester: Ester.BICA })).toBe(false);
     });

@@ -51,7 +51,8 @@ export function moduleFor(route: Route, ester: Ester): PkRouteModule | null {
 
 /** Coverage of the app's estimates. Bicalutamide's optional model is used only when requested. */
 export function hasDefaultDoseModel({ route, ester }: Pick<DoseEvent, 'route' | 'ester'>): boolean {
-    return ester !== Ester.BICA && moduleFor(route, ester) !== null;
+    // Keep SC injection tracking-only until the depot model is validated on that route.
+    return route !== Route.sc && ester !== Ester.BICA && moduleFor(route, ester) !== null;
 }
 
 /** A modeled administration that supplies the requested hormone. */

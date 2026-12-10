@@ -1,7 +1,6 @@
 import React from 'react';
 import { useTranslation } from '../../contexts/LanguageContext';
-import { Ester, GEL_SITE_ORDER } from '../../../logic';
-import { useHRTMode } from '../../contexts/HRTModeContext';
+import { Ester, GEL_SITE_ORDER, isEstradiolEster, isTestosteroneEster } from '../../../logic';
 import CustomSelect from '../CustomSelect';
 import GelDoseConverter from './GelDoseConverter';
 import { refusedFieldProps, type DoseErrorField } from './refusedField';
@@ -14,7 +13,7 @@ interface GelFieldsProps {
     setGelSite: (val: number) => void;
     e2Dose: string;
     onE2Change: (val: string) => void;
-    bioMultiplier?: number;
+    siteBioavailability: number;
     errorField?: DoseErrorField;
     errorId?: string;
 }
@@ -25,21 +24,26 @@ const GelFields: React.FC<GelFieldsProps> = ({
     setGelSite,
     e2Dose,
     onE2Change,
-    bioMultiplier,
+    siteBioavailability,
     errorField,
     errorId,
 }) => {
     const { t, lang } = useTranslation();
     const locale = LOCALE_MAP[lang] ?? 'en-US';
-    const { isTransmasc } = useHRTMode();
-    // What goes in is the estradiol in the gel, not grams of gel or pumps,
-    // and not an "equivalent" to convert to: the label says so.
-    const equivLabelKey = isTransmasc ? 'field.dose_t' : 'field.gel_e2_applied';
+    const doseLabelKey =
+        ester === Ester.E2
+            ? 'field.gel_e2_applied'
+            : isTestosteroneEster(ester)
+              ? 'field.dose_t'
+              : isEstradiolEster(ester)
+                ? 'field.dose_e2'
+                : 'field.dose_raw';
 
     const appliedVal = recordDecimalValue(e2Dose, locale);
     const hasDose = Number.isFinite(appliedVal) && appliedVal > 0;
-    const absorbed = hasDose && bioMultiplier ? appliedVal * bioMultiplier : null;
-    const bioPct = bioMultiplier ? bioMultiplier * 100 : null;
+    // The input is already hormone-equivalent mg, so apply only site bioavailability.
+    const absorbed = hasDose && siteBioavailability ? appliedVal * siteBioavailability : null;
+    const bioPct = siteBioavailability ? siteBioavailability * 100 : null;
     const siteLabelId = React.useId();
     const doseId = React.useId();
 
@@ -64,7 +68,7 @@ const GelFields: React.FC<GelFieldsProps> = ({
             {/* Applied dose */}
             <div className="space-y-1.5">
                 <label htmlFor={doseId} className="field-label">
-                    {t(equivLabelKey)}
+                    {t(doseLabelKey)}
                 </label>
                 <input
                     id={doseId}

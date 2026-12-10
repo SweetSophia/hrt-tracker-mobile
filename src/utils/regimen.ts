@@ -321,6 +321,12 @@ export const dosesAhead = (regimens: Regimen[], nowH: number, untilH: number): D
         return out;
     });
 
+/** A plan can be projected over the usual two-week window without a logged curve. */
+export function overviewPredictionEndH(nowH: number, baseline: SimulationResult | null): number {
+    const times = baseline?.timeH;
+    return times?.[times.length - 1] ?? nowH + 14 * 24;
+}
+
 export interface PlanSpec {
     route: Route;
     ester: Ester;
@@ -571,7 +577,8 @@ function simulateScenario(
     const hormone = isTransmasc ? 'T' : 'E2';
     if (!all.some(event => hasDefaultHormoneDose(event, hormone))) return null;
     all.sort((a, b) => a.timeH - b.timeH);
-    const sim: SimulationResult | null = runSimulation(all, weight, birthYear);
+    const statToH = nowH + horizonH;
+    const sim = runSimulation(all, weight, birthYear, { throughH: statToH });
     if (!sim || !sim.timeH.length) return null;
 
     let factor: (h: number) => number = () => 1;
@@ -594,11 +601,10 @@ function simulateScenario(
         value = sim.timeH.map((h, i) => sim.concPGmL_E2[i] * factor(h));
     }
 
-    const statToH = nowH + horizonH;
     const statFromH = statToH - Math.max(cycleH, 24 * 7);
     const stats = statsOn(sim.timeH, value, statFromH, statToH, target);
     if (!stats) return null;
-    const steadyAfterH = steadyAfter(sim.timeH, value, startH, Math.max(cycleH, 24), statToH);
+    const steadyAfterH = projected.length ? steadyAfter(sim.timeH, value, startH, Math.max(cycleH, 24), statToH) : null;
 
     // Monte Carlo over the projected doses only; logged ones happened as logged.
     const grid: number[] = [];
@@ -625,6 +631,7 @@ function simulateScenario(
             [...recentFixed, ...shifted].sort((a, b) => a.timeH - b.timeH),
             weight,
             birthYear,
+            { throughH: statToH },
         );
         if (!runSim || !runSim.timeH.length) continue;
         const raw = isTransmasc ? runSim.timeH.map((_, i) => runSim.concNGdL_T?.[i] ?? 0) : runSim.concPGmL_E2;

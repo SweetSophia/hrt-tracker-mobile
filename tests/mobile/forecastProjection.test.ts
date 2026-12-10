@@ -61,12 +61,15 @@ it('publishes the same current/plan calculations together under captured paramet
         engine.applyPKOverrides(before);
     }
 });
-it('keeps current estimates from logged doses with no detected regimen', () => {
+it('keeps logged history and its washout at a four-week horizon without a modeled regimen', () => {
     const r = request();
-    r.input.horizonH = 48;
     r.regimens = [];
 
-    expect(frozen(() => projectForecast(r, new Map())).current?.stats.peak).toBeGreaterThan(0);
+    const { current } = frozen(() => projectForecast(r, new Map()));
+    expect(current).not.toBeNull();
+    expect(Math.max(...current!.series.value)).toBeGreaterThan(0);
+    expect(current!.series.timeH.at(-1)).toBeGreaterThanOrEqual(NOW_H + r.input.horizonH);
+    expect(current!.stats.peak).toBeLessThan(1);
 });
 it('keeps current estimates from doses projected by a regimen without logged doses', () => {
     const r = request();

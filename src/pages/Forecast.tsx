@@ -595,7 +595,7 @@ const Forecast: React.FC<ForecastProps> = ({
                         <span className={`${cell} text-xs ${muted}`}>{t('forecast.peak')}</span>
                         <span className={`${cell} text-xs ${muted}`}>{t('forecast.average')}</span>
                         <span className={`${cell} text-xs ${muted}`}>{t('forecast.in_range')}</span>
-                        {statRow(t('forecast.legend.current'), steadyText(current), current, false)}
+                        {statRow(t('forecast.legend.current'), main ? steadyText(current) : '', current, false)}
                         {plans.map((p, i) =>
                             statRow(planName(i), steadyText(results[p.id] ?? null), results[p.id] ?? null, true),
                         )}

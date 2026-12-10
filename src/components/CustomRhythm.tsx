@@ -26,12 +26,12 @@ const CustomRhythm: React.FC<{
     const hintId = useId();
     const { lang } = useTranslation();
     const locale = LOCALE_MAP[lang];
-    const start = parseFrequency(freq);
-    const [kind, setKind] = useState<Kind>(start && start.timesPerDay > 1 ? 'daily' : 'every');
+    const rhythm = parseFrequency(freq);
+    const [kind, setKind] = useState<Kind>(rhythm && rhythm.timesPerDay > 1 ? 'daily' : 'every');
     // Back from a later step, an unset rhythm comes back empty, with the hint
     // saying why, rather than showing a number the draft doesn't have.
     const [text, setText] = useState(() =>
-        start ? formatRecordDecimal(start.timesPerDay > 1 ? start.timesPerDay : start.everyDays, locale) : '',
+        rhythm ? formatRecordDecimal(rhythm.timesPerDay > 1 ? rhythm.timesPerDay : rhythm.everyDays, locale) : '',
     );
     const [invalidAfterBlur, setInvalidAfterBlur] = useState(false);
 
@@ -64,13 +64,17 @@ const CustomRhythm: React.FC<{
                 ]}
                 value={kind}
                 onChange={next => {
-                    // A number that fits both kinds carries over; one that
-                    // doesn't (every 30 days, as doses a day) is brought into
-                    // range rather than left invalid by a switch.
-                    const top = next === 'daily' ? MAX_TIMES_PER_DAY : MAX_EVERY_DAYS;
-                    const n = Math.min(top, Math.max(2, Math.round(recordDecimalValue(text, locale)) || 2));
+                    if (next === kind) return;
                     setKind(next);
-                    changeRhythm(next, text.trim() ? String(n) : '');
+                    if (!rhythm) {
+                        changeRhythm(next, '');
+                        return;
+                    }
+                    // Convert the valid cadence to a whole number in the new kind's range.
+                    const value = kind === 'daily' ? rhythm.timesPerDay : rhythm.everyDays;
+                    const top = next === 'daily' ? MAX_TIMES_PER_DAY : MAX_EVERY_DAYS;
+                    const converted = Math.min(top, Math.max(2, Math.round(value)));
+                    changeRhythm(next, String(converted));
                 }}
             />
             <Stepper

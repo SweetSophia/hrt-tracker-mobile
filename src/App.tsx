@@ -254,6 +254,7 @@ const AppContent = ({ session }: { session: UiSession }) => {
         mode,
         events,
         simulation,
+        modelReady: modelStatus === 'ready',
         calibrationFn,
     });
 

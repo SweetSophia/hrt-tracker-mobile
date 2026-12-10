@@ -4,6 +4,7 @@ import { v4 as uuidv4 } from 'uuid';
 import { useTranslation } from '../contexts/LanguageContext';
 import { useDialog } from '../contexts/DialogContext';
 import CustomSelect from './CustomSelect';
+import Segmented from './Segmented';
 import DateTimePicker from './DateTimePicker';
 import {
     Route,
@@ -204,6 +205,7 @@ const DoseForm: React.FC<DoseFormProps> = ({
     const [rawDose, setRawDose] = useState('');
     const [e2Dose, setE2Dose] = useState('');
 
+    const [pelletMode, setPelletMode] = useState<'dose' | 'rate'>('rate');
     const [patchMode, setPatchMode] = useState<'dose' | 'rate'>('rate');
     const [patchRate, setPatchRate] = useState('');
     const [patchWearDays, setPatchWearDays] = useState('');
@@ -266,6 +268,7 @@ const DoseForm: React.FC<DoseFormProps> = ({
     // taken (hold time, gel site, wear time) but leaves the amount empty.
     const fillFrom = (preset: Pick<DoseTemplate, 'route' | 'ester' | 'doseMG' | 'extras'>, withAmount: boolean) => {
         setReplacePreviousPatch(false);
+        setPelletMode('rate');
         setRoute(preset.route);
         setEster(preset.ester);
         setPrefilledDose(withAmount ? preset : { route: preset.route, ester: preset.ester });
@@ -320,6 +323,7 @@ const DoseForm: React.FC<DoseFormProps> = ({
     // Prefill when the edited record changes and keep an open draft through language changes.
     useEffect(() => {
         isInitializingRef.current = true;
+        setPelletMode('rate');
         if (eventToEdit) {
             setSelectedTimeH(eventToEdit.timeH);
             setRoute(eventToEdit.route);
@@ -454,9 +458,14 @@ const DoseForm: React.FC<DoseFormProps> = ({
         (route === Route.sc && isTransmasc && INJECTABLE_TESTOSTERONE_ESTERS.includes(ester));
     const rawDoseOnly = route === Route.nasal || route === Route.pellet || (route === Route.sc && !injectionFields);
     const prefilledDrug = prefilledDose?.route === route && prefilledDose.ester === ester ? prefilledDose : null;
+    const pelletRate = prefilledDrug?.extras?.[ExtraKey.releaseRateUGPerDay] ?? 0;
+    const hasPelletRate = route === Route.pellet && Number.isFinite(pelletRate) && pelletRate > 0;
+    const pelletByRate = hasPelletRate && pelletMode === 'rate';
     const patchByRate = route === Route.patchApply && patchMode === 'rate';
     const useRawAmount = rawDoseOnly || route === Route.patchApply || (ester !== Ester.E2 && lastEditedField === 'raw');
-    const amount = parseRecordDecimal(patchByRate ? patchRate : useRawAmount ? rawDose : e2Dose, locale);
+    const amount = pelletByRate
+        ? { kind: 'number' as const, value: pelletRate }
+        : parseRecordDecimal(patchByRate ? patchRate : useRawAmount ? rawDose : e2Dose, locale);
     // An empty pair starts with the raw field when it is available. For typed text,
     // target the field that supplied the amount.
     const amountField: DoseErrorField = patchByRate
@@ -466,13 +475,16 @@ const DoseForm: React.FC<DoseFormProps> = ({
           : 'equivalent';
     const amountValue = amount.kind === 'number' ? amount.value : 0;
     const factor = getToE2Factor(ester) || 1;
-    const doseMG =
-        route === Route.patchRemove || patchByRate
-            ? 0
-            : useRawAmount || ester === Ester.E2
-              ? amountValue
-              : amountValue / factor;
-    const savedDoseMG = cleanDoseMG(doseMG);
+    const doseMG = pelletByRate
+        ? (prefilledDrug?.doseMG ?? 0)
+        : route === Route.patchRemove || patchByRate
+          ? 0
+          : useRawAmount || ester === Ester.E2
+            ? amountValue
+            : amountValue / factor;
+    // Keep the original precision when the canonical amount is unchanged.
+    const unchangedAmount = amount.kind === 'number' && doseMG === prefilledDrug?.doseMG;
+    const savedDoseMG = unchangedAmount ? doseMG : cleanDoseMG(doseMG);
     const patchWear = parseRecordDecimal(patchWearDays, locale);
     const patchWearH = patchWear.kind === 'number' && patchWear.value > 0 ? patchWear.value * 24 : 0;
     const customHold = parseRecordDecimal(customHoldInput, locale);
@@ -486,6 +498,7 @@ const DoseForm: React.FC<DoseFormProps> = ({
               ester,
               rawDose,
               e2Dose,
+              pelletMode,
               patchMode,
               patchRate,
               patchWearDays,
@@ -528,6 +541,7 @@ const DoseForm: React.FC<DoseFormProps> = ({
         locale,
         route,
         ester,
+        pelletMode,
         patchMode,
         rawDose,
         e2Dose,
@@ -548,18 +562,8 @@ const DoseForm: React.FC<DoseFormProps> = ({
         if (decimalField) return { field: decimalField, message: decimalError };
         if (hasCustomHold && (customHold.kind !== 'number' || customHold.value < 1))
             return { field: 'hold', message: t('error.slHoldMinOne') };
-        if (route === Route.patchRemove || (allowEmptyAmount && amountValue === 0)) return null;
+        if (route === Route.patchRemove || pelletByRate || (allowEmptyAmount && amountValue === 0)) return null;
         if (amount.kind === 'empty') return { field: amountField, message: t('modal.dose.dose_required') };
-        const pelletRate = prefilledDrug?.extras?.[ExtraKey.releaseRateUGPerDay] ?? 0;
-        if (
-            route === Route.pellet &&
-            prefilledDrug?.doseMG === 0 &&
-            amountValue === 0 &&
-            Number.isFinite(pelletRate) &&
-            pelletRate > 0
-        ) {
-            return null;
-        }
         return (patchByRate ? amountValue : doseMG) > 0
             ? null
             : { field: amountField, message: t('error.nonPositive') };
@@ -568,8 +572,8 @@ const DoseForm: React.FC<DoseFormProps> = ({
     const doseExtras = (): DoseEvent['extras'] => {
         if ((rawDoseOnly || route === Route.sc) && prefilledDrug) {
             const extras = { ...prefilledDrug.extras };
-            // An explicit new amount supplies the rate for a pellet's model.
-            if (savedDoseMG !== prefilledDrug.doseMG || amount.kind === 'empty') {
+            // Selecting total dose replaces a pellet's rate even if its mass matches the saved mass.
+            if (!unchangedAmount || (hasPelletRate && !pelletByRate)) {
                 delete extras[ExtraKey.releaseRateUGPerDay];
             }
             return extras;
@@ -1048,7 +1052,7 @@ const DoseForm: React.FC<DoseFormProps> = ({
                             />
                         )}
 
-                        {quickDoses && onAddQuickDose && onDeleteQuickDose && (
+                        {!pelletByRate && quickDoses && onAddQuickDose && onDeleteQuickDose && (
                             <div className="mt-2">
                                 <QuickDoseButtons
                                     route={route}
@@ -1063,7 +1067,25 @@ const DoseForm: React.FC<DoseFormProps> = ({
                         )}
 
                         <div ref={fieldsRef} className="dose-fields mt-2">
-                            {rawDoseOnly && (
+                            {hasPelletRate && (
+                                <div className="space-y-2 pb-3">
+                                    <Segmented<'dose' | 'rate'>
+                                        aria-label={t('plan.dose')}
+                                        options={[
+                                            { id: 'rate', label: t('field.patch_rate') },
+                                            { id: 'dose', label: t('field.patch_total') },
+                                        ]}
+                                        value={pelletMode}
+                                        onChange={setPelletMode}
+                                    />
+                                    {pelletByRate && (
+                                        <p className="field-hint tabular-nums">
+                                            {formatAmount(pelletRate)} {t('dose.guide.unit.ug_day')}
+                                        </p>
+                                    )}
+                                </div>
+                            )}
+                            {rawDoseOnly && !pelletByRate && (
                                 <div className="space-y-1.5">
                                     <label htmlFor={rawDoseId} className="field-label">
                                         {t('field.dose_raw')}
@@ -1137,7 +1159,7 @@ const DoseForm: React.FC<DoseFormProps> = ({
                                     setGelSite={setGelSite}
                                     e2Dose={e2Dose}
                                     onE2Change={handleE2Change}
-                                    bioMultiplier={bioMultiplier}
+                                    siteBioavailability={bioMultiplier / factor}
                                     errorField={shownIssue?.field}
                                     errorId={doseErrorId}
                                 />

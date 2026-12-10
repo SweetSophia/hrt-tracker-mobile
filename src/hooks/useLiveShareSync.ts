@@ -69,6 +69,8 @@ interface LiveShareSyncOptions {
     mode: HRTMode;
     events: DoseEvent[];
     simulation: SimulationResult | null;
+    /** A completed model can legitimately have no curve. */
+    modelReady: boolean;
     calibrationFn: (timeH: number) => number;
 }
 
@@ -77,6 +79,7 @@ export const useLiveShareSync = ({
     mode,
     events,
     simulation,
+    modelReady: dataReady,
     calibrationFn,
 }: LiveShareSyncOptions): void => {
     const [targets, setTargets] = useState<LiveTargets>(NO_TARGETS);
@@ -84,8 +87,6 @@ export const useLiveShareSync = ({
     const [refreshTick, setRefreshTick] = useState(0);
     const baselineSnapshotRef = useRef<ReturnType<typeof buildSharedDosageSnapshot> | null>(null);
     const pendingSnapshotRef = useRef<ReturnType<typeof buildSharedDosageSnapshot> | null>(null);
-    const dataReady = events.length === 0 || simulation !== null;
-
     const snapshot = useMemo(
         () => buildSharedDosageSnapshot({ mode, events, simulation, calibrationFn }),
         [mode, events, simulation, calibrationFn],

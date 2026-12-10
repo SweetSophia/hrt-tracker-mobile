@@ -38,7 +38,7 @@ export function runSimulation(
     events: DoseEvent[],
     bodyWeightKG: number,
     birthYear: number | null = null,
-    options: { swallowedE2?: boolean; [key: string]: unknown } = {},
+    options: { swallowedE2?: boolean; throughH?: number; [key: string]: unknown } = {},
 ): SimulationResult | null {
     // Whether the optional bicalutamide PK submodel (issue #206 §3) is on.
     // Off by default, like the SHBG submodel in shbg.ts.
@@ -113,7 +113,12 @@ export function runSimulation(
 
     const startTime = sortedEvents[0].timeH - 24;
     const nowH = Date.now() / (1000 * 60 * 60);
-    const endTime = Math.max(sortedEvents[sortedEvents.length - 1].timeH + 24 * 14, nowH + 24);
+    const throughH = options?.throughH ?? -Infinity;
+    const endTime = Math.max(
+        sortedEvents[sortedEvents.length - 1].timeH + 24 * 14,
+        nowH + 24,
+        Number.isFinite(throughH) ? throughH : -Infinity,
+    );
     // Adaptive step count: at least 1 point per hour, minimum 2000. The cap only
     // guards against a pathological/malformed event time (e.g. a bad timestamp
     // decades away) blowing up memory — at realistic usage spans (even several

@@ -7,7 +7,17 @@
 
 export const MAX_SHARE_EVENTS = 10_000;
 export const MAX_SHARE_SIMULATION_POINTS = 100_000;
-export const SHARE_ROUTES = new Set(['sublingual', 'injection', 'patchApply', 'patchRemove', 'gel', 'oral']);
+export const SHARE_ROUTES = new Set([
+    'sublingual',
+    'injection',
+    'patchApply',
+    'patchRemove',
+    'gel',
+    'oral',
+    'nasal',
+    'sc',
+    'pellet',
+]);
 export const SHARE_ESTERS = new Set([
     'E2',
     'EB',

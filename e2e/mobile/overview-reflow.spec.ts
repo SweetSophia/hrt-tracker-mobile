@@ -21,6 +21,34 @@ test('Overview keeps the modeled curve when another logged dose has no model', a
     await expect(page.getByText('Estradiol pg/mL', { exact: true })).toHaveCount(0);
 });
 
+for (const includeCPA of [false, true]) {
+    test(`Overview plots planned estradiol ${includeCPA ? 'alongside logged cyproterone' : 'without a baseline'}`, async ({
+        page,
+        context,
+    }) => {
+        const timeH = nowHours() - 1;
+        const events = [{ id: 'nasal', ester: 'E2', route: 'nasal', doseMG: 1.25, timeH, extras: {} }];
+        if (includeCPA) events.push({ id: 'cpa', ester: 'CPA', route: 'oral', doseMG: 12.5, timeH, extras: {} });
+        await seedStorage(
+            context,
+            baseStorage({
+                'app-show-prediction': 'true',
+                'hrt-events': JSON.stringify(events),
+                'hrt-plan': JSON.stringify([
+                    { id: 'oral', ester: 'E2', route: 'oral', doseMG: 2, everyDays: 1, timesPerDay: 1, extras: {} },
+                ]),
+            }),
+        );
+        await page.goto('/');
+        const chart = page.locator('svg').filter({ has: page.locator('.chart-sweep') });
+        await expect(chart.getByText('Estradiol pg/mL', { exact: true })).toBeVisible();
+        await expect(chart.getByText('CPA ng/mL', { exact: true })).toHaveCount(includeCPA ? 1 : 0);
+        const estimated = chart.locator('path[stroke-width="2"][stroke-dasharray="5 4"]');
+        await expect(estimated).toHaveAttribute('d', /^M.+C/);
+        await expect(chart.locator('path[stroke-width="2"]:not([stroke-dasharray])')).toHaveAttribute('d', '');
+    });
+}
+
 test('Overview keeps estradiol lab measurements off the cyproterone axis', async ({ page, context }) => {
     const timeH = nowHours() - 3;
     await seedStorage(
