@@ -295,7 +295,14 @@ test('refreshes the logged line when a saved dose outside the plan becomes histo
         context,
         baseStorage({
             'hrt-events': JSON.stringify([
-                { id: 'later', route: 'oral', ester: 'E2', doseMG: 2, timeH: doseH, extras: {} },
+                {
+                    id: 'later',
+                    route: 'sublingual',
+                    ester: 'E2',
+                    doseMG: 2,
+                    timeH: doseH,
+                    extras: { sublingualTheta: 1 },
+                },
             ]),
         }),
     );
@@ -308,15 +315,21 @@ test('refreshes the logged line when a saved dose outside the plan becomes histo
     expect(before.input.request.regimens).toHaveLength(0);
     expect(before.input.request.input.nowH).toBeLessThan(doseH);
     const logged = forecast.locator('path[stroke-width="2"]:not([stroke-dasharray])');
-    const initialPath = await logged.getAttribute('d');
+    await expect(logged).toHaveAttribute('d', /^M.+[CL]/);
+    expect(await logged.evaluate(element => (element as SVGPathElement).getBBox().height)).toBe(0);
 
-    await page.clock.fastForward(30 * 60_000);
+    await page.clock.fastForward(52 * 60_000);
     await expect
         .poll(() => page.evaluate(() => window.screenWorkerTest.forecastResults.at(-1)?.input.request.input.nowH))
         .toBeGreaterThan(doseH);
     await expect(forecast).toHaveAttribute('aria-busy', 'false');
     await expect(logged).toHaveAttribute('d', /^M.+[CL]/);
-    await expect(logged).not.toHaveAttribute('d', initialPath ?? '');
+    const rise = await logged.evaluate(element => {
+        const path = element as SVGPathElement;
+        const startY = path.getPointAtLength(0).y;
+        return startY - path.getBBox().y;
+    });
+    expect(rise).toBeGreaterThan(1);
 });
 
 for (const [route, doseMG, everyDays] of [
