@@ -23,6 +23,8 @@ interface SimulationOptions {
     /** Limit sampling without excluding earlier doses that still contribute. */
     historyStartH?: number;
     throughH?: number;
+    /** Evaluate only these exact, strictly increasing times. */
+    sampleTimesH?: readonly number[];
     [key: string]: unknown;
 }
 
@@ -42,7 +44,38 @@ export function runSimulationWithParams(
     }
 }
 
-// Internal helpers
+function adaptiveSampleTimes(
+    events: DoseEvent[],
+    precomputed: { startTimeH: number; maxLifetimeH: number }[],
+    startTime: number,
+    endTime: number,
+    nowH: number,
+): number[] {
+    // At least hourly for typical histories, with a cap for pathological timestamps.
+    const totalHours = endTime - startTime;
+    const steps = Math.min(100000, Math.max(2000, Math.ceil(totalHours)));
+    const stepSize = totalHours / (steps - 1);
+    const gridTimes = Array.from({ length: steps }, (_, i) => startTime + i * stepSize);
+
+    // Sample just after each dose to preserve short peaks on long histories.
+    // Sublingual absorption peaks near 0.68 h, so include a 0.75 h sample.
+    const periEventOffsets = [0.25, 0.5, 0.75, 1, 2, 4, 6, 8, 12, 24, 48];
+    const periEventTimes: number[] = [];
+    for (const pc of precomputed) {
+        for (const offset of periEventOffsets) {
+            if (offset > pc.maxLifetimeH) break;
+            const t = pc.startTimeH + offset;
+            if (t >= startTime && t <= endTime) {
+                periEventTimes.push(t);
+            }
+        }
+    }
+
+    const nowTimes = nowH >= startTime && nowH <= endTime ? [nowH] : [];
+    const eventTimes = events.map(event => event.timeH).filter(timeH => timeH >= startTime);
+    return Array.from(new Set([...gridTimes, ...eventTimes, ...periEventTimes, ...nowTimes])).sort((a, b) => a - b);
+}
+
 export function runSimulation(
     events: DoseEvent[],
     bodyWeightKG: number,
@@ -111,6 +144,13 @@ export function runSimulation(
         return false;
     })();
     const sortedEvents = [...events].sort((a, b) => a.timeH - b.timeH);
+    const sampleTimesH = options?.sampleTimesH;
+    if (
+        sampleTimesH &&
+        (!sampleTimesH.length ||
+            sampleTimesH.some((h, i) => !Number.isFinite(h) || (i > 0 && h <= sampleTimesH[i - 1])))
+    )
+        return null;
     const nowH = Date.now() / (1000 * 60 * 60);
     const throughH = options?.throughH ?? -Infinity;
     const endTime = Math.max(
@@ -120,9 +160,11 @@ export function runSimulation(
     );
     const historyStartH = options?.historyStartH ?? -Infinity;
     const firstRecordStartH = sortedEvents[0].timeH - 24;
-    const startTime = Number.isFinite(historyStartH)
-        ? Math.max(firstRecordStartH, Math.min(historyStartH, endTime - 24))
-        : firstRecordStartH;
+    const startTime =
+        sampleTimesH?.[0] ??
+        (Number.isFinite(historyStartH)
+            ? Math.max(firstRecordStartH, Math.min(historyStartH, endTime - 24))
+            : firstRecordStartH);
     const precomputed = sortedEvents.flatMap(event => {
         if (event.route === Route.patchRemove) return [];
         const params = resolveParams(event, born, bodyWeightKG);
@@ -131,15 +173,6 @@ export function runSimulation(
         const model = new PrecomputedEventModel(event, sortedEvents, params);
         return [{ model, ester: event.ester, startTimeH: event.timeH, maxLifetimeH }];
     });
-    // Adaptive step count: at least 1 point per hour, minimum 2000. The cap only
-    // guards against a pathological/malformed event time (e.g. a bad timestamp
-    // decades away) blowing up memory — at realistic usage spans (even several
-    // years of history) it must stay well above the "1 point per hour" floor,
-    // otherwise the grid gets diluted across the whole history-to-now range and
-    // the curve visibly facets (straight-line segments, no smoothing) even when
-    // zoomed into a recent window. See ResultChart's linePath().
-    const totalHours = endTime - startTime;
-    const steps = Math.min(100000, Math.max(2000, Math.ceil(totalHours)));
 
     // Different Vd for E2, CPA and T
     const plasmaVolumeML_E2 = CorePK.vdPerKG * bodyWeightKG * 1000; // E2: ~2.0 L/kg
@@ -156,39 +189,7 @@ export function runSimulation(
     const concPGmL_E2_swallowed: number[] = [];
     let auc = 0;
 
-    const stepSize = (endTime - startTime) / (steps - 1);
-    const gridTimes = Array.from({ length: steps }, (_, i) => startTime + i * stepSize);
-
-    // Add dense sampling points after every dose, so peaks and the first hours
-    // after a dose are drawn from the model rather than from a straight line
-    // across a coarse grid. This used to be limited to doses still contributing
-    // at the end of the grid, which always excluded short-acting doses (the
-    // grid ends at least 14 days after the last dose): with a long history the
-    // base grid is about one point per hour, so a sublingual peak was drawn up
-    // to about 7% low and the level read shortly after a dose about half the
-    // model's value. Offsets past a dose's own lifetime add nothing and are
-    // skipped. 0.75 h is there for the sublingual peak, which comes at about
-    // 0.68 h (OralPK.kElimSL): between 0.5 and 1 h alone it was drawn 4% low.
-    const periEventOffsets = [0.25, 0.5, 0.75, 1, 2, 4, 6, 8, 12, 24, 48];
-    const periEventTimes: number[] = [];
-    for (const pc of precomputed) {
-        for (const offset of periEventOffsets) {
-            if (offset > pc.maxLifetimeH) break;
-            const t = pc.startTimeH + offset;
-            if (t >= startTime && t <= endTime) {
-                periEventTimes.push(t);
-            }
-        }
-    }
-
-    // The current time is a sample point too, so the "current level" read off
-    // the result is the model's value rather than an interpolation.
-    const nowTimes = nowH >= startTime && nowH <= endTime ? [nowH] : [];
-
-    const eventTimes = sortedEvents.map(e => e.timeH).filter(timeH => timeH >= startTime);
-    const allTimes = Array.from(new Set([...gridTimes, ...eventTimes, ...periEventTimes, ...nowTimes])).sort(
-        (a, b) => a - b,
-    );
+    const allTimes = sampleTimesH ?? adaptiveSampleTimes(sortedEvents, precomputed, startTime, endTime, nowH);
 
     // `precomputed` and `allTimes` are both sorted ascending by time, so which
     // events can contribute at a given t forms a sliding window: events

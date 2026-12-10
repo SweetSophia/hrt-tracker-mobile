@@ -466,21 +466,6 @@ const percentile = (sorted: number[], p: number) => {
     return sorted[lo] + (sorted[hi] - sorted[lo]) * (i - lo);
 };
 
-function interp(timeH: number[], value: number[], h: number): number {
-    if (h <= timeH[0]) return value[0];
-    const n = timeH.length;
-    if (h >= timeH[n - 1]) return value[n - 1];
-    let lo = 0,
-        hi = n - 1;
-    while (hi - lo > 1) {
-        const m = (lo + hi) >> 1;
-        if (timeH[m] <= h) lo = m;
-        else hi = m;
-    }
-    const u = (h - timeH[lo]) / (timeH[hi] - timeH[lo]);
-    return value[lo] + (value[hi] - value[lo]) * u;
-}
-
 function statsOn(
     timeH: number[],
     value: number[],
@@ -609,7 +594,9 @@ function simulateScenario(
     const stats = statsOn(sim.timeH, value, statFromH, statToH, target);
     if (!stats) return null;
     const steadyAfterH =
-        steadyFromH === null ? null : steadyAfter(sim.timeH, value, steadyFromH, Math.max(cycleH, 24), statToH);
+        steadyFromH !== null && sim.timeH.some((h, i) => h >= nowH && h <= statToH && value[i] > 0)
+            ? steadyAfter(sim.timeH, value, steadyFromH, Math.max(cycleH, 24), statToH)
+            : null;
 
     // Monte Carlo over the projected doses only; logged ones happened as logged.
     const grid: number[] = [];
@@ -632,14 +619,11 @@ function simulateScenario(
             shifted.push({ ...e, timeH: e.timeH + Math.max(-cycleH / 3, spread) });
         }
         const runSim = runSimulation([...fixed, ...shifted], weight, birthYear, {
-            historyStartH: nowH - PROJECTION_HISTORY_H,
-            throughH: statToH,
+            sampleTimesH: grid,
         });
-        if (!runSim || !runSim.timeH.length) continue;
-        const raw = isTransmasc ? runSim.timeH.map((_, i) => runSim.concNGdL_T?.[i] ?? 0) : runSim.concPGmL_E2;
-        const vals = grid.map(
-            h => interp(runSim.timeH, raw, h) * factor(h) * (factorSd ? Math.exp(factorSd(h) * z) : scale),
-        );
+        if (!runSim) continue;
+        const raw = isTransmasc ? runSim.concNGdL_T : runSim.concPGmL_E2;
+        const vals = grid.map((h, i) => raw[i] * factor(h) * (factorSd ? Math.exp(factorSd(h) * z) : scale));
         vals.forEach((v, i) => perHour[i].push(v));
         const s = statsOn(grid, vals, statFromH, statToH, target);
         if (s) {

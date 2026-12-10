@@ -41,14 +41,16 @@ export class PrecomputedEventModel {
  * oral recording for a year).
  */
 export function computeMaxLifetimeH(params: PKParams, event: DoseEvent, allEvents: DoseEvent[]): number {
-    // For patches: account for wear duration + post-removal decay. Resolve the
-    // wear of this very event: two patches applied at the same moment can come
-    // off at different times.
+    let wearAndDecayH = Infinity;
     if (event.route === Route.patchApply || event.route === Route.pellet) {
         const wearH = event.route === Route.pellet ? resolvePelletWearH(event) : resolvePatchWearH(event, allEvents);
-        if (wearH >= Number.MAX_VALUE) return Infinity; // Worn indefinitely, always contributes
-        const decayH = params.k3 > 0 ? Math.ceil(13.816 / params.k3) : 10000;
-        return wearH + decayH;
+        if (wearH < Number.MAX_VALUE) {
+            const decayH = params.k3 > 0 ? Math.ceil(13.816 / params.k3) : 10000;
+            wearAndDecayH = wearH + decayH;
+        }
+        // A continuous-rate supply can deliver for the whole wear period.
+        // A total-dose patch also has its own first-order washout limit.
+        if (params.rateMGh > 0) return wearAndDecayH;
     }
 
     // Collect all non-zero rate constants that govern exponential decay
@@ -60,10 +62,10 @@ export function computeMaxLifetimeH(params: PKParams, event: DoseEvent, allEvent
     if (params.k3 > 0) rates.push(params.k3);
     if ((params.k3_fast ?? 0) > 0) rates.push(params.k3_fast!);
 
-    if (rates.length === 0) return Infinity;
+    if (rates.length === 0) return wearAndDecayH;
 
     // The slowest exponential dominates at large tau.
     // exp(-kMin * tau) < 1e-6  =>  tau > ln(1e6) / kMin ≈ 13.816 / kMin
     const kMin = Math.min(...rates);
-    return Math.ceil(13.816 / kMin);
+    return Math.min(wearAndDecayH, Math.ceil(13.816 / kMin));
 }

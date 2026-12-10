@@ -1,6 +1,8 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { projectForecast, type ForecastRequest } from '../../src/application/forecastProjection';
+import { resolveParams } from '../../src/domain/dispatch';
 import * as engine from '../../src/domain/engine';
+import { PrecomputedEventModel } from '../../src/domain/shared/eventModel';
 import * as regimen from '../../src/utils/regimen';
 import { regimensFromPlan } from '../../src/utils/plan';
 import { localPlanDay } from '../../src/utils/planOccurrences';
@@ -171,6 +173,67 @@ it('does not report steady state for a saved cadence after the last pellet has w
     const { current } = frozen(() => projectForecast(r, new Map()));
     expect(current?.stats.peak).toBe(0);
     expect(current?.steadyAfterH).toBeNull();
+});
+it('does not use a positive historical pellet cycle to mark a zero four-week forecast steady', () => {
+    const r = request();
+    const pellet = dose(engine.Route.pellet, engine.Ester.T, 100, NOW_H - 200 * 24);
+    r.input = { ...r.input, events: [pellet], isTransmasc: true };
+    r.regimens = regimensFromPlan([{ ...pellet, everyDays: 60, timesPerDay: 1 }], [pellet], NOW_H);
+    r.plans = [];
+
+    const { current } = frozen(() => projectForecast(r, new Map()));
+    expect(current?.band?.hi.every(value => value === 0)).toBe(true);
+    expect(current?.steadyAfterH).toBeNull();
+});
+it('skips expired total-dose patches when evaluating the forecast window', () => {
+    const r = request();
+    r.input.events = recordedRegimen(engine.Route.patchApply, engine.Ester.E2, 2, 84, 6, NOW_H - 365 * 24);
+    r.regimens = [];
+    r.plans = [];
+    let futureEvaluations = 0;
+    const amount = PrecomputedEventModel.prototype.amount;
+    PrecomputedEventModel.prototype.amount = function (timeH: number) {
+        if (timeH >= NOW_H) futureEvaluations++;
+        return amount.call(this, timeH);
+    };
+    try {
+        const { current } = frozen(() => projectForecast(r, new Map()));
+        expect(current?.runs).toBe(48);
+        expect(futureEvaluations).toBe(0);
+    } finally {
+        PrecomputedEventModel.prototype.amount = amount;
+    }
+});
+it('samples the sublingual forecast band exactly regardless of expired history', () => {
+    const { input, plans } = request();
+    const plan = { ...plans[0].spec!, route: engine.Route.sublingual, startH: NOW_H + 0.5 };
+    const first = dose(plan.route, plan.ester, plan.doseMG, plan.startH);
+    const at = NOW_H + 4;
+    const model = new PrecomputedEventModel(first, [first], resolveParams(first, input.birthYear, input.weight));
+    const expected = (model.amount(at) * 1e9) / (engine.CorePK.vdPerKG * input.weight * 1000);
+    const expired = dose(engine.Route.oral, engine.Ester.E2, 2, NOW_H - 365 * 24);
+
+    const withoutHistory = frozen(() => regimen.forecastPlan({ ...input, events: [] }, [], plan))!;
+    const withHistory = frozen(() => regimen.forecastPlan({ ...input, events: [expired] }, [], plan))!;
+    const i = withoutHistory.band!.timeH.indexOf(at);
+    expect(withoutHistory.band?.lo[i]).toBeCloseTo(expected, 8);
+    expect(withHistory.band).toEqual(withoutHistory.band);
+});
+it('keeps a timing-jitter forecast band invariant when a washed-out dose is added', () => {
+    const { input, plans } = request();
+    const plan = { ...plans[0].spec!, route: engine.Route.sublingual, startH: NOW_H + 0.5 };
+    const recent = [73.75, 48.5, 25, 1].map(age => dose(plan.route, plan.ester, plan.doseMG, NOW_H - age));
+    const regimens = regimensFromPlan([{ ...plan, id: 'daily', everyDays: 1, timesPerDay: 1 }], recent, NOW_H);
+    const expired = dose(engine.Route.oral, engine.Ester.E2, 2, NOW_H - 365 * 24);
+
+    const baseline = frozen(() => regimen.forecastPlan({ ...input, events: recent }, regimens, plan))!;
+    const withExpiredDose = frozen(() =>
+        regimen.forecastPlan({ ...input, events: [...recent, expired] }, regimens, plan),
+    )!;
+    const i = baseline.band!.timeH.indexOf(NOW_H + 4);
+    expect(baseline.band!.hi[i]).toBeGreaterThan(baseline.band!.lo[i]);
+    expect(withExpiredDose.band).toEqual(baseline.band);
+    expect(withExpiredDose.range).toEqual(baseline.range);
 });
 it('keeps the active older pellet in the What-if uncertainty band', () => {
     const r = request();
