@@ -68,6 +68,7 @@ interface HomeProps {
     /** Clock covered by the exact mobile calibration table. */
     modelNowMs?: number;
     modelStatus?: AppModelStatus;
+    projectionStatus?: AppModelStatus;
     modelSnapshot?: object;
     theme: AppTheme;
     onNavigateToHistory: () => void;
@@ -112,6 +113,7 @@ const Home: React.FC<HomeProps> = ({
     calibrationFn,
     modelNowMs,
     modelStatus = 'ready',
+    projectionStatus,
     modelSnapshot = EMPTY_MODEL_SNAPSHOT,
     theme,
     onNavigateToHistory,
@@ -328,7 +330,8 @@ const Home: React.FC<HomeProps> = ({
     // Keep the plan-only timeline mounted while the same record snapshot refreshes.
     const [acceptedPlanTimeline, setAcceptedPlanTimeline] = React.useState<object | null>(null);
     const readyPlanTimeline = events.length === 0 && showPrediction && simulationAhead ? modelSnapshot : null;
-    if (modelStatus === 'ready' && readyPlanTimeline !== acceptedPlanTimeline) {
+    const chartStatus = projectionStatus ?? modelStatus;
+    if (chartStatus === 'ready' && readyPlanTimeline !== acceptedPlanTimeline) {
         setAcceptedPlanTimeline(readyPlanTimeline);
     }
 
@@ -337,7 +340,11 @@ const Home: React.FC<HomeProps> = ({
     // with the rest of the pane empty either side. The empty state centres
     // itself on this column and stays narrow.
     const hasTimeline =
-        events.length > 0 || (showPrediction && (simulationAhead !== null || acceptedPlanTimeline === modelSnapshot));
+        events.length > 0 ||
+        (showPrediction &&
+            (simulationAhead !== null ||
+                acceptedPlanTimeline === modelSnapshot ||
+                (projectionStatus && projectionStatus !== 'ready')));
     const overviewColumn = hasTimeline ? 'lg:max-w-[96rem]' : '';
 
     // A wide but short window (a phone turned sideways) has no height to stack
@@ -894,7 +901,7 @@ const Home: React.FC<HomeProps> = ({
                 ) : (
                     <div className="flex flex-col gap-5 xl:flex-row xl:items-start xl:gap-6">
                         <div className="glass-lens min-w-0 p-4 sm:p-5 xl:flex-2">
-                            <ModelBoundary status={modelStatus} snapshot={modelSnapshot}>
+                            <ModelBoundary status={chartStatus} snapshot={modelSnapshot}>
                                 <ResultChart
                                     sim={simulation}
                                     showAhead={showPrediction}

@@ -847,7 +847,12 @@ describe('timed medication plan', () => {
         ]);
     });
 
-    it('starts the incoming untimed regimen at midnight when the outgoing regimen is timed', () => {
+    it.each([
+        ['UTC', 'd1'],
+        ['Asia/Kolkata', 'd1'],
+        ['UTC', 'e7'],
+    ] as const)('starts the incoming %s untimed %s regimen at local midnight', (timezone, freq) => {
+        process.env.TZ = timezone;
         const original = draftToItem(
             { ...oral, freq: 'd1', clockTimes: ['08:00'] },
             'daily',
@@ -855,7 +860,12 @@ describe('timed medication plan', () => {
             at('2026-03-03', '06:30'),
         )!;
         const now = at('2026-03-03', '23:15');
-        const pending = draftToItem({ ...itemToDraft(original), clockTimes: undefined }, original.id, original, now)!;
+        const pending = draftToItem(
+            { ...itemToDraft(original), freq, clockTimes: undefined },
+            original.id,
+            original,
+            now,
+        )!;
         const from = now / 3600000;
         const regimens = regimensFromPlan([pending], [], from);
         expect(dosesAhead(regimens, from, clock('2026-03-04', '12:00')).map(dose => dose.timeH)).toEqual([

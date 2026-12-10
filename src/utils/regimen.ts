@@ -247,7 +247,7 @@ function advanceUntimed(r: Regimen, intervalH: number, last: number, prior?: num
  * Project pending clock slots in the requested window. Untimed regimens
  * anchor their interval to the last dose in the log, including scheduled doses.
  */
-function continuation(r: Regimen, untilH: number, fromH: number): DoseEvent[] {
+function continuation(r: Regimen, untilH: number, fromH: number, overview = false): DoseEvent[] {
     const out: DoseEvent[] = [];
     const asDose = (timeH: number, suffix: string | number): DoseEvent => ({
         id: `proj-${r.key}-${suffix}`,
@@ -259,8 +259,10 @@ function continuation(r: Regimen, untilH: number, fromH: number): DoseEvent[] {
     });
     const appendUntimed = (intervalH: number, startH: number, endH: number) => {
         let [last, prior] = recordedBefore(r, endH);
+        const nextHour = Math.floor(fromH) + 1;
+        const firstH = startH > fromH ? startH : nextHour < endH ? nextHour : fromH;
         for (
-            let timeH = advanceUntimed(r, intervalH, last, prior);
+            let timeH = overview && isSyntheticStart(r, last) ? firstH : advanceUntimed(r, intervalH, last, prior);
             timeH > last && timeH <= untilH && timeH < endH;
             timeH = advanceUntimed(r, intervalH, last, prior)
         ) {
@@ -301,19 +303,15 @@ function continuation(r: Regimen, untilH: number, fromH: number): DoseEvent[] {
  * every projected dose.
  */
 export const dosesAhead = (regimens: Regimen[], nowH: number, untilH: number): DoseEvent[] =>
-    regimens.flatMap(regimen => {
-        const revisions = regimen.planSchedule?.revisions;
+    regimens.flatMap(r => {
+        const out = continuation(r, untilH, nowH, true);
+        const revisions = r.planSchedule?.revisions;
         const active = revisions && planScheduleOn(revisions, localPlanDay(nowH * 3600000));
+        if (revisions && (!active || active.clockTimes.length)) return out;
         const pending = revisions?.find(revision => planDayStartH(revision.effectiveOn) > nowH);
         const endH = pending ? planDayStartH(pending.effectiveOn) : Infinity;
-        const nextHour = Math.floor(nowH) + 1;
-        const startH = active && !active.clockTimes.length && nextHour >= endH ? nowH : nextHour;
-        const r = isSyntheticStart(regimen, regimen.lastH)
-            ? { ...regimen, lastH: startH - regimen.intervalH, sinceH: startH }
-            : regimen;
-        const out = continuation(r, untilH, nowH);
-        if (revisions && (!active || active.clockTimes.length)) return out;
         const [last, prior] = recordedBefore(r, endH);
+        if (isSyntheticStart(r, last)) return out;
         const dueH = advanceUntimed(r, r.intervalH, last, prior);
         const atH = Math.min(Math.ceil(nowH), endH);
         if (dueH < nowH && atH <= untilH && !(out.length && out[0].timeH - atH < r.intervalH / 2)) {

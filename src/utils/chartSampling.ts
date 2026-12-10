@@ -20,7 +20,7 @@ export const chartValueAt = (
     const b = data[hi][key];
     if (key === 'p' && fittedStart && startTime <= fittedStart.t && fittedStart.t < data[hi].t) {
         // The solid and fitted runs have separate values at the cutoff.
-        if (time < fittedStart.t) return a;
+        if (time < fittedStart.t) return time === startTime ? a : null;
         startTime = fittedStart.t;
         a = fittedStart.p;
     }

@@ -83,8 +83,52 @@ test('a plan-only timeline retains its range during a worker clock refresh', asy
         .toBeGreaterThan(active.nowMs);
     expect(await page.evaluate(() => window.screenWorkerTest.requests.at(-1)!.input.screen?.regimens)).toBeNull();
     expect(await page.evaluate(() => window.screenWorkerTest.results.at(-1)!.screen!.simulationAhead)).toBeNull();
+    await page.evaluate(() => {
+        window.screenWorkerTest.hold = true;
+    });
     await page.getByRole('button', { name: 'Overview', exact: true }).click();
+    await expect(page.getByText('Updating estimates…', { exact: true })).toBeVisible();
+    await expect(page.getByText('No doses logged yet', { exact: true })).toHaveCount(0);
+    await page.evaluate(() => window.screenWorkerTest.release());
     await expect(all).toBeVisible();
+});
+
+test('a failed optional projection leaves the Android readout available', async ({ page, context }) => {
+    await seedStorage(context, {
+        ...seed(),
+        'app-show-prediction': 'true',
+        'hrt-plan': JSON.stringify([
+            { id: 'later', route: 'injection', ester: 'EV', doseMG: 4, everyDays: 7, timesPerDay: 1, extras: {} },
+        ]),
+    });
+    await observeWorkers(page, { failProjection: true });
+    await page.clock.install();
+    await page.goto('/');
+    const estimate = page.getByRole('button', { name: 'Current estimated level', exact: true });
+    const report = page.getByText('Estimates could not be calculated. Your records are still available.');
+    await expect(report).toBeVisible();
+    await expect(estimate).toBeVisible();
+    expect(
+        await page.evaluate(() => {
+            const state = window.screenWorkerTest;
+            const clock = state.results.at(-1)?.screen?.nowMs;
+            return state.requests
+                .filter(request => request.input.screen?.nowMs === clock)
+                .map(request => request.input.screen?.regimens !== null);
+        }),
+    ).toEqual([true, false]);
+
+    await page.getByRole('button', { name: 'History', exact: true }).click();
+    const count = await resultCount(page);
+    await page.clock.fastForward(60_000);
+    await expect.poll(() => resultCount(page)).toBeGreaterThan(count);
+    const before = await page.evaluate(() => window.screenWorkerTest.requests.length);
+    await page.getByRole('button', { name: 'Overview', exact: true }).click();
+    await expect(report).toBeVisible();
+    await expect(estimate).toBeVisible();
+    expect(await page.evaluate(() => window.screenWorkerTest.requests.length)).toBe(before + 1);
+    await page.getByRole('button', { name: 'What-if', exact: true }).click();
+    await expect.poll(() => page.evaluate(() => window.screenWorkerTest.forecastRequests.length)).toBeGreaterThan(0);
 });
 
 test('worker failure has a retry path while records and navigation remain available', async ({

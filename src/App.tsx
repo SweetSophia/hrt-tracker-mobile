@@ -186,6 +186,7 @@ const AppContent = ({ session }: { session: UiSession }) => {
         doseTemplates,
         simulation,
         modelStatus,
+        projectionStatus,
         retryModel,
         runForecast,
         runDemo,
@@ -1218,7 +1219,10 @@ const AppContent = ({ session }: { session: UiSession }) => {
                         </p>
                     )}
                     {['home', 'lab', 'lab-calibration', 'forecast'].includes(currentView) && (
-                        <ModelStatus status={modelStatus} onRetry={retryModel} />
+                        <ModelStatus
+                            status={currentView === 'home' ? (projectionStatus ?? modelStatus) : modelStatus}
+                            onRetry={retryModel}
+                        />
                     )}
                     <Suspense fallback={<PageLoading />}>
                         {currentView === 'home' && (
@@ -1238,6 +1242,7 @@ const AppContent = ({ session }: { session: UiSession }) => {
                                 calibrationFn={calibrationFn}
                                 modelNowMs={modelNowMs}
                                 modelStatus={modelStatus}
+                                projectionStatus={projectionStatus}
                                 modelSnapshot={modelSnapshot}
                                 theme={theme}
                                 onNavigateToHistory={openDoseEntry}

@@ -9,6 +9,6 @@ it('uses the fitted curve for a window edge between now and the next forecast sa
     const forecastStart = { t: 100, p: 10 };
 
     expect(chartValueAt(data, 'p', 100.25, forecastStart)).toBe(9);
-    expect(chartValueAt(data, 'p', 99.75, forecastStart)).toBe(0);
+    expect(chartValueAt(data, 'p', 99.75, forecastStart)).toBeNull();
     expect(chartValueAt(data, 's', 100.25, forecastStart)).toBe(11.5);
 });
