@@ -1,6 +1,6 @@
 import { runSimulation } from '../domain/engine';
 import type { CalibrationResult, SimulationResult } from '../domain/engine';
-import { dosesAhead, overviewPredictionEndH } from '../utils/regimen';
+import { dosesAhead, overviewPredictionEndH, PROJECTION_HISTORY_H } from '../utils/regimen';
 import type { EngineInput, EngineScreenOutput } from './engineProtocol';
 import { screenSampleTimes } from './engineScreenSamples';
 import { predictionDoseKey } from './predictionDoseKey';
@@ -35,15 +35,13 @@ export function projectEngineScreen(
             ]);
             if (cache?.prediction?.key === key) simulationAhead = cache.prediction.simulation;
             else {
-                const fromH = Math.min(...doses.map(e => e.timeH)) - 120 * 24;
+                const historyStartH = Math.min(...doses.map(e => e.timeH)) - PROJECTION_HISTORY_H;
                 const clock = Date.now;
                 try {
                     Date.now = () => screen.nowMs;
-                    simulationAhead = runSimulation(
-                        [...input.events.filter(e => e.timeH >= fromH), ...doses],
-                        input.weightKG,
-                        input.birthYear,
-                    );
+                    simulationAhead = runSimulation([...input.events, ...doses], input.weightKG, input.birthYear, {
+                        historyStartH,
+                    });
                 } finally {
                     Date.now = clock;
                 }

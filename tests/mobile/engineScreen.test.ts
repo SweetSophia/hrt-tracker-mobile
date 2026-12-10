@@ -111,6 +111,42 @@ it('projects a weekly plan beyond the end of an old dose baseline', () => {
     expect(result.simulationAhead).not.toBeNull();
     expect(Math.max(...result.simulationAhead!.concPGmL_E2)).toBeGreaterThan(0);
 });
+it('keeps an active older pellet in the curve before the next injection', () => {
+    const pellet = {
+        id: 'older-pellet',
+        route: engine.Route.pellet,
+        ester: engine.Ester.T,
+        doseMG: 200,
+        timeH: NOW_H - 116 * 24,
+        extras: {},
+    };
+    const request = input([pellet]);
+    const firstDay = localPlanDay((NOW_H + 6 * 24) * 3_600_000);
+    request.screen!.regimens = regimensFromPlan(
+        [
+            {
+                id: 'weekly-injection',
+                route: engine.Route.injection,
+                ester: engine.Ester.TC,
+                doseMG: 50,
+                everyDays: 7,
+                timesPerDay: 1,
+                extras: {},
+                schedule: [{ everyDays: 7, timesPerDay: 1, effectiveOn: firstDay, firstDay, clockTimes: ['08:00'] }],
+            },
+        ],
+        [pellet],
+        NOW_H,
+    );
+    const baseline = frozen(() => engine.runSimulation(request.events, 70))!;
+    const { simulationAhead } = projectEngineScreen(request, baseline, fit());
+    const timeH = NOW_H + 24;
+    const loggedLevel = engine.interpolateConcentration_T(baseline, timeH)!;
+
+    expect(loggedLevel).toBeGreaterThan(0);
+    expect(simulationAhead!.timeH[0]).toBeGreaterThan(pellet.timeH);
+    expect(engine.interpolateConcentration_T(simulationAhead!, timeH)).toBeCloseTo(loggedLevel, 5);
+});
 it.each([{ fixture: fixtureCases.injection }, { fixture: fixtureCases.testosterone }])(
     'preserves exact prediction construction in either mode',
     ({ fixture }) => {

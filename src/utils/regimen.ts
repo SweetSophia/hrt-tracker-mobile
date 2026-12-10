@@ -328,6 +328,9 @@ export function overviewPredictionEndH(nowH: number, baseline: SimulationResult 
     return Math.max(minimumEndH, times?.[times.length - 1] ?? minimumEndH);
 }
 
+/** Sample up to 120 days of history plus the simulation's one-day lead-in. */
+export const PROJECTION_HISTORY_H = 121 * 24;
+
 export interface PlanSpec {
     route: Route;
     ester: Ester;
@@ -440,7 +443,6 @@ export function adherenceOf(r: Regimen, events: DoseEvent[]): Adherence {
 }
 
 const RUNS = 48;
-const MC_HISTORY_H = 120 * 24; // older doses change the future by < 0.01%
 
 /** Deterministic per scenario, so the band holds still while nothing changes. */
 function seededRandom(seedText: string) {
@@ -528,6 +530,7 @@ function steadyAfter(timeH: number[], value: number[], fromH: number, cycleH: nu
     }
     if (cycles.length < 2) return null;
     const last = cycles[cycles.length - 1];
+    if (!(last.peak > 0)) return null;
     const close = (a: number, b: number) => Math.abs(a - b) <= 0.05 * Math.max(b, 1e-9);
     for (let k = 0; k < cycles.length - 1; k++) {
         if (close(cycles[k].trough, last.trough) && close(cycles[k].peak, last.peak)) return (k + 1) * cycleH;
@@ -611,7 +614,6 @@ function simulateScenario(
     // Monte Carlo over the projected doses only; logged ones happened as logged.
     const grid: number[] = [];
     for (let h = Math.ceil(nowH); h <= statToH; h += 1) grid.push(h);
-    const recentFixed = fixed.filter(e => e.timeH >= nowH - MC_HISTORY_H);
     const sigma = !isTransmasc && fitErrPct !== null ? Math.log(1 + fitErrPct / 100) : 0;
     const { rand, gauss } = seededRandom(seedText);
     const perHour: number[][] = grid.map(() => []);
@@ -629,12 +631,10 @@ function simulateScenario(
             const spread = Math.min(habits.jitterSdH * gauss(), cycleH / 3);
             shifted.push({ ...e, timeH: e.timeH + Math.max(-cycleH / 3, spread) });
         }
-        const runSim = runSimulation(
-            [...recentFixed, ...shifted].sort((a, b) => a.timeH - b.timeH),
-            weight,
-            birthYear,
-            { throughH: statToH },
-        );
+        const runSim = runSimulation([...fixed, ...shifted], weight, birthYear, {
+            historyStartH: nowH - PROJECTION_HISTORY_H,
+            throughH: statToH,
+        });
         if (!runSim || !runSim.timeH.length) continue;
         const raw = isTransmasc ? runSim.timeH.map((_, i) => runSim.concNGdL_T?.[i] ?? 0) : runSim.concPGmL_E2;
         const vals = grid.map(

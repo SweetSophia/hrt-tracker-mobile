@@ -20,6 +20,8 @@ import { dhtFromTestosterone } from '../features/fiveAlpha';
 
 interface SimulationOptions {
     swallowedE2?: boolean;
+    /** Limit sampling without excluding earlier doses that still contribute. */
+    historyStartH?: number;
     throughH?: number;
     [key: string]: unknown;
 }
@@ -109,16 +111,6 @@ export function runSimulation(
         return false;
     })();
     const sortedEvents = [...events].sort((a, b) => a.timeH - b.timeH);
-    const precomputed = sortedEvents
-        .filter(e => e.route !== Route.patchRemove)
-        .map(e => {
-            const params = resolveParams(e, born, bodyWeightKG);
-            const model = new PrecomputedEventModel(e, sortedEvents, params);
-            const maxLifetimeH = computeMaxLifetimeH(params, e, sortedEvents);
-            return { model, ester: e.ester, startTimeH: e.timeH, maxLifetimeH };
-        });
-
-    const startTime = sortedEvents[0].timeH - 24;
     const nowH = Date.now() / (1000 * 60 * 60);
     const throughH = options?.throughH ?? -Infinity;
     const endTime = Math.max(
@@ -126,6 +118,19 @@ export function runSimulation(
         nowH + 24,
         Number.isFinite(throughH) ? throughH : -Infinity,
     );
+    const historyStartH = options?.historyStartH ?? -Infinity;
+    const firstRecordStartH = sortedEvents[0].timeH - 24;
+    const startTime = Number.isFinite(historyStartH)
+        ? Math.max(firstRecordStartH, Math.min(historyStartH, endTime - 24))
+        : firstRecordStartH;
+    const precomputed = sortedEvents.flatMap(event => {
+        if (event.route === Route.patchRemove) return [];
+        const params = resolveParams(event, born, bodyWeightKG);
+        const maxLifetimeH = computeMaxLifetimeH(params, event, sortedEvents);
+        if (event.timeH + maxLifetimeH < startTime) return [];
+        const model = new PrecomputedEventModel(event, sortedEvents, params);
+        return [{ model, ester: event.ester, startTimeH: event.timeH, maxLifetimeH }];
+    });
     // Adaptive step count: at least 1 point per hour, minimum 2000. The cap only
     // guards against a pathological/malformed event time (e.g. a bad timestamp
     // decades away) blowing up memory — at realistic usage spans (even several
@@ -180,7 +185,7 @@ export function runSimulation(
     // the result is the model's value rather than an interpolation.
     const nowTimes = nowH >= startTime && nowH <= endTime ? [nowH] : [];
 
-    const eventTimes = sortedEvents.map(e => e.timeH);
+    const eventTimes = sortedEvents.map(e => e.timeH).filter(timeH => timeH >= startTime);
     const allTimes = Array.from(new Set([...gridTimes, ...eventTimes, ...periEventTimes, ...nowTimes])).sort(
         (a, b) => a - b,
     );

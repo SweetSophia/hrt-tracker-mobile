@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 import { computeCalibration, runSimulation } from '../domain/engine';
 import type { SimulationResult } from '../domain/engine';
-import { dosesAhead, overviewPredictionEndH } from '../utils/regimen';
+import { dosesAhead, overviewPredictionEndH, PROJECTION_HISTORY_H } from '../utils/regimen';
 import type { AppModelInput, AppModelState } from './appModelTypes';
 import { predictionDoseKey } from '../application/predictionDoseKey';
 
@@ -34,8 +34,8 @@ export function useWebAppModel(input: AppModelInput): AppModelState {
     const dosesKey = predictionDoseKey(doses);
     const simulationAhead = useMemo<SimulationResult | null>(() => {
         if (!doses.length) return null;
-        const fromH = Math.min(...doses.map(e => e.timeH)) - 120 * 24;
-        return runSimulation([...events.filter(e => e.timeH >= fromH), ...doses], weightKG, birthYear);
+        const historyStartH = Math.min(...doses.map(e => e.timeH)) - PROJECTION_HISTORY_H;
+        return runSimulation([...events, ...doses], weightKG, birthYear, { historyStartH });
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [dosesKey, events, weightKG, birthYear, pkParams]);
     const calibration = useMemo(

@@ -3,6 +3,7 @@ import { projectForecast, type ForecastRequest } from '../../src/application/for
 import * as engine from '../../src/domain/engine';
 import * as regimen from '../../src/utils/regimen';
 import { regimensFromPlan } from '../../src/utils/plan';
+import { localPlanDay } from '../../src/utils/planOccurrences';
 import { fixtureCases, frozen, NOW_H } from '../../mobile/probe/reference';
 import { dose, lab, regimen as recordedRegimen } from '../helpers';
 
@@ -143,6 +144,47 @@ it('checks steady state for a continuing long-interval plan with no doses due in
 
     expect(regimen.dosesAhead(r.regimens, NOW_H, NOW_H + r.input.horizonH)).toHaveLength(0);
     expect(frozen(() => projectForecast(r, new Map())).current?.steadyAfterH).toBeGreaterThan(0);
+});
+it('does not report steady state for a saved cadence after the last pellet has washed out', () => {
+    const r = request();
+    const pellet = dose(engine.Route.pellet, engine.Ester.T, 100, NOW_H - 421 * 24);
+    const firstDay = localPlanDay((NOW_H + 50 * 24) * 3_600_000);
+    r.input = { ...r.input, events: [pellet], isTransmasc: true, horizonH: 4 * 7 * 24 };
+    r.plans = [];
+    r.regimens = regimensFromPlan(
+        [
+            {
+                id: 'pellets',
+                route: engine.Route.pellet,
+                ester: engine.Ester.T,
+                doseMG: 100,
+                everyDays: 60,
+                timesPerDay: 1,
+                extras: {},
+                schedule: [{ effectiveOn: firstDay, firstDay, everyDays: 60, timesPerDay: 1, clockTimes: ['08:00'] }],
+            },
+        ],
+        [pellet],
+        NOW_H,
+    );
+
+    const { current } = frozen(() => projectForecast(r, new Map()));
+    expect(current?.stats.peak).toBe(0);
+    expect(current?.steadyAfterH).toBeNull();
+});
+it('keeps the active older pellet in the What-if uncertainty band', () => {
+    const r = request();
+    r.input = {
+        ...r.input,
+        events: [dose(engine.Route.pellet, engine.Ester.T, 200, NOW_H - 130 * 24)],
+        isTransmasc: true,
+    };
+    r.regimens = [];
+    r.plans = [];
+    const { current } = frozen(() => projectForecast(r, new Map()));
+    expect(current?.band?.lo[0]).toBeGreaterThan(0);
+    const i = current!.series.timeH.indexOf(NOW_H);
+    expect(current!.band!.lo[0]).toBeCloseTo(current!.series.value[i], 5);
 });
 it('keeps current estimates from doses projected by a regimen without logged doses', () => {
     const r = request();
