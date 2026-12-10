@@ -172,8 +172,7 @@ const AppContent = ({ session }: { session: UiSession }) => {
     // Cancel work tied to the outgoing screen when a view update commits or
     // record scope changes unmount this component.
     useLayoutEffect(() => cancelScreenExport, [cancelScreenExport, currentView]);
-    // Keep the shared Android worker's readout request stable across view changes.
-    const withPrediction = showPrediction && (getBuildTarget() === 'mobile' || currentView === 'home');
+    const withPrediction = showPrediction && currentView === 'home';
 
     // Use Custom Hooks
     const {

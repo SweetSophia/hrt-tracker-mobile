@@ -303,18 +303,16 @@ function continuation(r: Regimen, untilH: number, fromH: number): DoseEvent[] {
 export const dosesAhead = (regimens: Regimen[], nowH: number, untilH: number): DoseEvent[] =>
     regimens.flatMap(regimen => {
         const revisions = regimen.planSchedule?.revisions;
+        const active = revisions && planScheduleOn(revisions, localPlanDay(nowH * 3600000));
         const pending = revisions?.find(revision => planDayStartH(revision.effectiveOn) > nowH);
         const endH = pending ? planDayStartH(pending.effectiveOn) : Infinity;
         const nextHour = Math.floor(nowH) + 1;
-        const startH = nextHour < endH ? nextHour : nowH;
+        const startH = active && !active.clockTimes.length && nextHour >= endH ? nowH : nextHour;
         const r = isSyntheticStart(regimen, regimen.lastH)
             ? { ...regimen, lastH: startH - regimen.intervalH, sinceH: startH }
             : regimen;
         const out = continuation(r, untilH, nowH);
-        if (revisions) {
-            const active = planScheduleOn(revisions, localPlanDay(nowH * 3600000));
-            if (!active || active.clockTimes.length) return out;
-        }
+        if (revisions && (!active || active.clockTimes.length)) return out;
         const [last, prior] = recordedBefore(r, endH);
         const dueH = advanceUntimed(r, r.intervalH, last, prior);
         const atH = Math.min(Math.ceil(nowH), endH);

@@ -5,6 +5,7 @@ import { formatDate, formatTime } from '../utils/helpers';
 import { overviewPredictionEndH } from '../utils/regimen';
 import { fill } from '../utils/regimenText';
 import { labVsModelPct } from '../utils/labReport';
+import { chartValueAt } from '../utils/chartSampling';
 import {
     SimulationResult,
     DoseEvent,
@@ -220,30 +221,6 @@ const fmtAxis = (v: number) => (v >= 100 || v % 1 === 0 ? String(Math.round(v)) 
 // Whether a cyproterone level is high enough to be worth an axis of its own
 // (see CPA_MIN_NGML). The curve itself is always drawn in full, down to zero.
 const cpaMeaningful = (v: number | null | undefined) => v != null && v >= CPA_MIN_NGML;
-
-// Linear read-off of a sampled series at an arbitrary time, so the edges of a
-// window can be valued exactly rather than by the nearest sample outside it.
-const valueAt = (
-    data: { t: number; p: number | null; s: number | null }[],
-    key: 'p' | 's',
-    time: number,
-): number | null => {
-    if (!data.length) return null;
-    let lo = 0,
-        hi = data.length - 1;
-    if (time <= data[0].t) return data[0][key];
-    if (time >= data[hi].t) return data[hi][key];
-    while (hi - lo > 1) {
-        const mid = (lo + hi) >> 1;
-        if (data[mid].t <= time) lo = mid;
-        else hi = mid;
-    }
-    const a = data[lo][key],
-        b = data[hi][key];
-    if (a == null || b == null) return a ?? b;
-    const f = (time - data[lo].t) / (data[hi].t - data[lo].t || 1);
-    return a + (b - a) * f;
-};
 
 // The cyproterone axis never spans less than this (ng/mL). Autoscaled to the
 // tail of a dose washing out, the curve would otherwise fill the plot.
@@ -568,9 +545,10 @@ const ResultChart = ({
                 e.sHi = Math.max(e.sHi, v);
             }
         };
+        const fittedStart = fittedE2AtNow === null ? undefined : { t: now, p: fittedE2AtNow };
         for (const time of [t0, t1]) {
-            take('p', valueAt(data, 'p', time));
-            take('s', valueAt(data, 's', time));
+            take('p', chartValueAt(data, 'p', time, fittedStart));
+            take('s', chartValueAt(data, 's', time));
         }
         if (now >= t0 && now <= t1) take('p', fittedE2AtNow);
         for (const d of data) {

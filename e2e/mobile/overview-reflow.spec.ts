@@ -66,12 +66,23 @@ test('Overview starts a fitted patch forecast on its own falling curve', async (
     await expect(page.getByRole('heading', { name: 'Hormone level timeline', exact: true })).toBeVisible();
     const dashed = page.locator('path[stroke="var(--chart-line)"][stroke-dasharray="5 4"][d^="M"]');
     await expect(dashed).toBeVisible();
-    const separation = await dashed.evaluate(path => {
+    const observed = await dashed.evaluate(path => {
         const forecast = path as SVGPathElement;
         const history = forecast.parentElement!.querySelector<SVGPathElement>('path:not([stroke-dasharray])')!;
-        return history.getPointAtLength(history.getTotalLength()).y - forecast.getPointAtLength(0).y;
+        const start = forecast.getPointAtLength(0);
+        const nowLabel = [...forecast.ownerSVGElement!.querySelectorAll('text')].find(
+            label => label.textContent === 'Now',
+        )!;
+        return {
+            separation: history.getPointAtLength(history.getTotalLength()).y - start.y,
+            startX: start.x,
+            nowX: nowLabel.x.baseVal[0].value,
+            firstSlope: forecast.getPointAtLength(1).y - start.y,
+        };
     });
-    expect(separation).toBeGreaterThan(1);
+    expect(observed.separation).toBeGreaterThan(1);
+    expect(Math.abs(observed.startX - observed.nowX)).toBeLessThan(0.1);
+    expect(observed.firstSlope).toBeGreaterThanOrEqual(0);
 });
 
 test('Overview keeps the modeled curve when another logged dose has no model', async ({ page, context }) => {

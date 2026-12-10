@@ -847,6 +847,22 @@ describe('timed medication plan', () => {
         ]);
     });
 
+    it('starts the incoming untimed regimen at midnight when the outgoing regimen is timed', () => {
+        const original = draftToItem(
+            { ...oral, freq: 'd1', clockTimes: ['08:00'] },
+            'daily',
+            undefined,
+            at('2026-03-03', '06:30'),
+        )!;
+        const now = at('2026-03-03', '23:15');
+        const pending = draftToItem({ ...itemToDraft(original), clockTimes: undefined }, original.id, original, now)!;
+        const from = now / 3600000;
+        const regimens = regimensFromPlan([pending], [], from);
+        expect(dosesAhead(regimens, from, clock('2026-03-04', '12:00')).map(dose => dose.timeH)).toEqual([
+            clock('2026-03-04', '00:00'),
+        ]);
+    });
+
     it('exports the last slot of the day once before tomorrow’s edited schedule', () => {
         const now = at('2026-03-03', '14:00');
         const original = timed();

@@ -442,15 +442,17 @@ it('retains the prediction grid when a readout tick generates identical doses', 
         cache,
     );
     expect(tick.simulationAhead).toBe(first.simulationAhead);
-    const next = projectEngineScreen(
-        { ...request, screen: { ...request.screen!, nowMs: request.screen!.nowMs + 168 * 3_600_000 } },
+    const later = { ...request, screen: { ...request.screen!, nowMs: request.screen!.nowMs + 168 * 3_600_000 } };
+    const next = projectEngineScreen(later, simulation, fit(), cache);
+    expect(next.simulationAhead).not.toBe(first.simulationAhead);
+    const hidden = projectEngineScreen(
+        { ...later, screen: { ...later.screen, regimens: null } },
         simulation,
         fit(),
         cache,
     );
-    expect(next.simulationAhead).not.toBe(first.simulationAhead);
-    projectEngineScreen({ ...request, screen: { ...request.screen!, regimens: null } }, simulation, fit(), cache);
-    expect(cache.prediction).toBeUndefined();
+    expect(hidden.simulationAhead).toBeNull();
+    expect(projectEngineScreen(later, simulation, fit(), cache).simulationAhead).toBe(next.simulationAhead);
 });
 it('restores the prediction clock after a failed simulation and rejects UI execution', () => {
     const events = [0, 1, 2].map(i => ({
