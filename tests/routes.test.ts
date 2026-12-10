@@ -6,6 +6,7 @@ import {
     Route,
     applyPKOverrides,
     getBioavailabilityMultiplier,
+    getActivePKParams,
     getToE2Factor,
     interpolateConcentration_CPA,
     interpolateConcentration_E2,
@@ -13,6 +14,8 @@ import {
     runSimulation,
     SimulationResult,
 } from '../logic';
+import { defaultModelEvents, hasDefaultDoseModel, hasDefaultHormoneDose, resolveParams } from '../src/domain/dispatch';
+import { computeMaxLifetimeH, PrecomputedEventModel } from '../src/domain/shared/eventModel';
 import { patchEntriesWithReplacements } from '../src/domain/shared/patch';
 import { BW, NOW_H, VD_E2_ML, VD_T_ML, dose, regimen, relErr, scan, trapz } from './helpers';
 import { UpstreamCompound, upstreamE2Amount } from './reference/pkcoreUpstream';
@@ -22,6 +25,29 @@ const T = interpolateConcentration_T;
 const CPA = interpolateConcentration_CPA;
 
 const toPgMl = (amountMG: number) => (amountMG * 1e9) / VD_E2_ML;
+
+describe('default dose model coverage', () => {
+    it('distinguishes modeled administrations by route and compound', () => {
+        expect(hasDefaultDoseModel({ route: Route.injection, ester: Ester.T })).toBe(false);
+        expect(hasDefaultHormoneDose({ route: Route.injection, ester: Ester.E2 }, 'E2')).toBe(false);
+        expect(hasDefaultHormoneDose({ route: Route.injection, ester: Ester.EV }, 'E2')).toBe(true);
+        expect(hasDefaultDoseModel({ route: Route.sc, ester: Ester.T })).toBe(false);
+        for (const ester of [Ester.TC, Ester.TE, Ester.TU]) {
+            expect(hasDefaultHormoneDose({ route: Route.sc, ester }, 'T')).toBe(false);
+            expect(hasDefaultHormoneDose({ route: Route.injection, ester }, 'T')).toBe(true);
+        }
+        expect(hasDefaultHormoneDose({ route: Route.nasal, ester: Ester.E2 }, 'E2')).toBe(false);
+        expect(hasDefaultDoseModel({ route: Route.oral, ester: Ester.BICA })).toBe(false);
+    });
+
+    it('retains patch removals as markers without counting them as hormone doses', () => {
+        const application = dose(Route.patchApply, Ester.E2, 0, NOW_H - 72, { [ExtraKey.releaseRateUGPerDay]: 50 });
+        const removal = dose(Route.patchRemove, Ester.E2, 0, NOW_H - 24);
+        const unmodeled = dose(Route.nasal, Ester.E2, 1, NOW_H - 24);
+        expect(defaultModelEvents([application, removal, unmodeled])).toEqual([application, removal]);
+        expect(hasDefaultHormoneDose(removal, 'E2')).toBe(false);
+    });
+});
 
 /**
  * Exposure check that holds for every linear route: once a dose has fully
@@ -321,6 +347,27 @@ describe('patch', () => {
     it('with neither a removal nor a wear time the patch is worn indefinitely', () => {
         const sim = runSimulation([dose(Route.patchApply, Ester.E2, 0, NOW_H - 2000, rate(50))], BW)!;
         expect(relErr(E2(sim, NOW_H)!, toPgMl(0.05 / 24 / 0.41))).toBeLessThan(1e-6);
+    });
+
+    it.each([0.98, 1, 1.02])('bounds total-dose patch washout with a clearance-to-absorption ratio of %s', ratio => {
+        const patch = dose(Route.patchApply, Ester.E2, 2, NOW_H);
+        const previous = getActivePKParams();
+        const absorption = resolveParams(patch, null, BW).k1_fast;
+        applyPKOverrides({ ...previous, e2_kClear: absorption * ratio });
+        try {
+            const params = resolveParams(patch, null, BW);
+            expect(params.k3 / params.k1_fast).toBeCloseTo(ratio, 10);
+            const model = new PrecomputedEventModel(patch, [patch], params);
+            const lifetime = computeMaxLifetimeH(params, patch, [patch]);
+            expect(Number.isFinite(lifetime)).toBe(true);
+
+            const peakH = ratio === 1 ? 1 / absorption : Math.log(ratio) / (params.k3 - absorption);
+            const peak = model.amount(NOW_H + peakH);
+            expect(peak).toBeGreaterThan(0);
+            expect(model.amount(NOW_H + lifetime) / peak).toBeLessThan(1e-6);
+        } finally {
+            applyPKOverrides(previous);
+        }
     });
 
     it('staggered patches each get their own removal (FIFO), so the second keeps delivering after the first comes off', () => {

@@ -15,6 +15,7 @@ import { useTranslation } from '../contexts/LanguageContext';
 import { useApplicationRuntime } from '../contexts/RecordsContext';
 import { useHRTMode } from '../contexts/HRTModeContext';
 import { useDialog } from '../contexts/DialogContext';
+import { hasDefaultDoseModel } from '../domain/dispatch';
 import CustomRhythm from '../components/CustomRhythm';
 import HoldMinutes from '../components/HoldMinutes';
 import {
@@ -53,7 +54,7 @@ const AmountFields: React.FC<{
     t: (k: string) => string;
 }> = ({ draft, original, onChange, t }) => {
     // A rhythm the list doesn't offer opens the typed-in fields, and so does
-    // choosing "Another rhythm"; choosing one of the list closes them.
+    // choosing "Custom interval"; choosing a preset closes them.
     const [custom, setCustom] = useState(() => !isPresetFrequency(draft.freq));
     const [announcement, setAnnouncement] = useState('');
     return (
@@ -300,6 +301,11 @@ const Plan: React.FC<PlanProps> = ({ onBack, plan, onSave, onDelete, events, now
                                             <p className={`text-sm font-medium ${on}`}>{regimenLabel(item, t)}</p>
                                             {details && (
                                                 <p className={`text-xs mt-0.5 leading-relaxed ${muted}`}>{details}</p>
+                                            )}
+                                            {!hasDefaultDoseModel(item) && (
+                                                <p className={`text-xs mt-0.5 leading-relaxed ${muted}`}>
+                                                    {t('plan.model_excluded')}
+                                                </p>
                                             )}
                                             {pending && (
                                                 <p className={`text-xs mt-0.5 leading-relaxed ${muted}`}>

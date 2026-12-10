@@ -1,6 +1,6 @@
 import { anonymizeShareEvents } from './shareSnapshot';
 import { DoseEvent, HRTMode, SimulationResult } from '../../logic';
-import { EncryptedShareSnapshot, sanitizeShareSnapshot } from '../../shareSnapshotSchema';
+import { encodeShareSnapshot, EncryptedShareSnapshot, sanitizeShareSnapshot } from '../../shareSnapshotSchema';
 import { apiEndpoint, apiFetch } from './apiClient';
 import {
     decryptShareSnapshot,
@@ -110,11 +110,15 @@ export async function sealSnapshotForLink(
     key: string,
 ): Promise<EncryptedShareSnapshot> {
     const sanitized = sanitizeShareSnapshot({
-        ...snapshot,
+        version: snapshot.version,
+        mode: snapshot.mode,
+        timezone: snapshot.timezone,
+        createdAt: snapshot.createdAt,
         events: anonymizeShareEvents(snapshot.events),
+        simulation: snapshot.simulation,
     });
     if (!sanitized.snapshot) throw new ShareApiError(400, 'INVALID_SNAPSHOT', sanitized.error ?? 'Invalid snapshot');
-    return encryptShareSnapshot(sanitized.snapshot, key);
+    return encryptShareSnapshot(encodeShareSnapshot(sanitized.snapshot), key);
 }
 
 const openDetails = async (

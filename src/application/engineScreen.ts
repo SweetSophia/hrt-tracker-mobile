@@ -1,6 +1,6 @@
 import { runSimulation } from '../domain/engine';
 import type { CalibrationResult, SimulationResult } from '../domain/engine';
-import { dosesAhead } from '../utils/regimen';
+import { dosesAhead, overviewPredictionEndH, PROJECTION_HISTORY_H } from '../utils/regimen';
 import type { EngineInput, EngineScreenOutput } from './engineProtocol';
 import { screenSampleTimes } from './engineScreenSamples';
 import { predictionDoseKey } from './predictionDoseKey';
@@ -20,12 +20,9 @@ export function projectEngineScreen(
     const screen = input.screen;
     if (!screen) throw new Error('Invalid model screen.');
     let simulationAhead: SimulationResult | null = null;
-    if (screen.regimens && simulation?.timeH.length) {
-        const doses = dosesAhead(
-            screen.regimens,
-            screen.nowMs / 3_600_000,
-            simulation.timeH[simulation.timeH.length - 1],
-        );
+    if (screen.regimens) {
+        const nowH = screen.nowMs / 3_600_000;
+        const doses = dosesAhead(screen.regimens, nowH, overviewPredictionEndH(nowH, simulation));
         if (doses.length) {
             const dosesKey = predictionDoseKey(doses);
             const key = JSON.stringify([
@@ -38,15 +35,13 @@ export function projectEngineScreen(
             ]);
             if (cache?.prediction?.key === key) simulationAhead = cache.prediction.simulation;
             else {
-                const fromH = Math.min(...doses.map(e => e.timeH)) - 120 * 24;
+                const historyStartH = Math.min(...doses.map(e => e.timeH)) - PROJECTION_HISTORY_H;
                 const clock = Date.now;
                 try {
                     Date.now = () => screen.nowMs;
-                    simulationAhead = runSimulation(
-                        [...input.events.filter(e => e.timeH >= fromH), ...doses],
-                        input.weightKG,
-                        input.birthYear,
-                    );
+                    simulationAhead = runSimulation([...input.events, ...doses], input.weightKG, input.birthYear, {
+                        historyStartH,
+                    });
                 } finally {
                     Date.now = clock;
                 }

@@ -25,8 +25,9 @@ import ForecastChart, { ChartLine } from '../components/ForecastChart';
 import { useTranslation } from '../contexts/LanguageContext';
 import { useHRTMode } from '../contexts/HRTModeContext';
 import { useDialog } from '../contexts/DialogContext';
+import { defaultModelEvents, hasDefaultDoseModel, hasDefaultHormoneDose } from '../domain/dispatch';
 import { DoseTemplate } from '../hooks/useAppData';
-import { Regimen, PlanSpec, Scenario, ForecastInput, adherenceOf } from '../utils/regimen';
+import { Regimen, PlanSpec, Scenario, ForecastInput, adherenceOf, forecastScheduleKey } from '../utils/regimen';
 import type { ForecastCompute, ForecastRequest } from '../application/forecastProjection';
 import { useForecastProjection } from '../hooks/useForecastProjection';
 import type { AppModelStatus } from '../hooks/appModelTypes';
@@ -131,7 +132,7 @@ const Forecast: React.FC<ForecastProps> = ({
     runForecast,
     calibrationMethod,
     calibrationHistoryMode,
-    regimens,
+    regimens: trackedRegimens,
     nowH,
     onSaveTemplate,
 }) => {
@@ -140,38 +141,43 @@ const Forecast: React.FC<ForecastProps> = ({
     const { showDialog } = useDialog();
     const target = isTransmasc ? { low: 300, high: 1000 } : { low: 100, high: 200 };
     const unit = isTransmasc ? 'ng/dL' : 'pg/mL';
-    const hourNow = Math.floor(nowH);
+    const regimens = useMemo(() => trackedRegimens.filter(hasDefaultDoseModel), [trackedRegimens]);
 
-    const main = useMemo(
+    const currentRegimens = useMemo(
         () =>
             regimens
-                .filter(r => r.hormone === (isTransmasc ? 'T' : 'E2') && DRUGS[mode][r.route]?.includes(r.ester))
-                .sort((a, b) => b.intervalH - a.intervalH)[0] ?? null,
-        [regimens, isTransmasc, mode],
+                .filter(r => hasDefaultHormoneDose(r, isTransmasc ? 'T' : 'E2'))
+                .sort((a, b) => b.intervalH - a.intervalH),
+        [regimens, isTransmasc],
     );
+    const main = currentRegimens[0];
+    const editableRegimen = currentRegimens.find(r => DRUGS[mode][r.route]?.includes(r.ester));
 
-    // A plan starts as the current regimen, so the first thing on screen is
-    // where things are heading and every edit reads as a change from it.
-    const fromMain = (): Draft => {
-        const rate = main?.extras[ExtraKey.releaseRateUGPerDay];
-        const wearH = main?.extras[ExtraKey.patchWearH];
+    // Seed the editor from a regimen its controls can represent.
+    const initialDraft = (): Draft => {
+        const rate = editableRegimen?.extras[ExtraKey.releaseRateUGPerDay];
+        const wearH = editableRegimen?.extras[ExtraKey.patchWearH];
         return {
-            route: main?.route ?? Route.injection,
-            ester: main?.ester ?? (isTransmasc ? Ester.TC : Ester.EV),
-            dose: main
-                ? String(main.route === Route.patchApply && rate ? rate : Number(main.doseMG.toFixed(3)))
+            route: editableRegimen?.route ?? Route.injection,
+            ester: editableRegimen?.ester ?? (isTransmasc ? Ester.TC : Ester.EV),
+            dose: editableRegimen
+                ? String(
+                      editableRegimen.route === Route.patchApply && rate
+                          ? rate
+                          : Number(editableRegimen.doseMG.toFixed(3)),
+                  )
                 : isTransmasc
                   ? '50'
                   : '5',
-            intervalH: main?.intervalH ?? 168,
-            slTier: main?.extras[ExtraKey.sublingualTier] ?? 2,
-            slTheta: main?.extras[ExtraKey.sublingualTheta] ?? null,
+            intervalH: editableRegimen?.intervalH ?? 168,
+            slTier: editableRegimen?.extras[ExtraKey.sublingualTier] ?? 2,
+            slTheta: editableRegimen?.extras[ExtraKey.sublingualTheta] ?? null,
             wearDays: wearH ? String(Number((wearH / 24).toFixed(2))) : '',
-            startH: main ? Math.max(main.nextH, hourNow) : hourNow,
+            startH: editableRegimen ? Math.max(editableRegimen.nextH, nowH) : nowH,
             replace: true,
         };
     };
-    const [initialPlan] = useState(fromMain);
+    const [initialPlan] = useState(initialDraft);
     const [plans, setPlans] = useState<PlanState[]>(() => [
         { ...initialPlan, id: uuidv4(), originalStartH: initialPlan.startH },
     ]);
@@ -192,7 +198,7 @@ const Forecast: React.FC<ForecastProps> = ({
         const storedStart = [active.startH, active.originalStartH].find(
             startH => Math.floor((startH * 3_600_000) / 60_000) === selectedMinute,
         );
-        update({ startH: storedStart ?? Math.max(hourNow, selectedMs / 3_600_000) });
+        update({ startH: storedStart ?? Math.max(nowH, selectedMs / 3_600_000) });
         setPickingStart(false);
     };
 
@@ -237,14 +243,14 @@ const Forecast: React.FC<ForecastProps> = ({
     const horizonH = horizonWeeks * 7 * 24;
     const input: ForecastInput = useMemo(
         () => ({
-            events,
+            events: defaultModelEvents(events),
             weight,
             birthYear,
             labResults,
             calibrationMethod,
             calibrationHistoryMode,
             isTransmasc,
-            nowH: hourNow,
+            nowH,
             horizonH,
             target,
             fitErrPct: labResults.length ? calibration.fitErrPct : null,
@@ -258,21 +264,41 @@ const Forecast: React.FC<ForecastProps> = ({
             calibrationMethod,
             calibrationHistoryMode,
             isTransmasc,
-            hourNow,
+            nowH,
             horizonH,
             calibration.fitErrPct,
         ],
     );
 
-    // The editor stays mounted; only a complete batch for the current inputs is visible.
-    // Include contents and the captured PK profile: equal-length record edits are not equal models.
-    const inputKey = useMemo(() => JSON.stringify({ input, regimens, pkParams }), [input, regimens, pkParams]);
     const specsKey = JSON.stringify(plans.map(p => ({ id: p.id, spec: toSpec(p) })));
-    const request = useMemo<ForecastRequest>(
-        () => ({ ...JSON.parse(inputKey), plans: JSON.parse(specsKey) }),
-        [inputKey, specsKey],
+    const specs = useMemo<ForecastRequest['plans']>(() => JSON.parse(specsKey), [specsKey]);
+    const inputsKey = useMemo(
+        () =>
+            JSON.stringify([
+                { ...input, nowH: undefined },
+                pkParams,
+                specs,
+                forecastScheduleKey(
+                    input,
+                    regimens,
+                    specs.map(plan => plan.spec),
+                ),
+            ]),
+        [input, pkParams, specs, regimens],
     );
-    const { current, results, busy, failed, retry } = useForecastProjection(request, modelStatus, runForecast);
+    const samplingHour = Math.floor(nowH);
+    // Capture the exact clock when the schedule, sampling hour or model inputs change.
+    const request = useMemo<ForecastRequest>(
+        () => ({ input, regimens, pkParams, plans: specs }),
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+        [inputsKey, samplingHour],
+    );
+    const { current, results, forecastNowH, busy, failed, retry } = useForecastProjection(
+        request,
+        inputsKey,
+        modelStatus,
+        runForecast,
+    );
 
     const addPlan = () => {
         if (plans.length >= MAX_PLANS) return;
@@ -348,8 +374,8 @@ const Forecast: React.FC<ForecastProps> = ({
         if (!sc) return '';
         if (sc.steadyAfterH === null) return fill(t('forecast.steady_beyond'), { n: horizonWeeks });
         const atH = sc.steadyFromH + sc.steadyAfterH;
-        if (atH <= hourNow) return t('forecast.steady_now');
-        return fill(t('forecast.steady_week'), { n: Math.max(1, Math.ceil((atH - hourNow) / 168)) });
+        if (atH <= forecastNowH) return t('forecast.steady_now');
+        return fill(t('forecast.steady_week'), { n: Math.max(1, Math.ceil((atH - forecastNowH) / 168)) });
     };
     const statCell = (sc: Scenario | null, key: 'trough' | 'peak' | 'average' | 'inRange') => {
         if (!sc) return <span className={`${cell} ${muted}`}>…</span>;
@@ -387,7 +413,7 @@ const Forecast: React.FC<ForecastProps> = ({
     );
 
     const intervalOptions = Array.from(
-        new Set([...INTERVALS, ...(main ? [main.intervalH] : []), active.intervalH]),
+        new Set([...INTERVALS, ...(editableRegimen ? [editableRegimen.intervalH] : []), active.intervalH]),
     ).sort((a, b) => a - b);
     const tierOptions = SL_TIER_ORDER.map((tierKey, index) => ({
         value: String(index),
@@ -410,6 +436,9 @@ const Forecast: React.FC<ForecastProps> = ({
                         </p>
                     ) : (
                         <p className={`text-sm ${muted}`}>{t('forecast.none')}</p>
+                    )}
+                    {(regimens.length < trackedRegimens.length || input.events.length < events.length) && (
+                        <p className="field-hint mt-2">{t('chart.excluded_doses')}</p>
                     )}
                 </section>
 
@@ -508,7 +537,7 @@ const Forecast: React.FC<ForecastProps> = ({
                                 className={`${inputCls} text-start`}
                                 style={{ fontSize: '16px' }}
                             >
-                                {dueLabel(active.startH, lang, true, hourNow)}
+                                {dueLabel(active.startH, lang, true, nowH)}
                             </button>
                         </label>
                     </div>
@@ -559,7 +588,7 @@ const Forecast: React.FC<ForecastProps> = ({
                         lines={lines}
                         band={results[active.id]?.band ?? null}
                         bandLabel={`${planName(activeIndex)} ${t('forecast.legend.band')}`}
-                        nowH={hourNow}
+                        nowH={forecastNowH}
                         horizonH={horizonH}
                         target={target}
                         unit={unit}
@@ -585,7 +614,7 @@ const Forecast: React.FC<ForecastProps> = ({
                         <span className={`${cell} text-xs ${muted}`}>{t('forecast.peak')}</span>
                         <span className={`${cell} text-xs ${muted}`}>{t('forecast.average')}</span>
                         <span className={`${cell} text-xs ${muted}`}>{t('forecast.in_range')}</span>
-                        {statRow(t('forecast.legend.current'), steadyText(current), current, false)}
+                        {statRow(t('forecast.legend.current'), main ? steadyText(current) : '', current, false)}
                         {plans.map((p, i) =>
                             statRow(planName(i), steadyText(results[p.id] ?? null), results[p.id] ?? null, true),
                         )}

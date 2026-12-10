@@ -1,3 +1,4 @@
+import { gunzipSync } from 'node:zlib';
 import { describe, expect, it, vi } from 'vitest';
 import { Ester, Route } from '../src/domain/types';
 import { buildSharedDosageSnapshot } from '../src/services/shareSnapshot';
@@ -12,8 +13,8 @@ import {
     unwrapShareKey,
     wrapShareKey,
 } from '../src/services/shareCrypto';
-import { sanitizeEncryptedShareSnapshot } from '../shareSnapshotSchema';
-import { aesGcmEncrypt } from '../src/utils/cryptoCompat';
+import { MAX_SHARE_EVENTS, sanitizeEncryptedShareSnapshot, sanitizeShareSnapshot } from '../shareSnapshotSchema';
+import { aesGcmDecrypt, aesGcmEncrypt } from '../src/utils/cryptoCompat';
 
 const snapshot = {
     version: 1,
@@ -29,6 +30,74 @@ const snapshot = {
 
 const cloudKey = btoa(String.fromCharCode(...new Uint8Array(32).fill(7)));
 const otherCloudKey = btoa(String.fromCharCode(...new Uint8Array(32).fill(9)));
+
+describe('v1 share route compatibility', () => {
+    const oral = { id: 'local-oral', route: Route.oral, timeH: 489_000, doseMG: 2, ester: Ester.E2, extras: {} };
+    const nasal = { ...oral, id: 'local-nasal', route: Route.nasal, doseMG: 0.0125 };
+    const sc = { ...oral, id: 'local-sc', route: Route.sc, doseMG: 1.2 };
+    const pellet = { ...oral, id: 'local-pellet', route: Route.pellet, doseMG: 10 };
+
+    it('keeps new routes out of the v1 events an older live viewer validates', async () => {
+        const key = generateShareKey();
+        const local = {
+            ...snapshot,
+            version: 1 as const,
+            mode: 'transfem' as const,
+            username: 'private',
+            extendedRouteEvents: [{ ...nasal, id: 'private-local-id' }],
+            events: [{ ...nasal, note: 'private' }, oral, sc, pellet],
+        };
+        const sealed = await sealSnapshotForLink(local, key);
+        const plain = await aesGcmDecrypt(
+            Buffer.from(key, 'base64url'),
+            Buffer.from(sealed.iv, 'base64'),
+            Buffer.from(sealed.data, 'base64'),
+            new TextEncoder().encode('hrt-share-snapshot-v1'),
+        );
+        const json = new TextDecoder().decode(sealed.z === 1 ? gunzipSync(plain) : plain);
+        const wire = JSON.parse(json);
+
+        // 769deea1 checks the routes in root events and discards unknown root fields.
+        expect(wire).toEqual({
+            ...snapshot,
+            events: [{ ...oral, id: expect.any(String) }],
+            extendedRouteEvents: [nasal, sc, pellet].map(event => ({ ...event, id: expect.any(String) })),
+        });
+        expect(json).not.toContain('local-');
+        expect(await decryptShareSnapshot(sealed, key)).toEqual({
+            ...snapshot,
+            events: [...wire.events, ...wire.extendedRouteEvents],
+        });
+    });
+
+    it('opens the v1 layout written by 155bc374 with new routes in root events', async () => {
+        const key = generateShareKey();
+        const previousSnapshot = { ...snapshot, events: [nasal, oral, sc, pellet] };
+        const sealed = await encryptShareSnapshot(previousSnapshot, key);
+        expect(await decryptShareSnapshot(sealed, key)).toEqual(previousSnapshot);
+    });
+
+    it.each([
+        ['a non-array extension', null],
+        ['a legacy route tucked into the extension', [oral]],
+        ['an unrecognized route', [{ ...nasal, route: 'unknown' }]],
+        ['a repeated ID across the two arrays', [{ ...nasal, id: snapshot.events[0].id }]],
+        ['an unsupported extra field', [{ ...nasal, extras: { privateValue: 1 } }]],
+    ])('rejects %s after decrypting', async (_label, extendedRouteEvents) => {
+        const key = generateShareKey();
+        const sealed = await encryptShareSnapshot({ ...snapshot, extendedRouteEvents }, key);
+        expect(await decryptShareSnapshot(sealed, key)).toBeNull();
+    });
+
+    it('applies the event limit to both arrays together', () => {
+        const events = Array.from({ length: MAX_SHARE_EVENTS }, (_, i) => ({ ...oral, id: `oral-${i}` }));
+        const wire = { ...snapshot, events, extendedRouteEvents: [nasal] };
+        expect(sanitizeShareSnapshot({ ...wire, events: events.slice(1) }).snapshot?.events).toHaveLength(
+            MAX_SHARE_EVENTS,
+        );
+        expect(sanitizeShareSnapshot(wire).snapshot).toBeUndefined();
+    });
+});
 
 describe('share link encryption', () => {
     it('opens with the key it was sealed with', async () => {

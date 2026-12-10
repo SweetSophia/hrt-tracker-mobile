@@ -1,20 +1,18 @@
-import { Ester, Route } from '../types';
+import { Route } from '../types';
 import type { PkRouteModule } from '../shared/module';
-import { T_DepotPK, T_EsterPK, getToE2Factor } from '../constants';
+import { INJECTABLE_TESTOSTERONE_ESTERS, T_DepotPK, T_EsterPK, getToE2Factor } from '../constants';
 import { _getTInjFF } from './t-injection';
-import { tClearance, zeroPKParams } from '../shared/params';
+import { tClearance } from '../shared/params';
 import { buildTwoPartAmount } from '../shared/amounts';
 
 export const tScModule: PkRouteModule = {
     routes: [Route.sc],
-    esters: [Ester.T, Ester.TC, Ester.TE, Ester.TU],
+    esters: INJECTABLE_TESTOSTERONE_ESTERS,
     bioavailability(_route, ester) {
-        return ester === Ester.T ? 0 : _getTInjFF(ester) * getToE2Factor(ester);
+        return _getTInjFF(ester) * getToE2Factor(ester);
     },
     resolveParams(event, birthYear, bodyWeightKG) {
         const k3 = tClearance(event, birthYear, bodyWeightKG);
-        if (event.ester === Ester.T) return zeroPKParams(k3);
-
         const Frac_fast = (T_DepotPK.Frac_fast as any)[event.ester] ?? 0.35;
         const k1_fast = ((T_DepotPK.k1_fast as any)[event.ester] ?? 0.025) * 0.5;
         const k1_slow = ((T_DepotPK.k1_slow as any)[event.ester] ?? 0.005) * 0.5;

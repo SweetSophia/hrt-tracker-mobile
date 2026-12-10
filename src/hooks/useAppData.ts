@@ -1,8 +1,10 @@
 import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { v4 as uuidv4 } from 'uuid';
 import type { ShowDialog } from '../contexts/DialogContext';
+import { defaultModelEvents, hasDefaultDoseModel } from '../domain/dispatch';
 import {
     DoseEvent,
+    Route,
     interpolateConcentration_E2,
     interpolateConcentration_CPA,
     interpolateConcentration_T,
@@ -139,6 +141,12 @@ export const useAppData = (showDialog: ShowDialog, { withPrediction = false }: {
         const nowH = currentTime.getTime() / 3600000;
         return plan.length ? regimensFromPlan(plan, events, nowH) : detectRegimens(events, nowH);
     }, [plan, events, currentTime]);
+    const modeledEvents = useMemo(() => {
+        const modeled = defaultModelEvents(events);
+        // A removal can end a modeled patch's wear, but cannot supply a concentration on its own.
+        return modeled.some(event => event.route !== Route.patchRemove) ? modeled : [];
+    }, [events]);
+    const modeledRegimens = useMemo(() => regimens.filter(hasDefaultDoseModel), [regimens]);
     const {
         simulation,
         simulationAhead,
@@ -151,14 +159,14 @@ export const useAppData = (showDialog: ShowDialog, { withPrediction = false }: {
         runDemo,
     } = useAppModel({
         scope: identity,
-        events,
+        events: modeledEvents,
         weightKG: weight,
         birthYear: modelBirthYear,
         labs: labResults,
         pkParams,
         calibrationMethod,
         historyMode: calibrationHistoryMode,
-        regimens,
+        regimens: modeledRegimens,
         withPrediction,
         nowMs: currentTime.getTime(),
     });

@@ -25,9 +25,12 @@ export const DE = {
     'settings.section.clear': 'Daten löschen',
     'settings.section.about': 'Über die App',
     'settings.section.developer': 'Für Entwickler',
-    'plan.freq_custom': 'Anderer Rhythmus',
+    'plan.freq_custom': 'Eigener Abstand',
     'plan.clock_enable': 'Einnahmezeiten festlegen',
     'plan.clock_hint': 'Die Zeiten richten sich nach der Ortszeit dieses Geräts.',
+    'plan.clock_reminder_hint':
+        'Aktiviere unter „{settings} → {general}“ die Option „{reminders}“ und erlaube Android-Benachrichtigungen',
+    'plan.model_excluded': 'Diese Kombination aus Medikament und Anwendungsart fließt nicht in die Hormonschätzung ein',
     'plan.clock_first_day': 'Erster geplanter Tag',
     'plan.clock_alternating':
         'Bei diesem Rhythmus wechseln sich die gewählte Uhrzeit und die Uhrzeit 12 Stunden später ab.',
@@ -253,6 +256,7 @@ export const DE = {
     'status.level.t_upper': 'Nahe der oberen Grenze',
     'status.level.t_high': 'Über dem Referenzbereich',
     'chart.title': 'Verlauf der Hormonspiegel',
+    'chart.excluded_doses': 'Die Hormonschätzung berücksichtigt nur Dosen mit einem Modell',
     'chart.cal_factor': 'Kalibrierung ×{n}',
     'chart.range_7d': '7d',
     'chart.range_30d': '30d',
@@ -420,7 +424,8 @@ export const DE = {
     'timeline.select_all': 'Alle auswählen',
     'timeline.batch_delete_confirm': '{n} ausgewählte Einträge löschen? Das kann nicht rückgängig gemacht werden.',
     'timeline.batch': 'Serie hinzufügen',
-    'timeline.batch_desc': 'Diese Dosis in festem Abstand wiederholen',
+    'timeline.batch_desc':
+        'Füge eine feste Anzahl von Dosen in gleichen Abständen hinzu oder richte unter „{plan}“ einen wiederkehrenden Zeitplan ein',
     'timeline.batch_interval': 'Abstand (Tage)',
     'timeline.batch_count': 'Anzahl',
     'timeline.batch_count_min': 'Gib mindestens 2 Dosen ein.',

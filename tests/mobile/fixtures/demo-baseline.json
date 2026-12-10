@@ -1152,32 +1152,6 @@
       }
     },
     {
-      "name": "sandbox-sc:T",
-      "task": {
-        "request": {
-          "kind": "sandbox",
-          "modelId": "sc:T",
-          "inputs": {
-            "doseMG": 100,
-            "bodyWeightKG": 70,
-            "birthYear": 1990,
-            "releaseRateUGPerDay": 0
-          }
-        },
-        "nowMs": 1736899061500,
-        "pkParams": null
-      },
-      "sha256": "1add754cf92df653495c60a61b5f77d3d5549df4d242d3221a32da0b161dffb4",
-      "readout": {
-        "peak": {
-          "value": 0,
-          "timeH": 0
-        },
-        "timeBelow200H": 0,
-        "timeBelow100H": 0
-      }
-    },
-    {
       "name": "sandbox-gel:T",
       "task": {
         "request": {

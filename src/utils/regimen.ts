@@ -1,3 +1,4 @@
+import { hasDefaultHormoneDose } from '../domain/dispatch';
 import {
     DoseEvent,
     Route,
@@ -14,8 +15,10 @@ import {
     hasNoE2Equivalent,
 } from '../domain/engine';
 import {
+    followingPlanDay,
     localPlanDay,
     matchPlanDoses,
+    nextPlanOccurrence,
     nextUntimedPlanDoseH,
     planClockSlotsBetween,
     planScheduleOn,
@@ -62,6 +65,7 @@ export interface Regimen {
     /** From the plan: its doses are matched by drug and route alone, since a logged amount can drift from the planned one. */
     loose?: boolean;
     planSchedule?: {
+        /** Includes historical revisions used to check recorded cadence. */
         revisions: PlanScheduleRevision[];
         handled: string[];
         activeClock?: PlanScheduleRevision;
@@ -320,6 +324,16 @@ export const dosesAhead = (regimens: Regimen[], nowH: number, untilH: number): D
         return out;
     });
 
+/** Keep two weeks of prediction available even when the logged curve ends earlier. */
+export function overviewPredictionEndH(nowH: number, baseline: SimulationResult | null): number {
+    const times = baseline?.timeH;
+    const minimumEndH = nowH + 14 * 24;
+    return Math.max(minimumEndH, times?.[times.length - 1] ?? minimumEndH);
+}
+
+/** Sample up to 120 days of history plus the simulation's one-day lead-in. */
+export const PROJECTION_HISTORY_H = 121 * 24;
+
 export interface PlanSpec {
     route: Route;
     ester: Ester;
@@ -432,7 +446,6 @@ export function adherenceOf(r: Regimen, events: DoseEvent[]): Adherence {
 }
 
 const RUNS = 48;
-const MC_HISTORY_H = 120 * 24; // older doses change the future by < 0.01%
 
 /** Deterministic per scenario, so the band holds still while nothing changes. */
 function seededRandom(seedText: string) {
@@ -455,21 +468,6 @@ const percentile = (sorted: number[], p: number) => {
         hi = Math.ceil(i);
     return sorted[lo] + (sorted[hi] - sorted[lo]) * (i - lo);
 };
-
-function interp(timeH: number[], value: number[], h: number): number {
-    if (h <= timeH[0]) return value[0];
-    const n = timeH.length;
-    if (h >= timeH[n - 1]) return value[n - 1];
-    let lo = 0,
-        hi = n - 1;
-    while (hi - lo > 1) {
-        const m = (lo + hi) >> 1;
-        if (timeH[m] <= h) lo = m;
-        else hi = m;
-    }
-    const u = (h - timeH[lo]) / (timeH[hi] - timeH[lo]);
-    return value[lo] + (value[hi] - value[lo]) * u;
-}
 
 function statsOn(
     timeH: number[],
@@ -520,6 +518,7 @@ function steadyAfter(timeH: number[], value: number[], fromH: number, cycleH: nu
     }
     if (cycles.length < 2) return null;
     const last = cycles[cycles.length - 1];
+    if (!(last.peak > 0)) return null;
     const close = (a: number, b: number) => Math.abs(a - b) <= 0.05 * Math.max(b, 1e-9);
     for (let k = 0; k < cycles.length - 1; k++) {
         if (close(cycles[k].trough, last.trough) && close(cycles[k].peak, last.peak)) return (k + 1) * cycleH;
@@ -552,7 +551,7 @@ function simulateScenario(
     cycleH: number,
     habits: Adherence,
     seedText: string,
-    startH: number,
+    steadyFromH: number | null,
 ): Scenario | null {
     const {
         weight,
@@ -566,8 +565,12 @@ function simulateScenario(
         fitErrPct,
         target,
     } = input;
-    const all = [...fixed, ...projected].sort((a, b) => a.timeH - b.timeH);
-    const sim: SimulationResult | null = runSimulation(all, weight, birthYear);
+    const all = [...fixed, ...projected];
+    const hormone = isTransmasc ? 'T' : 'E2';
+    if (!all.some(event => hasDefaultHormoneDose(event, hormone))) return null;
+    all.sort((a, b) => a.timeH - b.timeH);
+    const statToH = nowH + horizonH;
+    const sim = runSimulation(all, weight, birthYear, { throughH: statToH });
     if (!sim || !sim.timeH.length) return null;
 
     let factor: (h: number) => number = () => 1;
@@ -590,16 +593,17 @@ function simulateScenario(
         value = sim.timeH.map((h, i) => sim.concPGmL_E2[i] * factor(h));
     }
 
-    const statToH = nowH + horizonH;
     const statFromH = statToH - Math.max(cycleH, 24 * 7);
     const stats = statsOn(sim.timeH, value, statFromH, statToH, target);
     if (!stats) return null;
-    const steadyAfterH = steadyAfter(sim.timeH, value, startH, Math.max(cycleH, 24), statToH);
+    const steadyAfterH =
+        steadyFromH !== null && sim.timeH.some((h, i) => h >= nowH && h <= statToH && value[i] > 0)
+            ? steadyAfter(sim.timeH, value, steadyFromH, Math.max(cycleH, 24), statToH)
+            : null;
 
     // Monte Carlo over the projected doses only; logged ones happened as logged.
     const grid: number[] = [];
     for (let h = Math.ceil(nowH); h <= statToH; h += 1) grid.push(h);
-    const recentFixed = fixed.filter(e => e.timeH >= nowH - MC_HISTORY_H);
     const sigma = !isTransmasc && fitErrPct !== null ? Math.log(1 + fitErrPct / 100) : 0;
     const { rand, gauss } = seededRandom(seedText);
     const perHour: number[][] = grid.map(() => []);
@@ -617,16 +621,12 @@ function simulateScenario(
             const spread = Math.min(habits.jitterSdH * gauss(), cycleH / 3);
             shifted.push({ ...e, timeH: e.timeH + Math.max(-cycleH / 3, spread) });
         }
-        const runSim = runSimulation(
-            [...recentFixed, ...shifted].sort((a, b) => a.timeH - b.timeH),
-            weight,
-            birthYear,
-        );
-        if (!runSim || !runSim.timeH.length) continue;
-        const raw = isTransmasc ? runSim.timeH.map((_, i) => runSim.concNGdL_T?.[i] ?? 0) : runSim.concPGmL_E2;
-        const vals = grid.map(
-            h => interp(runSim.timeH, raw, h) * factor(h) * (factorSd ? Math.exp(factorSd(h) * z) : scale),
-        );
+        const runSim = runSimulation([...fixed, ...shifted], weight, birthYear, {
+            sampleTimesH: grid,
+        });
+        if (!runSim) continue;
+        const raw = isTransmasc ? runSim.concNGdL_T : runSim.concPGmL_E2;
+        const vals = grid.map((h, i) => raw[i] * factor(h) * (factorSd ? Math.exp(factorSd(h) * z) : scale));
         vals.forEach((v, i) => perHour[i].push(v));
         const s = statsOn(grid, vals, statFromH, statToH, target);
         if (s) {
@@ -666,21 +666,138 @@ function simulateScenario(
         statToH,
         runs: troughs.length,
         steadyAfterH,
-        steadyFromH: startH,
+        steadyFromH: steadyFromH ?? nowH,
     };
 }
 
-const mainOf = (regimens: Regimen[], target: Hormone) =>
-    regimens.filter(r => r.hormone === target).sort((a, b) => b.intervalH - a.intervalH)[0];
+const mainOf = (regimens: Regimen[], target: 'E2' | 'T') =>
+    regimens.filter(r => hasDefaultHormoneDose(r, target)).sort((a, b) => b.intervalH - a.intervalH)[0];
+
+function timedCadenceStartH(
+    r: Regimen,
+    events: DoseEvent[],
+    revision: PlanScheduleRevision,
+    nowH: number,
+): number | undefined {
+    const revisions = r.planSchedule?.revisions ?? [];
+    const active = revisions.findIndex(candidate => candidate.effectiveOn === revision.effectiveOn);
+    let first = active;
+    while (first > 0) {
+        const previous = revisions[first - 1];
+        if (
+            !previous.clockTimes.length ||
+            previous.everyDays !== revision.everyDays ||
+            previous.timesPerDay !== revision.timesPerDay ||
+            previous.firstDay !== revision.firstDay
+        )
+            break;
+        first--;
+    }
+    const schedule = active >= 0 ? revisions.slice(first, active + 1) : [revision];
+    const item = {
+        id: r.key,
+        route: r.route,
+        ester: r.ester,
+        schedule,
+        outcomes: r.planSchedule?.outcomes,
+    };
+    const startH = Math.max(r.sinceH, planDayStartH(schedule[0].effectiveOn));
+    const matches = matchPlanDoses(
+        item,
+        events.filter(event => event.timeH >= startH && regimenMatches(r, event)),
+        nowH,
+    )
+        .filter(match => match.event.timeH <= nowH)
+        .sort((a, b) => a.ms - b.ms);
+    if (!matches.length) return undefined;
+
+    const nowMs = nowH * 3600000;
+    const lastMs = matches[matches.length - 1].ms;
+    // Detect a long trailing gap without generating every missed slot after the last log.
+    const nextDaySlot = nextPlanOccurrence(item, followingPlanDay(localPlanDay(lastMs)));
+    if (nextDaySlot && nextDaySlot.ms < nowMs) return undefined;
+
+    const taken = new Map(matches.map(({ slot, event }) => [slot, event.timeH]));
+    const skipped = new Set(item.outcomes?.filter(outcome => outcome.eventId === null).map(outcome => outcome.slot));
+    const todayEndMs = planDayStartH(followingPlanDay(localPlanDay(nowMs))) * 3600000 - 1;
+    const slots = planClockSlotsBetween(schedule, matches[0].ms, Math.max(nowMs, lastMs, todayEndMs));
+    let sinceH: number | undefined;
+    for (const { slot, ms } of slots) {
+        const timeH = taken.get(slot);
+        if (timeH !== undefined) sinceH ??= timeH;
+        else if (ms < nowMs || skipped.has(slot)) sinceH = undefined;
+    }
+    return sinceH;
+}
+
+/** Reuse past steady-state cycles only while the recorded cadence is current. */
+function ongoingCadenceStartH(r: Regimen, events: DoseEvent[], nowH: number): number | undefined {
+    if (isSyntheticStart(r, r.lastH)) return undefined;
+    const activeClock = r.planSchedule?.activeClock;
+    if (activeClock) return timedCadenceStartH(r, events, activeClock, nowH);
+    if (r.loose && r.intervalH >= 24) {
+        const dueH = nextUntimedPlanDoseH(r.intervalH / 24, r.lastH, r.priorH);
+        return localPlanDay(nowH * 3600000) <= localPlanDay(dueH * 3600000) ? r.sinceH : undefined;
+    }
+    return nowH <= r.lastH + r.intervalH ? r.sinceH : undefined;
+}
+
+/** Changes when clock movement affects the doses or cadence used by What-if. */
+export function forecastScheduleKey(input: ForecastInput, regimens: Regimen[], plans: (PlanSpec | null)[]): string {
+    const { events, nowH, horizonH, isTransmasc } = input;
+    const endH = nowH + horizonH;
+    const target = isTransmasc ? 'T' : 'E2';
+    const main = mainOf(regimens, target);
+    const cadence = main ? ongoingCadenceStartH(main, events, nowH) : undefined;
+    const schedules = regimens.map(r => {
+        const { nextH: _nextH, ...regimen } = r;
+        const synthetic = isSyntheticStart(r, r.lastH);
+        const record = synthetic ? { ...regimen, lastH: null, sinceH: null } : regimen;
+        const projectedTimes = continuation(r, endH, nowH).map(event => event.timeH);
+        if (synthetic && !r.scheduledH.length) {
+            // Untimed doses move with the clock. Track how many fall before
+            // each fixed boundary, and keep exact times for clock appointments.
+            const timing = r.planSchedule;
+            const slots = timing
+                ? planClockSlotsBetween(timing.revisions, nowH * 3600000, endH * 3600000)
+                      .filter(slot => !timing.handled.includes(slot.slot))
+                      .map(slot => slot.ms / 3600000)
+                : [];
+            const boundaries = timing?.revisions.map(revision => planDayStartH(revision.effectiveOn)) ?? [];
+            if (hormoneOf(r.ester) === target) {
+                for (const plan of plans) {
+                    if (plan?.replace) boundaries.push(plan.startH);
+                }
+            }
+            return [
+                record,
+                slots,
+                projectedTimes.length,
+                boundaries.map(h => projectedTimes.filter(time => time < h).length),
+            ];
+        }
+        return [record, projectedTimes];
+    });
+    const planEnds = plans.map(plan => (plan ? Math.max(-1, Math.floor((endH - plan.startH) / plan.intervalH)) : null));
+    // Future-dated records can become logged history between sampling hours,
+    // including individual doses with no regimen.
+    const loggedCount = events.filter(event => event.timeH <= nowH).length;
+    return JSON.stringify([schedules, cadence, planEnds, loggedCount]);
+}
 
 /** Carry on exactly as now: every current regimen continues on its interval. */
 export function forecastCurrent(input: ForecastInput, regimens: Regimen[]): Scenario | null {
     const { events, nowH, horizonH, isTransmasc } = input;
-    const target: Hormone = isTransmasc ? 'T' : 'E2';
+    const target = isTransmasc ? 'T' : 'E2';
     const main = mainOf(regimens, target);
     const habits = main ? adherenceOf(main, events) : { missRate: 0, jitterSdH: 0 };
-    const projected = regimens.flatMap(r => continuation(r, nowH + horizonH, nowH));
-    // Measured from the regimen's own start, so "steady" reflects how long it has been running.
+    const endH = nowH + horizonH;
+    const mainProjected = main ? continuation(main, endH, nowH) : [];
+    const projected = regimens.flatMap(r => (r === main ? mainProjected : continuation(r, endH, nowH)));
+    const nextDoseH = Math.min(main?.scheduledH[0] ?? Infinity, mainProjected[0]?.timeH ?? Infinity);
+    const steadyFromH = main
+        ? (ongoingCadenceStartH(main, events, nowH) ?? (nextDoseH <= endH ? nextDoseH : null))
+        : null;
     return simulateScenario(
         input,
         events,
@@ -688,7 +805,7 @@ export function forecastCurrent(input: ForecastInput, regimens: Regimen[]): Scen
         main ? Math.max(24, main.intervalH) : 24,
         habits,
         `current|${regimens.map(r => r.key).join(',')}|${Math.floor(nowH)}`,
-        main?.sinceH ?? nowH,
+        steadyFromH,
     );
 }
 
@@ -696,7 +813,7 @@ export function forecastCurrent(input: ForecastInput, regimens: Regimen[]): Scen
 export function forecastPlan(input: ForecastInput, regimens: Regimen[], plan: PlanSpec): Scenario | null {
     const { events, nowH, horizonH, isTransmasc } = input;
     const endH = nowH + horizonH;
-    const target: Hormone = isTransmasc ? 'T' : 'E2';
+    const target = isTransmasc ? 'T' : 'E2';
     const main = mainOf(regimens, target);
     // A new plan is kept the way the person keeps the one they have now.
     const habits = main ? adherenceOf(main, events) : { missRate: 0, jitterSdH: 0 };
@@ -728,7 +845,7 @@ export function forecastPlan(input: ForecastInput, regimens: Regimen[], plan: Pl
         Math.max(24, plan.intervalH),
         habits,
         seed,
-        continues ? main.sinceH : plan.startH,
+        (continues ? ongoingCadenceStartH(main, events, nowH) : undefined) ?? plan.startH,
     );
 }
 

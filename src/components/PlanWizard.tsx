@@ -17,6 +17,7 @@ import PatchReplacementSwitch from './PatchReplacementSwitch';
 import PlanClockFields from './PlanClockFields';
 import { useTranslation } from '../contexts/LanguageContext';
 import { useHRTMode } from '../contexts/HRTModeContext';
+import { hasDefaultDoseModel } from '../domain/dispatch';
 import CustomRhythm from './CustomRhythm';
 import HoldMinutes from './HoldMinutes';
 import GelDoseConverter from './dose_form/GelDoseConverter';
@@ -41,7 +42,7 @@ const divider = 'border-b-(length:--hairline) border-[var(--border)]';
 
 type StepKey = 'route' | 'drug' | 'dose' | 'site' | 'hold' | 'freq';
 
-/** The rhythms a route is usually on. Any other is typed in under the last row. */
+/** Presets shown alongside the custom interval. */
 const COMMON_FREQ: Partial<Record<Route, string[]>> = {
     [Route.injection]: ['e3', 'e5', 'e7', 'e10', 'e14'],
     [Route.oral]: ['d1', 'd2', 'd3', 'e2'],
@@ -51,7 +52,7 @@ const COMMON_FREQ: Partial<Record<Route, string[]>> = {
 };
 /** A GnRH agonist is injected too, but as a monthly or three-monthly depot. */
 const commonFreq = (route: Route, ester: Ester): string[] =>
-    GNRH_AGONISTS.has(ester) ? ['e28', 'e84'] : (COMMON_FREQ[route] ?? []);
+    GNRH_AGONISTS.has(ester) ? ['e28', 'e84'] : (COMMON_FREQ[route] ?? ['d1', 'e7']);
 
 interface RowProps {
     on: boolean;
@@ -99,9 +100,8 @@ interface PlanWizardProps {
  * bottom. It is the Plan page's own content while it runs, not a layer over
  * the app, so the sidebar and the way back stay where they always are.
  *
- * Choosing a route fills in everything after it with what is usual for that
- * route, so the later screens open already answered and Next is enough when
- * the usual fits.
+ * Established routes have presets for the dose and interval. Nasal sprays,
+ * subcutaneous injections, and pellets start with both fields empty.
  */
 const PlanWizard: React.FC<PlanWizardProps> = ({ plan, nowMs, onAdd, onCancel, aboveNav = true }) => {
     const { t } = useTranslation();
@@ -115,8 +115,7 @@ const PlanWizard: React.FC<PlanWizardProps> = ({ plan, nowMs, onAdd, onCancel, a
     const [at, setAt] = useState(0);
     const [direction, setDirection] = useState<'forward' | 'backward'>('forward');
     const [announcement, setAnnouncement] = useState('');
-    // "Another rhythm" chosen on the last step: the rows above lose their
-    // tick and the custom fields unfold under it.
+    // Choosing the custom interval unfolds its fields and clears the preset tick.
     const [custom, setCustom] = useState(false);
     const customRef = useRef<HTMLDivElement>(null);
     // Unfolded under the last row, the fields would sit below the bottom bar;
@@ -143,6 +142,7 @@ const PlanWizard: React.FC<PlanWizardProps> = ({ plan, nowMs, onAdd, onCancel, a
     const step = steps[Math.min(at, steps.length - 1)];
     const isLast = at >= steps.length - 1;
     const item = draft && draftToItem(draft, 'draft', undefined, nowMs);
+    const dose = draft && draftDoseOk(draft) ? parseFloat(draft.dose) : null;
     // Each step waits only on its own answer. Waiting on the whole item let a
     // half-typed rhythm on the last step disable Next on every step before
     // it, once Back had been pressed, with no way out but Cancel.
@@ -150,7 +150,7 @@ const PlanWizard: React.FC<PlanWizardProps> = ({ plan, nowMs, onAdd, onCancel, a
         step === 'route'
             ? !!draft
             : step === 'dose'
-              ? !!draft && draftDoseOk(draft)
+              ? dose !== null
               : step === 'hold'
                 ? !!draft && draftHoldOk(draft)
                 : step === 'freq'
@@ -210,23 +210,34 @@ const PlanWizard: React.FC<PlanWizardProps> = ({ plan, nowMs, onAdd, onCancel, a
         scrollParent(scroller.current)?.scrollTo({ top: 0 });
     }, [at]);
 
-    // What has been answered so far, under the heading of the next question.
+    const isPatch = draft?.route === Route.patchApply;
+    // Keep the completed dose in the summary while the interval and times are being edited.
     const soFar =
         !draft || step === 'route'
             ? null
             : step === 'drug'
               ? t(`regimen.route.${draft.route}`)
-              : step === 'dose' || !item
+              : step === 'dose' || dose === null
                 ? supplyLabel(draft, t)
-                : regimenLabel(item, t);
+                : regimenLabel(
+                      {
+                          route: draft.route,
+                          ester: draft.ester,
+                          doseMG: isPatch ? 0 : dose,
+                          extras: isPatch ? { [ExtraKey.releaseRateUGPerDay]: dose } : {},
+                      },
+                      t,
+                  );
 
     const common = draft ? commonFreq(draft.route, draft.ester) : [];
     // The usual rhythms for the route, plus the drug's own if it isn't one of
     // them (a GnRH depot's), so the row it starts on is always in the list.
     const listed = draft && !common.includes(draft.freq) && !custom ? [...common, draft.freq] : common;
-    const isPatch = draft?.route === Route.patchApply;
 
     const heading = step === 'dose' && isPatch ? t('plan.q_rate') : t(`plan.q_${step}`);
+    const clockFields = draft && (
+        <PlanClockFields draft={draft} onChange={patch} today={localPlanDay(nowMs)} beforeIntervals={!custom} />
+    );
 
     return (
         <section aria-label={t('plan.add')} className="flex flex-1 select-none flex-col">
@@ -377,6 +388,10 @@ const PlanWizard: React.FC<PlanWizardProps> = ({ plan, nowMs, onAdd, onCancel, a
 
                     {step === 'freq' && draft && (
                         <div className="mt-6">
+                            {!hasDefaultDoseModel(draft) && (
+                                <p className="field-hint mb-3">{t('plan.model_excluded')}</p>
+                            )}
+                            {!custom && clockFields}
                             {FREQUENCIES.filter(f => listed.includes(f.key)).map(f => (
                                 <Row
                                     key={f.key}
@@ -413,9 +428,8 @@ const PlanWizard: React.FC<PlanWizardProps> = ({ plan, nowMs, onAdd, onCancel, a
                                     )}
                                 </div>
                             </div>
-                            <div className="mt-4 pb-3">
-                                <PlanClockFields draft={draft} onChange={patch} today={localPlanDay(nowMs)} />
-                            </div>
+                            {/* Expanding clock fields below the custom input keeps it still while typing. */}
+                            {custom && clockFields}
                         </div>
                     )}
                 </div>

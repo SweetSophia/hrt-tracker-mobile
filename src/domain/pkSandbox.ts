@@ -4,7 +4,7 @@ import { getBioavailabilityMultiplier } from './dispatch';
 import { resolveParams } from './dispatch';
 import { PrecomputedEventModel } from './shared/eventModel';
 import { sublingualThetaFromHold } from './transfem/e2-sublingual';
-import { isTestosteroneEster } from './constants';
+import { INJECTABLE_TESTOSTERONE_ESTERS, isTestosteroneEster } from './constants';
 
 export interface PkSandboxInputs {
     doseMG: number;
@@ -58,8 +58,6 @@ const SHORT_HORIZON = 72;
 const MEDIUM_HORIZON = 168;
 const LONG_HORIZON = 720;
 const STEP_H = 0.1;
-
-const T_ESTERS_LIST: Ester[] = [Ester.TC, Ester.TE, Ester.TU];
 
 function vdMlFor(ester: Ester, bodyWeightKG: number): number {
     if (ester === Ester.CPA) return 14.0 * bodyWeightKG * 1000;
@@ -141,7 +139,7 @@ function buildExtras(model: PkSandboxModel, inputs: PkSandboxInputs): Partial<Re
 }
 
 /**
- * The drug and route pairs the dose form lets someone log (DoseForm's
+ * The modeled drug and route pairs the dose form offers (DoseForm's
  * knownEsters and menuRoutes), in its order. The route modules accept more
  * pairs than these, but nothing calibrates them: plain estradiol injected,
  * for one, takes the ester formation fraction of 1 against the slow injection
@@ -157,8 +155,7 @@ const MODEL_DEFS: { route: Route; ester: Ester }[] = [
     { route: Route.patchApply, ester: Ester.E2 },
     { route: Route.oral, ester: Ester.CPA },
     { route: Route.oral, ester: Ester.BICA },
-    ...T_ESTERS_LIST.map(ester => ({ route: Route.injection, ester })),
-    { route: Route.sc, ester: Ester.T },
+    ...INJECTABLE_TESTOSTERONE_ESTERS.map(ester => ({ route: Route.injection, ester })),
     { route: Route.gel, ester: Ester.T },
     { route: Route.pellet, ester: Ester.T },
     { route: Route.nasal, ester: Ester.T },

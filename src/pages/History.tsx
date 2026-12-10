@@ -679,12 +679,19 @@ const History: React.FC<HistoryProps> = ({
                 <div className="disclosure-inner">
                     <div className={`${PAGE_COLUMN} mb-6`}>
                         <div className="glass-lens p-4 sm:p-5">
-                            <div className="flex items-center justify-between py-2">
+                            <div className="flex items-center justify-between gap-4 py-2">
                                 <div>
                                     <p className={`text-sm font-medium ${on}`}>{t('timeline.batch')}</p>
-                                    <p className={`text-xs ${muted} mt-0.5`}>{t('timeline.batch_desc')}</p>
+                                    <p id={`${quickAddId}-batch-hint`} className={`text-xs ${muted} mt-0.5`}>
+                                        {fill(t('timeline.batch_desc'), { plan: t('plan.title') })}
+                                    </p>
                                 </div>
-                                <Switch checked={batchOn} onChange={setBatchOn} label={t('timeline.batch')} />
+                                <Switch
+                                    checked={batchOn}
+                                    onChange={setBatchOn}
+                                    label={t('timeline.batch')}
+                                    describedBy={`${quickAddId}-batch-hint`}
+                                />
                             </div>
                             {batchOn && (
                                 <div className="pb-4 pt-1 animate-[fade-in_var(--duration-base)_var(--ease-standard)] motion-reduce:animate-none">

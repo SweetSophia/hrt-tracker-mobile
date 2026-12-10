@@ -254,6 +254,7 @@ const AppContent = ({ session }: { session: UiSession }) => {
         mode,
         events,
         simulation,
+        modelReady: modelStatus === 'ready',
         calibrationFn,
     });
 
@@ -1289,7 +1290,7 @@ const AppContent = ({ session }: { session: UiSession }) => {
                                 weight={weight}
                                 birthYear={modelBirthYear}
                                 labResults={labResults}
-                                calibration={calibration}
+                                calibration={reportModel?.calibration ?? calibration}
                                 modelStatus={modelStatus}
                                 pkParams={pkParams}
                                 runForecast={runForecast}

@@ -323,11 +323,20 @@ const Home: React.FC<HomeProps> = ({
             }
           : null;
 
+    // Keep the plan-only timeline mounted while the same record snapshot refreshes.
+    const [acceptedPlanTimeline, setAcceptedPlanTimeline] = React.useState<object | null>(null);
+    const readyPlanTimeline = events.length === 0 && showPrediction && simulationAhead ? modelSnapshot : null;
+    if (modelStatus === 'ready' && readyPlanTimeline !== acceptedPlanTimeline) {
+        setAcceptedPlanTimeline(readyPlanTimeline);
+    }
+
     // Once there's data the overview outgrows the reading column other pages
     // keep: in a desktop window the readings and chart sat in a phone's width
     // with the rest of the pane empty either side. The empty state centres
     // itself on this column and stays narrow.
-    const overviewColumn = events.length ? 'lg:max-w-[96rem]' : '';
+    const hasTimeline =
+        events.length > 0 || (showPrediction && (simulationAhead !== null || acceptedPlanTimeline === modelSnapshot));
+    const overviewColumn = hasTimeline ? 'lg:max-w-[96rem]' : '';
 
     // A wide but short window (a phone turned sideways) has no height to stack
     // the readings over the chart: the chart started below the fold. There the
@@ -861,7 +870,7 @@ const Home: React.FC<HomeProps> = ({
             <div
                 className={`w-full mx-auto max-w-2xl px-6 pt-3 pb-4 md:pb-32 md:px-8 ${overviewColumn} ${chartFirst ? 'touch-short:order-1 touch-short:max-w-none touch-short:pt-4 touch-short:pb-6' : ''}`}
             >
-                {events.length === 0 ? (
+                {!hasTimeline ? (
                     <div className="glass-lens glass-lens-hero flex flex-col items-center justify-center text-center py-14 px-6">
                         <DoseDoodle className="w-24 h-auto mb-6" />
                         <p className={`text-base font-semibold ${on} mb-1.5`}>{t('home.empty_title')}</p>
@@ -899,9 +908,11 @@ const Home: React.FC<HomeProps> = ({
                                 />
                             </ModelBoundary>
                         </div>
-                        <div className="glass-lens min-w-0 p-4 sm:p-5 xl:flex-1 xl:min-w-[16rem] xl:max-w-[26rem]">
-                            <DoseHeatmap events={events} className="min-w-0" />
-                        </div>
+                        {events.length > 0 && (
+                            <div className="glass-lens min-w-0 p-4 sm:p-5 xl:flex-1 xl:min-w-[16rem] xl:max-w-[26rem]">
+                                <DoseHeatmap events={events} className="min-w-0" />
+                            </div>
+                        )}
                     </div>
                 )}
                 {events.length > 0 && (

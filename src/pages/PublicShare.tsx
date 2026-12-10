@@ -529,6 +529,8 @@ const DoseHistoryRow = ({ event, time, wornH }: { event: DoseEvent; time: string
     const isRemoval = event.route === Route.patchRemove;
     const releaseRate = event.extras[ExtraKey.releaseRateUGPerDay];
     const wearHours = event.extras[ExtraKey.patchWearH];
+    const twoDecimalDose = event.doseMG.toFixed(2);
+    const doseAmount = Number(twoDecimalDose) === event.doseMG ? twoDecimalDose : event.doseMG;
 
     return (
         <div className="flex items-center gap-3 border-b-(length:--hairline) border-[var(--border)] py-3.5 last:border-b-0">
@@ -560,7 +562,7 @@ const DoseHistoryRow = ({ event, time, wornH }: { event: DoseEvent; time: string
                         ) : (
                             <>
                                 <span className="font-medium text-body">
-                                    {formatRecordSummary(event.doseMG.toFixed(2), locale)} mg
+                                    {formatRecordSummary(doseAmount, locale)} mg
                                 </span>
                                 {event.ester !== Ester.E2 && isEstradiolEster(event.ester) && (
                                     <span className="opacity-70">

@@ -62,6 +62,16 @@ const MIXED_TIMES = [
 ];
 
 describe('Personal PK (MCMC) calibration', () => {
+    it('does not fit a scale for a tracking-only estradiol route', () => {
+        const oral = regimen(Route.oral, Ester.E2, 1, 24, 1, NOW_H - 3);
+        const nasal = regimen(Route.nasal, Ester.E2, 1, 24, 1, NOW_H - 3);
+        const times = [NOW_H - 1, NOW_H];
+        const result = e2RouteCurves([...nasal, ...oral], BW, null, times, 1, 1);
+        expect(result).toEqual(e2RouteCurves(oral, BW, null, times, 1, 1));
+        expect(result.routes).toEqual([Route.oral]);
+        expect(result.conc[0][0]).toBeGreaterThan(0);
+    });
+
     it('evaluates per-route curves that add up to the simulation exactly', () => {
         const sim = runSimulation(mixed, BW)!;
         const rc = e2RouteCurves(mixed, BW, null, sim.timeH, 1, 1);

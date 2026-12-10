@@ -5,7 +5,8 @@ import type { PKCustomParams } from './types';
 /** Only the esters with a PK entry appear; callers supply their own fallback. */
 type EsterRateTable = Partial<Record<Ester, number>>;
 
-export const T_ESTERS: ReadonlySet<Ester> = new Set<Ester>([Ester.T, Ester.TC, Ester.TE, Ester.TU]);
+export const INJECTABLE_TESTOSTERONE_ESTERS: readonly Ester[] = [Ester.TC, Ester.TE, Ester.TU];
+export const T_ESTERS: ReadonlySet<Ester> = new Set([Ester.T, ...INJECTABLE_TESTOSTERONE_ESTERS]);
 
 export function isTestosteroneEster(e: Ester): boolean {
     return T_ESTERS.has(e);

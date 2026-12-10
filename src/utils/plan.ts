@@ -9,6 +9,7 @@ import {
     sublingualHoldFromTheta,
     sublingualThetaFromHold,
 } from '../domain/engine';
+import { INJECTABLE_TESTOSTERONE_ESTERS } from '../domain/constants';
 import { cleanDoseMG } from './cleanDose';
 import { Regimen, hormoneOf, lapseH } from './regimen';
 import {
@@ -115,15 +116,18 @@ export const parseFrequency = (key: string): Frequency | null => {
 /** Whether a key is one of the rhythms offered in the list. */
 export const isPresetFrequency = (key: string) => FREQUENCIES.some(f => f.key === key);
 
+/** A new or incomplete custom interval must be filled in before the plan can be saved. */
+export const UNSET_RHYTHM = 'custom';
+
 /**
- * Where "another rhythm" starts when it's opened: from the rhythm chosen so far.
- * From once a day it starts on every 4 days, the gap people most often ask
- * the list for.
+ * Start with the chosen rhythm, or keep the custom field empty if there is none.
+ * Once a day retains the existing four-day example for the custom editor.
  */
 export const customSeed = (key: string): string => {
     const f = parseFrequency(key);
-    if (f && f.timesPerDay > 1) return `d${f.timesPerDay}`;
-    if (f && f.everyDays > 1) return `e${f.everyDays}`;
+    if (!f) return UNSET_RHYTHM;
+    if (f.timesPerDay > 1) return `d${f.timesPerDay}`;
+    if (f.everyDays > 1) return `e${f.everyDays}`;
     return 'e4';
 };
 
@@ -138,11 +142,17 @@ export const PLAN_DRUGS: Record<'transfem' | 'transmasc', Partial<Record<Route, 
         [Route.sublingual]: [Ester.E2, Ester.EV],
         [Route.gel]: [Ester.E2],
         [Route.patchApply]: [Ester.E2],
+        [Route.nasal]: [Ester.E2],
+        [Route.sc]: [Ester.E2],
+        [Route.pellet]: [Ester.E2],
     },
     transmasc: {
-        [Route.injection]: [Ester.TC, Ester.TE, Ester.TU],
+        [Route.injection]: [...INJECTABLE_TESTOSTERONE_ESTERS],
         [Route.gel]: [Ester.T],
         [Route.patchApply]: [Ester.T],
+        [Route.nasal]: [Ester.T],
+        [Route.sc]: [...INJECTABLE_TESTOSTERONE_ESTERS],
+        [Route.pellet]: [Ester.T],
     },
 };
 
@@ -154,6 +164,7 @@ export const PLAN_DRUGS: Record<'transfem' | 'transmasc', Partial<Record<Route, 
  * raloxifene 60 mg.
  */
 export const usualFor = (route: Route, ester: Ester): { dose: string; freq: string } => {
+    if (route === Route.nasal || route === Route.sc || route === Route.pellet) return { dose: '', freq: UNSET_RHYTHM };
     if (ester === Ester.CPA) return { dose: '12.5', freq: 'd1' };
     if (ester === Ester.SPIRO) return { dose: '50', freq: 'd2' };
     if (ester === Ester.BICA) return { dose: '25', freq: 'd1' };
@@ -285,9 +296,7 @@ export const itemToDraft = (i: PlanItem): PlanDraft => {
     return {
         route: i.route,
         ester: i.ester,
-        dose: String(
-            i.route === Route.patchApply ? (i.extras[ExtraKey.releaseRateUGPerDay] ?? 0) : Number(i.doseMG.toFixed(3)),
-        ),
+        dose: String(i.route === Route.patchApply ? (i.extras[ExtraKey.releaseRateUGPerDay] ?? 0) : i.doseMG),
         freq: frequencyKey(i),
         slTier: i.extras[ExtraKey.sublingualTier] ?? 2,
         slHold,
@@ -542,15 +551,16 @@ export function regimensFromPlan(plan: PlanItem[], events: DoseEvent[], nowH: nu
                 if (past[i + 1] - past[i] > lapseH(intervalH)) break;
                 sinceH = past[i];
             }
-            const remaining = item.schedule?.filter((_, index, revisions) => {
+            const schedule = item.schedule;
+            const remaining = schedule?.filter((_, index, revisions) => {
                 const next = revisions[index + 1];
                 return !next || next.effectiveOn > today;
             });
             const hasClockTimes = remaining?.some(revision => revision.clockTimes.length);
             const planSchedule =
-                remaining && (remaining.length > 1 || hasClockTimes)
+                schedule && remaining && (remaining.length > 1 || hasClockTimes)
                     ? {
-                          revisions: remaining,
+                          revisions: schedule,
                           handled: hasClockTimes ? handledPlanSlots(item, matching, nowMs) : [],
                           ...(active?.clockTimes.length ? { activeClock: active, outcomes: item.outcomes } : {}),
                       }

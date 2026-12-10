@@ -4,6 +4,7 @@ import { v4 as uuidv4 } from 'uuid';
 import { useTranslation } from '../contexts/LanguageContext';
 import { useDialog } from '../contexts/DialogContext';
 import CustomSelect from './CustomSelect';
+import Segmented from './Segmented';
 import DateTimePicker from './DateTimePicker';
 import {
     Route,
@@ -16,10 +17,10 @@ import {
     getToE2Factor,
     getDoseAdvisory,
     isEstradiolEster,
-    isKnownEster,
     sublingualThetaFromHold as thetaFromHold,
     sublingualHoldFromTheta as holdFromTheta,
 } from '../../logic';
+import { INJECTABLE_TESTOSTERONE_ESTERS } from '../domain/constants';
 import { Save, Trash, Info, Bookmark, BookmarkPlus, Close, Check, Warning, External, Busy } from './icons';
 import { DoseAdvisoryLine } from './DoseAdvisory';
 import { LOCALE_MAP } from '../utils/helpers';
@@ -31,7 +32,7 @@ import GelFields from './dose_form/GelFields';
 import PatchFields from './dose_form/PatchFields';
 import PatchReplacementSwitch from './PatchReplacementSwitch';
 import QuickDoseButtons, { QuickDose } from './dose_form/QuickDoseButtons';
-import type { DoseErrorField } from './dose_form/refusedField';
+import { refusedFieldProps, type DoseErrorField } from './dose_form/refusedField';
 import { useHRTMode } from '../contexts/HRTModeContext';
 
 import { useEscapeLayer, SelectChevron } from './CustomSelect';
@@ -57,6 +58,7 @@ export interface DoseTemplate {
 }
 
 type DoseIssue = { field: DoseErrorField; message: string };
+type PrefilledDose = Pick<DoseEvent, 'route' | 'ester'> & Partial<Pick<DoseEvent, 'doseMG' | 'extras'>>;
 
 type DoseLevelKey = 'low' | 'medium' | 'high' | 'very_high' | 'above';
 
@@ -196,15 +198,14 @@ const DoseForm: React.FC<DoseFormProps> = ({
     const { isTransmasc } = useHRTMode();
     const [route, setRoute] = useState<Route>(Route.injection);
     const [ester, setEster] = useState<Ester>(isTransmasc ? Ester.TC : Ester.EV);
-    // A drug code a newer version logged and this one doesn't know, from the
-    // dose being edited or a template being loaded. It is offered on its own
-    // route next to the known drugs, so changing the time or amount keeps it
-    // rather than swapping in the route's first drug on save.
-    const [foreignDrug, setForeignDrug] = useState<{ route: Route; ester: Ester } | null>(null);
+    // Keep an imported drug available on its original route. A record or
+    // template can also supply model parameters that the form doesn't edit.
+    const [prefilledDose, setPrefilledDose] = useState<PrefilledDose | null>(null);
 
     const [rawDose, setRawDose] = useState('');
     const [e2Dose, setE2Dose] = useState('');
 
+    const [pelletMode, setPelletMode] = useState<'dose' | 'rate'>('rate');
     const [patchMode, setPatchMode] = useState<'dose' | 'rate'>('rate');
     const [patchRate, setPatchRate] = useState('');
     const [patchWearDays, setPatchWearDays] = useState('');
@@ -267,9 +268,10 @@ const DoseForm: React.FC<DoseFormProps> = ({
     // taken (hold time, gel site, wear time) but leaves the amount empty.
     const fillFrom = (preset: Pick<DoseTemplate, 'route' | 'ester' | 'doseMG' | 'extras'>, withAmount: boolean) => {
         setReplacePreviousPatch(false);
+        setPelletMode('rate');
         setRoute(preset.route);
         setEster(preset.ester);
-        if (!isKnownEster(preset.ester)) setForeignDrug({ route: preset.route, ester: preset.ester });
+        setPrefilledDose(withAmount ? preset : { route: preset.route, ester: preset.ester });
 
         if (withAmount) {
             setRawDose(formatAmount(preset.doseMG));
@@ -321,13 +323,12 @@ const DoseForm: React.FC<DoseFormProps> = ({
     // Prefill when the edited record changes and keep an open draft through language changes.
     useEffect(() => {
         isInitializingRef.current = true;
+        setPelletMode('rate');
         if (eventToEdit) {
             setSelectedTimeH(eventToEdit.timeH);
             setRoute(eventToEdit.route);
             setEster(eventToEdit.ester);
-            setForeignDrug(
-                isKnownEster(eventToEdit.ester) ? null : { route: eventToEdit.route, ester: eventToEdit.ester },
-            );
+            setPrefilledDose(eventToEdit);
 
             if (eventToEdit.route === Route.patchApply && eventToEdit.extras[ExtraKey.releaseRateUGPerDay]) {
                 setPatchMode('rate');
@@ -367,7 +368,7 @@ const DoseForm: React.FC<DoseFormProps> = ({
             setSelectedTimeH(null);
             setRoute(isTransmasc ? Route.injection : Route.sublingual);
             setEster(isTransmasc ? Ester.TC : Ester.EV);
-            setForeignDrug(null);
+            setPrefilledDose(null);
             setRawDose('');
             setE2Dose('');
             setPatchMode('rate');
@@ -407,6 +408,11 @@ const DoseForm: React.FC<DoseFormProps> = ({
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [eventEditKey]); // Removed isOpen dependency as component mounts only when needed
 
+    const injectionFields =
+        route === Route.injection ||
+        (route === Route.sc && isTransmasc && INJECTABLE_TESTOSTERONE_ESTERS.includes(ester));
+    const rawDoseOnly = route === Route.nasal || route === Route.pellet || (route === Route.sc && !injectionFields);
+
     const handleRawChange = (val: string) => {
         setRawDose(val);
         setLastEditedField('raw');
@@ -426,11 +432,9 @@ const DoseForm: React.FC<DoseFormProps> = ({
         const v = recordDecimalValue(val, locale);
         if (Number.isFinite(v)) {
             const factor = getToE2Factor(ester) || 1;
-            if (ester === Ester.E2) {
-                setRawDose(formatAmount(v));
-            } else {
-                setRawDose(formatMirror(v / factor));
-            }
+            const rawValue = v / factor;
+            // A raw-only route saves this field, so keep the full conversion.
+            setRawDose(ester === Ester.E2 || rawDoseOnly ? formatAmount(rawValue) : formatMirror(rawValue));
         } else {
             setRawDose('');
         }
@@ -444,7 +448,7 @@ const DoseForm: React.FC<DoseFormProps> = ({
     useEffect(() => {
         if (isInitializingRef.current || lastEditedField !== 'bio' || !e2Dose) return;
         handleE2Change(e2Dose);
-    }, [bioMultiplier, ester, route]);
+    }, [bioMultiplier, ester, rawDoseOnly, route]);
 
     const [isSaving, setIsSaving] = useState(false);
     const isSavingRef = useRef(false);
@@ -452,9 +456,15 @@ const DoseForm: React.FC<DoseFormProps> = ({
         if (!isSavingRef.current) onCancel();
     });
 
+    const prefilledDrug = prefilledDose?.route === route && prefilledDose.ester === ester ? prefilledDose : null;
+    const pelletRate = prefilledDrug?.extras?.[ExtraKey.releaseRateUGPerDay] ?? 0;
+    const hasPelletRate = route === Route.pellet && Number.isFinite(pelletRate) && pelletRate > 0;
+    const pelletByRate = hasPelletRate && pelletMode === 'rate';
     const patchByRate = route === Route.patchApply && patchMode === 'rate';
-    const useRawAmount = route === Route.patchApply || (ester !== Ester.E2 && lastEditedField === 'raw');
-    const amount = parseRecordDecimal(patchByRate ? patchRate : useRawAmount ? rawDose : e2Dose, locale);
+    const useRawAmount = rawDoseOnly || route === Route.patchApply || (ester !== Ester.E2 && lastEditedField === 'raw');
+    const amount = pelletByRate
+        ? { kind: 'number' as const, value: pelletRate }
+        : parseRecordDecimal(patchByRate ? patchRate : useRawAmount ? rawDose : e2Dose, locale);
     // An empty pair starts with the raw field when it is available. For typed text,
     // target the field that supplied the amount.
     const amountField: DoseErrorField = patchByRate
@@ -464,13 +474,16 @@ const DoseForm: React.FC<DoseFormProps> = ({
           : 'equivalent';
     const amountValue = amount.kind === 'number' ? amount.value : 0;
     const factor = getToE2Factor(ester) || 1;
-    const doseMG =
-        route === Route.patchRemove || patchByRate
-            ? 0
-            : useRawAmount || ester === Ester.E2
-              ? amountValue
-              : amountValue / factor;
-    const savedDoseMG = cleanDoseMG(doseMG);
+    const doseMG = pelletByRate
+        ? (prefilledDrug?.doseMG ?? 0)
+        : route === Route.patchRemove || patchByRate
+          ? 0
+          : useRawAmount || ester === Ester.E2
+            ? amountValue
+            : amountValue / factor;
+    // Keep the original precision when the canonical amount is unchanged.
+    const unchangedAmount = amount.kind === 'number' && doseMG === prefilledDrug?.doseMG;
+    const savedDoseMG = unchangedAmount ? doseMG : cleanDoseMG(doseMG);
     const patchWear = parseRecordDecimal(patchWearDays, locale);
     const patchWearH = patchWear.kind === 'number' && patchWear.value > 0 ? patchWear.value * 24 : 0;
     const customHold = parseRecordDecimal(customHoldInput, locale);
@@ -484,6 +497,7 @@ const DoseForm: React.FC<DoseFormProps> = ({
               ester,
               rawDose,
               e2Dose,
+              pelletMode,
               patchMode,
               patchRate,
               patchWearDays,
@@ -526,6 +540,7 @@ const DoseForm: React.FC<DoseFormProps> = ({
         locale,
         route,
         ester,
+        pelletMode,
         patchMode,
         rawDose,
         e2Dose,
@@ -546,7 +561,7 @@ const DoseForm: React.FC<DoseFormProps> = ({
         if (decimalField) return { field: decimalField, message: decimalError };
         if (hasCustomHold && (customHold.kind !== 'number' || customHold.value < 1))
             return { field: 'hold', message: t('error.slHoldMinOne') };
-        if (route === Route.patchRemove || (allowEmptyAmount && amountValue === 0)) return null;
+        if (route === Route.patchRemove || pelletByRate || (allowEmptyAmount && amountValue === 0)) return null;
         if (amount.kind === 'empty') return { field: amountField, message: t('modal.dose.dose_required') };
         return (patchByRate ? amountValue : doseMG) > 0
             ? null
@@ -554,6 +569,14 @@ const DoseForm: React.FC<DoseFormProps> = ({
     };
 
     const doseExtras = (): DoseEvent['extras'] => {
+        if ((rawDoseOnly || route === Route.sc) && prefilledDrug) {
+            const extras = { ...prefilledDrug.extras };
+            // Selecting total dose replaces a pellet's rate even if its mass matches the saved mass.
+            if (!unchangedAmount || (hasPelletRate && !pelletByRate)) {
+                delete extras[ExtraKey.releaseRateUGPerDay];
+            }
+            return extras;
+        }
         const extras: DoseEvent['extras'] = slExtras ? { ...slExtras } : {};
         if (patchByRate) extras[ExtraKey.releaseRateUGPerDay] = amountValue;
         if (route === Route.patchApply && patchWearH > 0) extras[ExtraKey.patchWearH] = patchWearH;
@@ -561,6 +584,7 @@ const DoseForm: React.FC<DoseFormProps> = ({
         return extras;
     };
 
+    const rawDoseId = React.useId();
     const doseErrorId = React.useId();
     const saveBlockedReasonId = React.useId();
     const fieldsRef = useRef<HTMLDivElement>(null);
@@ -638,7 +662,7 @@ const DoseForm: React.FC<DoseFormProps> = ({
             id: eventToEdit?.id || uuidv4(),
             route,
             ester:
-                route === Route.patchRemove || route === Route.patchApply || route === Route.gel
+                !prefilledDrug && (route === Route.patchRemove || route === Route.patchApply || route === Route.gel)
                     ? isTransmasc
                         ? Ester.T
                         : Ester.E2
@@ -669,9 +693,8 @@ const DoseForm: React.FC<DoseFormProps> = ({
         if (isTransmasc) {
             switch (route) {
                 case Route.injection:
-                    return [Ester.TC, Ester.TE, Ester.TU];
-                case Route.gel:
-                    return [Ester.T];
+                case Route.sc:
+                    return INJECTABLE_TESTOSTERONE_ESTERS;
                 default:
                     return [Ester.T];
             }
@@ -687,19 +710,16 @@ const DoseForm: React.FC<DoseFormProps> = ({
                 return [Ester.E2];
         }
     }, [route, isTransmasc]);
-    const availableEsters = useMemo(
-        () => (foreignDrug && foreignDrug.route === route ? [...knownEsters, foreignDrug.ester] : knownEsters),
-        [knownEsters, foreignDrug, route],
-    );
+    const availableEsters = useMemo(() => {
+        const savedEster = prefilledDose?.route === route ? prefilledDose.ester : undefined;
+        return savedEster && !knownEsters.includes(savedEster) ? [...knownEsters, savedEster] : knownEsters;
+    }, [knownEsters, prefilledDose, route]);
 
-    const editedRoute = eventToEdit?.route;
+    const prefilledRoute = prefilledDose?.route ?? eventToEdit?.route;
     const availableRoutes = useMemo(() => {
         const routes = menuRoutes(isTransmasc);
-        // Testosterone patch plans can log routes that the manual new-dose menu does not offer.
-        return (editedRoute === Route.patchApply || editedRoute === Route.patchRemove) && !routes.includes(editedRoute)
-            ? [...routes, editedRoute]
-            : routes;
-    }, [isTransmasc, editedRoute]);
+        return prefilledRoute && !routes.includes(prefilledRoute) ? [...routes, prefilledRoute] : routes;
+    }, [isTransmasc, prefilledRoute]);
 
     useEffect(() => {
         if (!availableRoutes.includes(route)) {
@@ -1031,7 +1051,7 @@ const DoseForm: React.FC<DoseFormProps> = ({
                             />
                         )}
 
-                        {quickDoses && onAddQuickDose && onDeleteQuickDose && (
+                        {!pelletByRate && quickDoses && onAddQuickDose && onDeleteQuickDose && (
                             <div className="mt-2">
                                 <QuickDoseButtons
                                     route={route}
@@ -1046,7 +1066,44 @@ const DoseForm: React.FC<DoseFormProps> = ({
                         )}
 
                         <div ref={fieldsRef} className="dose-fields mt-2">
-                            {route === Route.injection && (
+                            {hasPelletRate && (
+                                <div className="space-y-2 pb-3">
+                                    <Segmented<'dose' | 'rate'>
+                                        aria-label={t('plan.dose')}
+                                        options={[
+                                            { id: 'rate', label: t('field.patch_rate') },
+                                            { id: 'dose', label: t('field.patch_total') },
+                                        ]}
+                                        value={pelletMode}
+                                        onChange={setPelletMode}
+                                    />
+                                    {pelletByRate && (
+                                        <p className="field-hint tabular-nums">
+                                            {formatAmount(pelletRate)} {t('dose.guide.unit.ug_day')}
+                                        </p>
+                                    )}
+                                </div>
+                            )}
+                            {rawDoseOnly && !pelletByRate && (
+                                <div className="space-y-1.5">
+                                    <label htmlFor={rawDoseId} className="field-label">
+                                        {t('field.dose_raw')}
+                                    </label>
+                                    <input
+                                        id={rawDoseId}
+                                        name="doseMG"
+                                        {...refusedFieldProps(shownIssue?.field === 'raw', doseErrorId)}
+                                        type="text"
+                                        inputMode="decimal"
+                                        value={rawDose}
+                                        onChange={event => handleRawChange(event.target.value)}
+                                        className="input-base w-full text-[var(--text)] font-medium"
+                                        placeholder="0.0"
+                                        style={{ fontSize: '16px' }}
+                                    />
+                                </div>
+                            )}
+                            {injectionFields && (
                                 <InjectionFields
                                     ester={ester}
                                     rawDose={rawDose}
@@ -1101,7 +1158,7 @@ const DoseForm: React.FC<DoseFormProps> = ({
                                     setGelSite={setGelSite}
                                     e2Dose={e2Dose}
                                     onE2Change={handleE2Change}
-                                    bioMultiplier={bioMultiplier}
+                                    siteBioavailability={bioMultiplier / factor}
                                     errorField={shownIssue?.field}
                                     errorId={doseErrorId}
                                 />

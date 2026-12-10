@@ -347,6 +347,17 @@ const openReminders = async (page: Page) => {
     await page.getByRole('button', { name: /^General/ }).click();
 };
 
+test('a timed plan explains how to turn on Android notifications', async ({ page }) => {
+    await launch(page);
+    await page.getByRole('button', { name: 'Medication plan', exact: true }).click();
+    await page.getByRole('button', { name: /08:00.*10:00/, expanded: false }).click();
+    const clock = page.getByRole('switch', { name: 'Set dose times', exact: true });
+    await expect(clock).toHaveAccessibleDescription(
+        /In Settings → General, turn on Dose reminders and allow Android notifications$/,
+    );
+    await expect(page.getByText('Schedule changes start tomorrow.')).toBeVisible();
+});
+
 test('notification targets wait through the intro and each can be confirmed separately', async ({ page }) => {
     await launch(page, { intro: true });
     const skip = page.getByRole('button', { name: 'Skip', exact: true });

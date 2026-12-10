@@ -34,21 +34,23 @@ export class PrecomputedEventModel {
 // --- Simulation Engine ---
 
 /**
- * Compute the maximum time (hours after dose) for which an event's PK model
- * contribution is non-negligible.  Once tau > maxLifetimeH the exponential
- * decay has reduced the amount to < 1e-6 of its peak, so we can safely skip
- * the evaluation — critical when there are hundreds of events (e.g. daily
- * oral recording for a year).
+ * Estimate how many hours a dose contributes to the simulation. The cutoff
+ * lets long histories skip evaluations of negligible tails.
  */
 export function computeMaxLifetimeH(params: PKParams, event: DoseEvent, allEvents: DoseEvent[]): number {
-    // For patches: account for wear duration + post-removal decay. Resolve the
-    // wear of this very event: two patches applied at the same moment can come
-    // off at different times.
     if (event.route === Route.patchApply || event.route === Route.pellet) {
         const wearH = event.route === Route.pellet ? resolvePelletWearH(event) : resolvePatchWearH(event, allEvents);
-        if (wearH >= Number.MAX_VALUE) return Infinity; // Worn indefinitely, always contributes
         const decayH = params.k3 > 0 ? Math.ceil(13.816 / params.k3) : 10000;
-        return wearH + decayH;
+        const wearAndDecayH = wearH < Number.MAX_VALUE ? wearH + decayH : Infinity;
+        if (event.route === Route.pellet || params.rateMGh > 0) return wearAndDecayH;
+
+        // A total-dose patch has a two-stage absorption/clearance curve. Relative
+        // to the amount at 1 / slowRate, its tail is bounded by x * exp(1 - x)
+        // for x = slowRate * elapsedH >= 1, even when both rates coincide.
+        // At x = 18 the bound is below 1e-6, also relative to the peak.
+        const slowRate = Math.min(params.k1_fast, params.k3);
+        const absorptionAndDecayH = slowRate > 0 ? Math.ceil(18 / slowRate) : Infinity;
+        return Math.min(wearAndDecayH, absorptionAndDecayH);
     }
 
     // Collect all non-zero rate constants that govern exponential decay

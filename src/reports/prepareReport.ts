@@ -1,5 +1,6 @@
-import { Route, convertToNgDl, convertToPgMl, isEstradiolEster, isTestosteroneEster } from '../../logic';
+import { Route, convertToNgDl, convertToPgMl } from '../../logic';
 import type { DoseEvent, HRTMode, LabResult } from '../../logic';
+import { hasDefaultHormoneDose } from '../domain/dispatch';
 import type { ReportCopyKey } from '../i18n/reportCopy';
 import { toDayKey } from '../utils/helpers';
 import { scaleReportCharts } from './chartScale';
@@ -106,14 +107,6 @@ function modeHormone(mode: ReportEstimateSource['mode']): ReportHormone {
     return mode === 'transmasc' ? 'T' : 'E2';
 }
 
-/** An antiandrogen-only history does not supply an estradiol dosing curve. */
-function modelCovers(estimate: ReportEstimateSource, hormone: ReportHormone): boolean {
-    return estimate.events.some(event => {
-        if (event.route === Route.patchRemove) return false;
-        return hormone === 'E2' ? isEstradiolEster(event.ester) : isTestosteroneEster(event.ester);
-    });
-}
-
 /** The index of the first entry at or after a value, in an ascending list. */
 function firstIndexAtOrAfter(sorted: readonly number[], value: number): number {
     let low = 0;
@@ -207,7 +200,7 @@ function estimatedPoints(
     range: ResolvedRange,
     nowH: number,
 ): ReportChart['points'] {
-    if (!modelCovers(estimate, hormone)) return [];
+    if (!estimate.events.some(event => hasDefaultHormoneDose(event, hormone))) return [];
     const { simulation } = estimate;
     const times = simulation.timeH;
     const raw = hormone === 'E2' ? simulation.concPGmL_E2 : simulation.concNGdL_T;
