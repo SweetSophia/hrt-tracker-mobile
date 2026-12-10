@@ -321,10 +321,11 @@ export const dosesAhead = (regimens: Regimen[], nowH: number, untilH: number): D
         return out;
     });
 
-/** A plan can be projected over the usual two-week window without a logged curve. */
+/** Keep two weeks of prediction available even when the logged curve ends earlier. */
 export function overviewPredictionEndH(nowH: number, baseline: SimulationResult | null): number {
     const times = baseline?.timeH;
-    return times?.[times.length - 1] ?? nowH + 14 * 24;
+    const minimumEndH = nowH + 14 * 24;
+    return Math.max(minimumEndH, times?.[times.length - 1] ?? minimumEndH);
 }
 
 export interface PlanSpec {
@@ -559,7 +560,7 @@ function simulateScenario(
     cycleH: number,
     habits: Adherence,
     seedText: string,
-    startH: number,
+    steadyFromH: number | null,
 ): Scenario | null {
     const {
         weight,
@@ -604,7 +605,8 @@ function simulateScenario(
     const statFromH = statToH - Math.max(cycleH, 24 * 7);
     const stats = statsOn(sim.timeH, value, statFromH, statToH, target);
     if (!stats) return null;
-    const steadyAfterH = projected.length ? steadyAfter(sim.timeH, value, startH, Math.max(cycleH, 24), statToH) : null;
+    const steadyAfterH =
+        steadyFromH === null ? null : steadyAfter(sim.timeH, value, steadyFromH, Math.max(cycleH, 24), statToH);
 
     // Monte Carlo over the projected doses only; logged ones happened as logged.
     const grid: number[] = [];
@@ -677,7 +679,7 @@ function simulateScenario(
         statToH,
         runs: troughs.length,
         steadyAfterH,
-        steadyFromH: startH,
+        steadyFromH: steadyFromH ?? nowH,
     };
 }
 
@@ -699,7 +701,7 @@ export function forecastCurrent(input: ForecastInput, regimens: Regimen[]): Scen
         main ? Math.max(24, main.intervalH) : 24,
         habits,
         `current|${regimens.map(r => r.key).join(',')}|${Math.floor(nowH)}`,
-        main?.sinceH ?? nowH,
+        main?.sinceH ?? null,
     );
 }
 

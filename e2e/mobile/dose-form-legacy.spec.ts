@@ -55,6 +55,33 @@ test('editing an esterified gel uses the E2 equivalent for input and for the sit
     await expect.poll(stored).toMatchObject([{ ...gel, doseMG: 5 }]);
 });
 
+for (const [label, route] of [
+    ['Nasal spray', 'nasal'],
+    ['Pellet', 'pellet'],
+]) {
+    test(`switching testosterone gel to ${label} keeps the entered dose`, async ({ page, context }) => {
+        await seedStorage(context, baseStorage({ 'hrt-mode': 'transmasc' }));
+        await gotoApp(page);
+        await page.getByRole('button', { name: 'Quick log dose', exact: true }).click();
+        const dialog = page.getByRole('dialog', { name: 'Add dose', exact: true });
+        const routePicker = dialog.getByRole('button', { name: /^Route / });
+        await routePicker.click();
+        await dialog.getByRole('option', { name: 'Gel', exact: true }).click();
+        await routePicker.click();
+        await dialog.getByRole('textbox', { name: 'Equivalent T dose (mg)', exact: true }).fill('1.23456');
+        await routePicker.click();
+        await dialog.getByRole('option', { name: label, exact: true }).click();
+        await routePicker.click();
+        const displayedDose = await dialog.getByRole('textbox', { name: 'Dose (mg)', exact: true }).inputValue();
+        await dialog.getByRole('button', { name: 'Save', exact: true }).click();
+        await expect(dialog).toHaveCount(0);
+        expect(await readStorage<DoseEventFixture[]>(page, 'hrt-masc-events')).toMatchObject([
+            { route, ester: 'T', doseMG: 1.23456 },
+        ]);
+        expect(displayedDose).toBe('1.23456');
+    });
+}
+
 for (const doseMG of [0, 75.000001]) {
     test(
         'a ' + doseMG + ' mg rate-backed pellet keeps its mass and rate on a time-only edit',

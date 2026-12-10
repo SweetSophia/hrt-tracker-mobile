@@ -296,9 +296,7 @@ export const itemToDraft = (i: PlanItem): PlanDraft => {
     return {
         route: i.route,
         ester: i.ester,
-        dose: String(
-            i.route === Route.patchApply ? (i.extras[ExtraKey.releaseRateUGPerDay] ?? 0) : Number(i.doseMG.toFixed(3)),
-        ),
+        dose: String(i.route === Route.patchApply ? (i.extras[ExtraKey.releaseRateUGPerDay] ?? 0) : i.doseMG),
         freq: frequencyKey(i),
         slTier: i.extras[ExtraKey.sublingualTier] ?? 2,
         slHold,

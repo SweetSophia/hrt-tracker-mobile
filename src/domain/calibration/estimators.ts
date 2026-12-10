@@ -76,6 +76,7 @@ export function buildClearanceField(
     birthYear: number | null,
 ): ClearanceField {
     const baseParams = getActivePKParams();
+    const throughH = baselineSim.timeH.at(-1);
     const logKmin = Math.log(KMUL_MIN);
     const logKmax = Math.log(KMUL_MAX);
     const logK: number[] = [];
@@ -97,6 +98,7 @@ export function buildClearanceField(
                       e2_kClearInj: baseParams.e2_kClearInj * kMul,
                   },
                   birthYear,
+                  { throughH },
               );
         logK.push(lk);
         sims.push(sim);

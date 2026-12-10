@@ -408,6 +408,11 @@ const DoseForm: React.FC<DoseFormProps> = ({
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [eventEditKey]); // Removed isOpen dependency as component mounts only when needed
 
+    const injectionFields =
+        route === Route.injection ||
+        (route === Route.sc && isTransmasc && INJECTABLE_TESTOSTERONE_ESTERS.includes(ester));
+    const rawDoseOnly = route === Route.nasal || route === Route.pellet || (route === Route.sc && !injectionFields);
+
     const handleRawChange = (val: string) => {
         setRawDose(val);
         setLastEditedField('raw');
@@ -427,11 +432,9 @@ const DoseForm: React.FC<DoseFormProps> = ({
         const v = recordDecimalValue(val, locale);
         if (Number.isFinite(v)) {
             const factor = getToE2Factor(ester) || 1;
-            if (ester === Ester.E2) {
-                setRawDose(formatAmount(v));
-            } else {
-                setRawDose(formatMirror(v / factor));
-            }
+            const rawValue = v / factor;
+            // A raw-only route saves this field, so keep the full conversion.
+            setRawDose(ester === Ester.E2 || rawDoseOnly ? formatAmount(rawValue) : formatMirror(rawValue));
         } else {
             setRawDose('');
         }
@@ -445,7 +448,7 @@ const DoseForm: React.FC<DoseFormProps> = ({
     useEffect(() => {
         if (isInitializingRef.current || lastEditedField !== 'bio' || !e2Dose) return;
         handleE2Change(e2Dose);
-    }, [bioMultiplier, ester, route]);
+    }, [bioMultiplier, ester, rawDoseOnly, route]);
 
     const [isSaving, setIsSaving] = useState(false);
     const isSavingRef = useRef(false);
@@ -453,10 +456,6 @@ const DoseForm: React.FC<DoseFormProps> = ({
         if (!isSavingRef.current) onCancel();
     });
 
-    const injectionFields =
-        route === Route.injection ||
-        (route === Route.sc && isTransmasc && INJECTABLE_TESTOSTERONE_ESTERS.includes(ester));
-    const rawDoseOnly = route === Route.nasal || route === Route.pellet || (route === Route.sc && !injectionFields);
     const prefilledDrug = prefilledDose?.route === route && prefilledDose.ester === ester ? prefilledDose : null;
     const pelletRate = prefilledDrug?.extras?.[ExtraKey.releaseRateUGPerDay] ?? 0;
     const hasPelletRate = route === Route.pellet && Number.isFinite(pelletRate) && pelletRate > 0;

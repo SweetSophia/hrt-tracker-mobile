@@ -7,6 +7,7 @@
 
 export const MAX_SHARE_EVENTS = 10_000;
 export const MAX_SHARE_SIMULATION_POINTS = 100_000;
+const EXTENDED_SHARE_ROUTES = new Set(['nasal', 'sc', 'pellet']);
 export const SHARE_ROUTES = new Set([
     'sublingual',
     'injection',
@@ -14,9 +15,7 @@ export const SHARE_ROUTES = new Set([
     'patchRemove',
     'gel',
     'oral',
-    'nasal',
-    'sc',
-    'pellet',
+    ...EXTENDED_SHARE_ROUTES,
 ]);
 export const SHARE_ESTERS = new Set([
     'E2',
@@ -87,6 +86,19 @@ export interface DosageShareSnapshot {
     };
 }
 
+type ShareSnapshotWireV1 = DosageShareSnapshot & { extendedRouteEvents?: DosageShareSnapshot['events'] };
+
+/** Prepare a sanitized snapshot for older v1 readers, which only check the root events. */
+export function encodeShareSnapshot(snapshot: DosageShareSnapshot): ShareSnapshotWireV1 {
+    const events: DosageShareSnapshot['events'] = [];
+    const extendedRouteEvents: DosageShareSnapshot['events'] = [];
+    for (const event of snapshot.events) {
+        const target = EXTENDED_SHARE_ROUTES.has(event.route) ? extendedRouteEvents : events;
+        target.push(event);
+    }
+    return extendedRouteEvents.length > 0 ? { ...snapshot, events, extendedRouteEvents } : snapshot;
+}
+
 export function isJsonObject(value: unknown): value is Record<string, any> {
     return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
@@ -114,23 +126,27 @@ export function sanitizeShareSnapshot(raw: unknown): { snapshot?: DosageShareSna
     ) {
         return { error: 'snapshot.createdAt must be a valid epoch-millisecond timestamp' };
     }
-    if (!Array.isArray(raw.events)) return { error: 'snapshot.events must be an array' };
-    if (raw.events.length > MAX_SHARE_EVENTS)
-        return { error: `snapshot.events may contain at most ${MAX_SHARE_EVENTS} entries` };
+    const { events: rootEvents, extendedRouteEvents = [] } = raw;
+    if (!Array.isArray(rootEvents)) return { error: 'snapshot.events must be an array' };
+    if (!Array.isArray(extendedRouteEvents)) return { error: 'snapshot.extendedRouteEvents must be an array' };
+    if (rootEvents.length + extendedRouteEvents.length > MAX_SHARE_EVENTS)
+        return { error: `snapshot may contain at most ${MAX_SHARE_EVENTS} events` };
 
     const modeEsters = raw.mode === 'transfem' ? TRANSFEM_ESTERS : TRANSMASC_ESTERS;
     const eventIds = new Set<string>();
     const events: DosageShareSnapshot['events'] = [];
-    for (let i = 0; i < raw.events.length; i++) {
-        const event = raw.events[i];
-        const path = `snapshot.events[${i}]`;
+    const allEvents = rootEvents.concat(extendedRouteEvents);
+    for (const [i, event] of allEvents.entries()) {
+        const isExtended = i >= rootEvents.length;
+        const path = isExtended ? `snapshot.extendedRouteEvents[${i - rootEvents.length}]` : `snapshot.events[${i}]`;
+        // Root events also accept the new routes written there by earlier builds.
+        const routes = isExtended ? EXTENDED_SHARE_ROUTES : SHARE_ROUTES;
         if (!isJsonObject(event)) return { error: `${path} must be an object` };
         if (typeof event.id !== 'string' || event.id.length < 1 || event.id.length > 128)
             return { error: `${path}.id is invalid` };
         if (eventIds.has(event.id)) return { error: `${path}.id must be unique` };
         eventIds.add(event.id);
-        if (typeof event.route !== 'string' || !SHARE_ROUTES.has(event.route))
-            return { error: `${path}.route is invalid` };
+        if (typeof event.route !== 'string' || !routes.has(event.route)) return { error: `${path}.route is invalid` };
         if (typeof event.ester !== 'string' || !SHARE_ESTERS.has(event.ester) || !modeEsters.has(event.ester))
             return { error: `${path}.ester is invalid for this mode` };
         if (typeof event.timeH !== 'number' || !Number.isFinite(event.timeH) || Math.abs(event.timeH) > 100_000_000)

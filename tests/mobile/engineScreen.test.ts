@@ -2,8 +2,10 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { projectEngineScreen, type EngineScreenCache } from '../../src/application/engineScreen';
 import { screenSampleTimes } from '../../src/application/engineScreenSamples';
 import type { EngineInput } from '../../src/application/engineProtocol';
+import { defaultModelEvents } from '../../src/domain/dispatch';
 import * as engine from '../../src/domain/engine';
 import { regimensFromPlan } from '../../src/utils/plan';
+import { localPlanDay } from '../../src/utils/planOccurrences';
 import { detectRegimens, dosesAhead } from '../../src/utils/regimen';
 import { fixtureCases, NOW_H, frozen } from '../../mobile/probe/reference';
 
@@ -77,6 +79,37 @@ it('projects a modeled plan without a baseline simulation', () => {
     expect(result.simulationAhead).not.toBeNull();
     expect(engine.interpolateConcentration_E2(result.simulationAhead!, NOW_H + 26)).toBeGreaterThan(0);
     expect(result.sampleTimesH).toContain(result.simulationAhead!.timeH.at(-1));
+});
+it('projects a weekly plan beyond the end of an old dose baseline', () => {
+    const events = [
+        { ...fixtureCases.oral[0], timeH: NOW_H - 30 * 24 },
+        { ...fixtureCases.oral[0], id: 'nasal', route: engine.Route.nasal, timeH: NOW_H - 24 },
+    ];
+    const request = input(defaultModelEvents(events));
+    const firstDay = localPlanDay((NOW_H + 4 * 24) * 3_600_000);
+    request.screen!.regimens = regimensFromPlan(
+        [
+            {
+                id: 'weekly',
+                route: engine.Route.oral,
+                ester: engine.Ester.E2,
+                doseMG: 2,
+                everyDays: 7,
+                timesPerDay: 1,
+                extras: {},
+                schedule: [{ everyDays: 7, timesPerDay: 1, effectiveOn: firstDay, firstDay, clockTimes: ['08:00'] }],
+            },
+        ],
+        events,
+        NOW_H,
+    );
+    const baseline = frozen(() => engine.runSimulation(request.events, 70))!;
+    expect(baseline.timeH.at(-1)).toBeCloseTo(NOW_H + 24);
+    expect(dosesAhead(request.screen!.regimens, NOW_H, NOW_H + 24)).toHaveLength(0);
+
+    const result = projectEngineScreen(request, baseline, fit());
+    expect(result.simulationAhead).not.toBeNull();
+    expect(Math.max(...result.simulationAhead!.concPGmL_E2)).toBeGreaterThan(0);
 });
 it.each([{ fixture: fixtureCases.injection }, { fixture: fixtureCases.testosterone }])(
     'preserves exact prediction construction in either mode',

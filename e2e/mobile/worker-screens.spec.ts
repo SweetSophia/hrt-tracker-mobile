@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { applyPKOverrides, getActivePKParams, runSimulation, computeCalibration } from '../../src/domain/engine';
-import { seedStorage } from '../helpers';
+import { baseStorage, seedStorage } from '../helpers';
 import { observeWorkers, resultCount, seed } from './worker-fixture';
 
 test('ordinary mobile screens use exact worker samples and a coherent ticking chart clock', async ({
@@ -45,6 +45,35 @@ test('ordinary mobile screens use exact worker samples and a coherent ticking ch
     await page.getByRole('button', { name: /Calibration/ }).click();
     await expect(page.getByText('Updating estimates…', { exact: true })).toHaveCount(0);
     expect(errors).toEqual([]);
+});
+
+test('a plan-only timeline retains its range during a worker clock refresh', async ({ page, context }) => {
+    await seedStorage(
+        context,
+        baseStorage({
+            'app-show-prediction': 'true',
+            'hrt-plan': JSON.stringify([
+                { id: 'oral', ester: 'E2', route: 'oral', doseMG: 2, everyDays: 1, timesPerDay: 1, extras: {} },
+            ]),
+        }),
+    );
+    await observeWorkers(page);
+    await page.clock.install();
+    await page.goto('/');
+    const all = page.getByRole('tab', { name: 'All', exact: true });
+    await all.click();
+    await expect(all).toHaveAttribute('aria-selected', 'true');
+    const count = await resultCount(page);
+
+    await page.evaluate(() => {
+        window.screenWorkerTest.hold = true;
+    });
+    await page.clock.fastForward(60_000);
+    await expect(page.getByText('Updating estimates…', { exact: true })).toBeVisible();
+    await expect(page.getByText('No doses logged yet', { exact: true })).toHaveCount(0);
+    await page.evaluate(() => window.screenWorkerTest.release());
+    await expect.poll(() => resultCount(page)).toBeGreaterThan(count);
+    await expect(all).toHaveAttribute('aria-selected', 'true');
 });
 
 test('worker failure has a retry path while records and navigation remain available', async ({

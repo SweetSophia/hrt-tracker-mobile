@@ -27,6 +27,8 @@ const toPgMl = (amountMG: number) => (amountMG * 1e9) / VD_E2_ML;
 describe('default dose model coverage', () => {
     it('distinguishes modeled administrations by route and compound', () => {
         expect(hasDefaultDoseModel({ route: Route.injection, ester: Ester.T })).toBe(false);
+        expect(hasDefaultHormoneDose({ route: Route.injection, ester: Ester.E2 }, 'E2')).toBe(false);
+        expect(hasDefaultHormoneDose({ route: Route.injection, ester: Ester.EV }, 'E2')).toBe(true);
         expect(hasDefaultDoseModel({ route: Route.sc, ester: Ester.T })).toBe(false);
         for (const ester of [Ester.TC, Ester.TE, Ester.TU]) {
             expect(hasDefaultHormoneDose({ route: Route.sc, ester }, 'T')).toBe(false);

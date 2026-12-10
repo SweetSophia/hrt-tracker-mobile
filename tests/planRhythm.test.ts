@@ -67,6 +67,12 @@ describe('custom plan rhythms', () => {
         expect(back?.everyDays).toBe(4.123456);
     });
 
+    it('keeps a fractional nasal dose when only the rhythm changes', () => {
+        const original = item({ route: Route.nasal, ester: Ester.E2, doseMG: 0.0125, everyDays: 1 });
+        const edited = draftToItem({ ...itemToDraft(original), freq: 'e2' }, original.id, original);
+        expect(edited).toMatchObject({ everyDays: 2, doseMG: 0.0125 });
+    });
+
     it('a 4-day injection round-trips through the draft', () => {
         const draft = { ...freshDraft(Route.injection, Ester.EV), freq: 'e4' };
         const saved = draftToItem(draft, 'id');

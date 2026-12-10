@@ -18,16 +18,23 @@ import { integrateTransmascState } from './transmascIntegration';
 import { endogenousBackground } from '../features/gonadectomy';
 import { dhtFromTestosterone } from '../features/fiveAlpha';
 
+interface SimulationOptions {
+    swallowedE2?: boolean;
+    throughH?: number;
+    [key: string]: unknown;
+}
+
 export function runSimulationWithParams(
     events: DoseEvent[],
     bodyWeightKG: number,
     params: PKCustomParams,
     birthYear: number | null = null,
+    options?: SimulationOptions,
 ): SimulationResult | null {
     const saved = getActivePKParams();
     setActivePKParams({ ...DEFAULT_PK_PARAMS, ...params });
     try {
-        return runSimulation(events, bodyWeightKG, birthYear);
+        return runSimulation(events, bodyWeightKG, birthYear, options);
     } finally {
         setActivePKParams(saved);
     }
@@ -38,7 +45,7 @@ export function runSimulation(
     events: DoseEvent[],
     bodyWeightKG: number,
     birthYear: number | null = null,
-    options: { swallowedE2?: boolean; throughH?: number; [key: string]: unknown } = {},
+    options: SimulationOptions = {},
 ): SimulationResult | null {
     // Whether the optional bicalutamide PK submodel (issue #206 §3) is on.
     // Off by default, like the SHBG submodel in shbg.ts.

@@ -258,6 +258,42 @@ test('switching cadence tabs leaves an invalid custom interval unset', async ({ 
 test.describe('repeat medication plans', () => {
     test.use({ timezoneId: 'UTC' });
 
+    test('changing a nasal reminder time keeps the stored dose', async ({ page, context }) => {
+        const nasal = {
+            id: 'precise-nasal',
+            route: 'nasal',
+            ester: 'E2',
+            doseMG: 0.0125,
+            everyDays: 1,
+            timesPerDay: 1,
+            extras: {},
+            schedule: [
+                {
+                    effectiveOn: '2026-03-03',
+                    firstDay: '2026-03-03',
+                    everyDays: 1,
+                    timesPerDay: 1,
+                    clockTimes: ['08:00'],
+                },
+            ],
+        };
+        await page.clock.setFixedTime(new Date('2026-03-03T07:00:00Z'));
+        await seedStorage(context, baseStorage({ 'hrt-plan': JSON.stringify([nasal]) }));
+        await gotoApp(page);
+        await page.getByRole('button', { name: 'Medication plan', exact: true }).first().click();
+        const row = page.getByRole('button', { name: /nasal spray/i, expanded: false });
+        await row.click();
+        await page.getByLabel('Dose 1 time', { exact: true }).fill('09:15');
+        await page.getByRole('button', { name: 'Save', exact: true }).click();
+        await expect(row).toBeVisible();
+        expect(await storedPlan(page)).toMatchObject([
+            {
+                ...nasal,
+                schedule: [...nasal.schedule, { effectiveOn: '2026-03-04', clockTimes: ['09:15'] }],
+            },
+        ]);
+    });
+
     for (const { route, ester, days } of [
         { route: 'Oral', ester: /^Estradiol \(E2\)/, days: 4 },
         { route: 'Injection', ester: /^Estradiol valerate \(EV\)/, days: 7 },

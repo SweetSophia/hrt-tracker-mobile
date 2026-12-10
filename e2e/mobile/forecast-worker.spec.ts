@@ -84,6 +84,26 @@ test('What-if leaves the current estradiol estimate unavailable when only cyprot
     await expect(page.locator('svg[role="img"] path[stroke-dasharray="4 3"][d^="M"]')).toHaveCount(0);
 });
 
+test('What-if excludes an imported plain estradiol injection plan and dose', async ({ page, context }) => {
+    const injection = { route: 'injection', ester: 'E2', doseMG: 2, extras: {} };
+    await seedStorage(
+        context,
+        baseStorage({
+            'hrt-events': JSON.stringify([{ ...injection, id: 'plain-e2', timeH: nowHours() - 6 }]),
+            'hrt-plan': JSON.stringify([{ ...injection, id: 'plain-plan', everyDays: 7, timesPerDay: 1 }]),
+        }),
+    );
+    await observeWorkers(page);
+    await page.goto('/');
+    await expect(page.getByText('Hormone estimates exclude doses without a model', { exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'What-if', exact: true }).click();
+    await expect.poll(() => page.evaluate(() => window.screenWorkerTest.forecastResults.length)).toBeGreaterThan(0);
+    const { input, output } = await page.evaluate(() => window.screenWorkerTest.forecastResults.at(-1)!);
+    expect(input.request.input.events).toEqual([]);
+    expect(input.request.regimens).toEqual([]);
+    expect(output.current).toBeNull();
+});
+
 test('What-if draws logged estradiol at four weeks with a tracking-only medication plan', async ({ page, context }) => {
     const timeH = nowHours() - 6;
     await seedStorage(

@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { baseStorage, gotoApp, nowHours, registerUser, seedStorage, signedInStorage } from './helpers';
 
-test('a live share keeps tracking-only doses after its last modeled dose is deleted', async ({
+test('a live share keeps tracking-only doses at recorded precision after its last modeled dose is deleted', async ({
     page,
     context,
     request,
@@ -10,7 +10,8 @@ test('a live share keeps tracking-only doses after its last modeled dose is dele
     const user = await registerUser(request, 'live-share');
     const events = [
         { id: 'modeled-dose', route: 'oral', ester: 'E2', doseMG: 2, timeH: nowHours() - 1, extras: {} },
-        { id: 'tracking-only-dose', route: 'nasal', ester: 'E2', doseMG: 1.25, timeH: nowHours() - 2, extras: {} },
+        { id: 'nasal-dose', route: 'nasal', ester: 'E2', doseMG: 0.0125, timeH: nowHours() - 2, extras: {} },
+        { id: 'sc-dose', route: 'sc', ester: 'E2', doseMG: 1.2, timeH: nowHours() - 3, extras: {} },
     ];
     await seedStorage(
         context,
@@ -46,7 +47,8 @@ test('a live share keeps tracking-only doses after its last modeled dose is dele
         const viewingPage = await viewer.newPage();
         await viewingPage.goto(`${link.pathname}${link.search}${link.hash}`);
         await expect(viewingPage.getByRole('heading', { name: 'Dosage history', exact: true })).toBeVisible();
-        await expect(viewingPage.getByText('1.25 mg', { exact: true })).toBeVisible();
+        await expect(viewingPage.getByText('0.0125 mg', { exact: true })).toBeVisible();
+        await expect(viewingPage.getByText('1.20 mg', { exact: true })).toBeVisible();
         await expect(viewingPage.getByText('2.00 mg', { exact: true })).toHaveCount(0);
         await expect(
             viewingPage.getByText('Hormone estimates exclude doses without a model', { exact: true }),

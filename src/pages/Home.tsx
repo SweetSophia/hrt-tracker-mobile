@@ -323,11 +323,19 @@ const Home: React.FC<HomeProps> = ({
             }
           : null;
 
+    // Keep the plan-only timeline mounted while the same record snapshot refreshes.
+    const [acceptedPlanTimeline, setAcceptedPlanTimeline] = React.useState<object | null>(null);
+    const readyPlanTimeline = events.length === 0 && showPrediction && simulationAhead ? modelSnapshot : null;
+    if (modelStatus === 'ready' && readyPlanTimeline !== acceptedPlanTimeline) {
+        setAcceptedPlanTimeline(readyPlanTimeline);
+    }
+
     // Once there's data the overview outgrows the reading column other pages
     // keep: in a desktop window the readings and chart sat in a phone's width
     // with the rest of the pane empty either side. The empty state centres
     // itself on this column and stays narrow.
-    const hasTimeline = events.length > 0 || (showPrediction && simulationAhead !== null);
+    const hasTimeline =
+        events.length > 0 || (showPrediction && (simulationAhead !== null || acceptedPlanTimeline === modelSnapshot));
     const overviewColumn = hasTimeline ? 'lg:max-w-[96rem]' : '';
 
     // A wide but short window (a phone turned sideways) has no height to stack
