@@ -101,6 +101,53 @@ test('a plan-only timeline retains its range during a worker clock refresh', asy
     await expect(all).toBeVisible();
 });
 
+test('a timed plan outside the forecast window keeps the empty Overview during refresh', async ({ page, context }) => {
+    const firstDay = '2026-01-22';
+    await page.clock.install({ time: new Date(2026, 0, 1, 12) });
+    await seedStorage(
+        context,
+        baseStorage({
+            'app-show-prediction': 'true',
+            'hrt-plan': JSON.stringify([
+                {
+                    id: 'later',
+                    ester: 'EV',
+                    route: 'injection',
+                    doseMG: 2,
+                    everyDays: 7,
+                    timesPerDay: 1,
+                    extras: {},
+                    schedule: [
+                        { everyDays: 7, timesPerDay: 1, effectiveOn: firstDay, firstDay, clockTimes: ['08:00'] },
+                    ],
+                },
+            ]),
+        }),
+    );
+    await observeWorkers(page);
+    await page.goto('/');
+    await expect
+        .poll(() => page.evaluate(() => window.screenWorkerTest.results.at(-1)?.screen?.simulationAhead))
+        .toBeNull();
+    const logDose = page.getByRole('button', { name: 'Log a dose', exact: true });
+    await expect(logDose).toBeVisible();
+    const count = await resultCount(page);
+
+    await page.evaluate(() => {
+        window.screenWorkerTest.hold = true;
+    });
+    await page.clock.fastForward(60_000);
+    await expect(page.getByText('Updating estimates…', { exact: true })).toBeVisible();
+    await expect(logDose).toBeVisible({ timeout: 2000 });
+    await page.evaluate(() => window.screenWorkerTest.release());
+    await expect.poll(() => resultCount(page)).toBeGreaterThan(count);
+    await expect(logDose).toBeVisible();
+
+    await page.clock.fastForward(8 * 24 * 60 * 60_000);
+    await expect(page.getByRole('heading', { name: 'Hormone level timeline', exact: true })).toBeVisible();
+    await expect(logDose).toHaveCount(0);
+});
+
 test('a modeled plan with tracking-only records reserves its timeline during a forecast refresh', async ({
     page,
     context,

@@ -327,14 +327,26 @@ const Home: React.FC<HomeProps> = ({
             }
           : null;
 
-    // Keep a forecast-only timeline mounted while the same record snapshot refreshes.
+    // Keep the last forecast-only layout while the same record snapshot refreshes.
     const hasBaseline = simulation !== null;
-    const [acceptedPlanTimeline, setAcceptedPlanTimeline] = React.useState<object | null>(null);
-    const readyPlanTimeline = !hasBaseline && showPrediction && simulationAhead ? modelSnapshot : null;
+    const hasAhead = simulationAhead !== null;
     const chartStatus = projectionStatus ?? modelStatus;
-    const awaitingProjection = projectionStatus === 'pending' || projectionStatus === 'error';
-    if (chartStatus === 'ready' && readyPlanTimeline !== acceptedPlanTimeline) {
-        setAcceptedPlanTimeline(readyPlanTimeline);
+    const [acceptedPlanOutcome, setAcceptedPlanOutcome] = React.useState<{
+        snapshot: object;
+        hasAhead: boolean;
+    } | null>(null);
+    const acceptedPlanHasAhead =
+        acceptedPlanOutcome?.snapshot === modelSnapshot ? acceptedPlanOutcome.hasAhead : undefined;
+    const awaitingProjection =
+        projectionStatus === 'error' || (projectionStatus === 'pending' && acceptedPlanHasAhead !== false);
+    if (chartStatus === 'ready') {
+        if (!hasBaseline && showPrediction) {
+            if (acceptedPlanHasAhead !== hasAhead) setAcceptedPlanOutcome({ snapshot: modelSnapshot, hasAhead });
+        } else if (acceptedPlanOutcome !== null) {
+            setAcceptedPlanOutcome(null);
+        }
+    } else if (chartStatus === 'error' && acceptedPlanHasAhead === false) {
+        setAcceptedPlanOutcome(null);
     }
 
     // Once there's data the overview outgrows the reading column other pages
@@ -342,8 +354,7 @@ const Home: React.FC<HomeProps> = ({
     // with the rest of the pane empty either side. The empty state centres
     // itself on this column and stays narrow.
     const hasTimeline =
-        events.length > 0 ||
-        (showPrediction && (simulationAhead !== null || acceptedPlanTimeline === modelSnapshot || awaitingProjection));
+        events.length > 0 || (showPrediction && (hasAhead || acceptedPlanHasAhead || awaitingProjection));
     const overviewColumn = hasTimeline ? 'lg:max-w-[96rem]' : '';
 
     // A wide but short window (a phone turned sideways) has no height to stack
