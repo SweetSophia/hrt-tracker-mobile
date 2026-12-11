@@ -996,7 +996,10 @@ const DoseForm: React.FC<DoseFormProps> = ({
                     <button
                         type="button"
                         className="btn-ghost logging-touch-target min-h-11 text-[var(--accent-ink)]"
-                        onClick={event => onAddPastDoses(event.currentTarget)}
+                        disabled={isSaving}
+                        onClick={event => {
+                            if (!isSavingRef.current) onAddPastDoses(event.currentTarget);
+                        }}
                     >
                         {t('history.past.title')}
                     </button>

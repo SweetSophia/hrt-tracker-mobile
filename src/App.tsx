@@ -286,7 +286,7 @@ const AppContent = ({ session }: { session: UiSession }) => {
     const [editFromOverview, setEditFromOverview] = useState<string | null>(null);
     const [isQuickAddOpen, setIsQuickAddOpen] = useState(false);
     const [isQuickAddLabOpen, setIsQuickAddLabOpen] = useState(false);
-    const [doseSheet, setDoseSheet] = useState<'quick' | 'past' | null>(null);
+    const [doseSheet, setDoseSheet] = useState<'quick' | 'history' | 'onboarding' | null>(null);
     const isQuickLogSheetOpen = doseSheet !== null;
     const quickLogTriggerRef = useRef<HTMLElement | null>(null);
     // Signing in happens on Account, the one place its form lives. A feature
@@ -384,10 +384,10 @@ const AppContent = ({ session }: { session: UiSession }) => {
             trigger ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null);
         setDoseSheet('quick');
     };
-    const openPastDoses = (trigger: HTMLButtonElement) => {
+    const openPastDoses = (trigger: HTMLButtonElement, source: 'history' | 'onboarding') => {
         quickLogTriggerRef.current = trigger;
         setOfferPastDoses(false);
-        setDoseSheet('past');
+        setDoseSheet(source);
     };
     useLauncherShortcut(showOnboarding ? null : t('btn.add'), action => {
         if (showOnboarding || (!isQuickLogSheetOpen && currentView === 'history' && isQuickAddOpen)) return;
@@ -1220,7 +1220,7 @@ const AppContent = ({ session }: { session: UiSession }) => {
                                 <button
                                     type="button"
                                     className="btn-primary logging-touch-target"
-                                    onClick={event => openPastDoses(event.currentTarget)}
+                                    onClick={event => openPastDoses(event.currentTarget, 'onboarding')}
                                 >
                                     {t('history.past.title')}
                                 </button>
@@ -1371,7 +1371,7 @@ const AppContent = ({ session }: { session: UiSession }) => {
                                 quickDoses={quickDoses}
                                 onAddQuickDose={addQuickDose}
                                 onDeleteQuickDose={deleteQuickDose}
-                                onAddPastDoses={openPastDoses}
+                                onAddPastDoses={trigger => openPastDoses(trigger, 'history')}
                                 openEditId={editFromOverview}
                                 onOpenEditHandled={() => setEditFromOverview(null)}
                             />
@@ -1718,10 +1718,10 @@ const AppContent = ({ session }: { session: UiSession }) => {
                         onDeleteQuickDose={deleteQuickDose}
                         events={events}
                         pastDoseActions={historicalDoseActions}
-                        startsWithPastDoses={doseSheet === 'past'}
+                        startsWithPastDoses={doseSheet !== 'quick'}
                         onOpenPastDoseHistory={() => {
                             setDoseSheet(null);
-                            setIsQuickAddOpen(false);
+                            if (doseSheet === 'history') setIsQuickAddOpen(false);
                             handleViewChange('history');
                         }}
                     >

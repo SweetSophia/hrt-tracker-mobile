@@ -16,7 +16,6 @@ import {
     labInModelUnit,
     rawModelAtLab,
 } from '../../logic';
-import { hasDefaultHormoneDose } from '../domain/dispatch';
 import { Lang } from '../i18n/translations';
 import { formatDate, formatTime, LOCALE_MAP } from '../utils/helpers';
 import LabResultForm from '../components/LabResultForm';
@@ -24,7 +23,7 @@ import VialDoodle from '../components/VialDoodle';
 import CalibrationPlot from '../components/CalibrationPlot';
 import { HormoneLevelAdvisoryLine } from '../components/DoseAdvisory';
 import { fill } from '../utils/regimenText';
-import { labDetailsText, labVsModelPct, sinceDoseLabel } from '../utils/labReport';
+import { labDetailsText, labVsModelPct, reconstructedModelHistory, sinceDoseLabel } from '../utils/labReport';
 import { useHRTMode } from '../contexts/HRTModeContext';
 import { copyText } from '../utils/clipboard';
 import { clinicalUnit } from '../utils/clinicalUnit';
@@ -126,15 +125,7 @@ const Lab: React.FC<LabProps> = ({
         return m;
     }, [calibration.points]);
 
-    const firstReconstructedModelTimeH = useMemo(() => {
-        const first = { E2: Infinity, T: Infinity };
-        for (const event of events) {
-            if (!event.reconstructedBatchId) continue;
-            if (hasDefaultHormoneDose(event, 'E2')) first.E2 = Math.min(first.E2, event.timeH);
-            else if (hasDefaultHormoneDose(event, 'T')) first.T = Math.min(first.T, event.timeH);
-        }
-        return first;
-    }, [events]);
+    const modelIncludesReconstructedHistory = useMemo(() => reconstructedModelHistory(events), [events]);
 
     const hasCal = modelReady && calibration.points.length > 0;
     const hormoneAdvisory = useMemo(() => getHormoneLevelAdvisory(labResults), [labResults]);
@@ -281,9 +272,7 @@ const Lab: React.FC<LabProps> = ({
                                 const pct = cmp?.pct ?? 0;
                                 const timing = labDoseContext(res, events);
                                 const hasReconstructedModelHistory =
-                                    modelReady &&
-                                    cmp !== null &&
-                                    firstReconstructedModelTimeH[isT ? 'T' : 'E2'] <= res.timeH;
+                                    modelReady && cmp !== null && modelIncludesReconstructedHistory(res);
                                 return (
                                     <div
                                         key={res.id}

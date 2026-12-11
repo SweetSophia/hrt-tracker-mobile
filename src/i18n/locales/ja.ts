@@ -233,8 +233,8 @@ export const JA = {
         '最近の削除があるため、この件数は安全に元に戻せません。日付の範囲を短くしてください。',
     'history.past.error_removal_conflict':
         '履歴に、このパッチを先にはがした記録があります。別の日時を指定する前に、その記録を確認してください。',
-    'history.past.removal_review_changed':
-        '履歴またはタイムゾーンが変わりました。パッチをはがした日時をもう一度確認してください。',
+    'history.past.choices_review_changed':
+        '以下の投薬に対する選択がリセットされました。保存する前に、もう一度確認してください。',
     'history.past.model_context': 'モデルとの比較には、後から追加した投薬履歴が含まれます。',
     'history.past.patch_reassignment':
         'このままでは、記録済みの取り外しが別のパッチに対応します。追加するパッチをはがした日時を指定するか、その貼付を除外してください。',

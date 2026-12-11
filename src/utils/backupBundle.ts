@@ -1628,6 +1628,18 @@ type CategoryMergeResult =
     | { plan: CategoryMergePlan; blocked?: undefined; conflicts: string[] }
     | { plan?: undefined; blocked: string; conflicts: string[] };
 
+/** Older backups can omit provenance from an otherwise valid copy of the dose. */
+const withReconstructedBatchId = (record: object, other: object): object => {
+    if (
+        'reconstructedBatchId' in other &&
+        isReconstructedBatchId(other.reconstructedBatchId) &&
+        (!('reconstructedBatchId' in record) || !isReconstructedBatchId(record.reconstructedBatchId))
+    ) {
+        return { ...record, reconstructedBatchId: other.reconstructedBatchId };
+    }
+    return record;
+};
+
 /**
  * Plan a record-array merge for one mode/category. Local tombstones are
  * authoritative when they are at least as new as the incoming record; an older
@@ -1665,6 +1677,7 @@ const planCategoryMerge = (
     merged.forEach((record, index) => {
         if (isObject(record) && typeof record.id === 'string') mergedIndexById.set(record.id, index);
     });
+    const restoredEvents = new Map<unknown, object>();
 
     const clearedTombstoneIds: string[] = [];
     const conflicts: string[] = [];
@@ -1729,24 +1742,30 @@ const planCategoryMerge = (
                 conflicts: [],
             };
         }
-        if (incomingStamp > localStamp) {
+        const incomingWithBatch = category === 'events' ? withReconstructedBatchId(record, existing) : record;
+        const localWithBatch = category === 'events' ? withReconstructedBatchId(existing, record) : existing;
+        if (incomingStamp === localStamp && canonical(incomingWithBatch) !== canonical(localWithBatch)) {
+            return {
+                blocked: `${path}: id ${record.id} has equal updatedAt but different content`,
+                conflicts: [],
+            };
+        }
+
+        const incomingWins = incomingStamp > localStamp;
+        const winner = incomingWins ? record : existing;
+        const withBatch = incomingWins ? incomingWithBatch : localWithBatch;
+        // Check linked removals against the original winning records before adding provenance.
+        if (withBatch !== winner) restoredEvents.set(winner, withBatch);
+        if (incomingWins) {
             const index = mergedIndexById.get(record.id);
             if (index !== undefined) merged[index] = record;
             else {
                 merged.push(record);
                 mergedIndexById.set(record.id, merged.length - 1);
             }
-            updated++;
-        } else if (incomingStamp < localStamp) {
-            skipped++;
-        } else if (canonical(record) === canonical(existing)) {
-            skipped++;
-        } else {
-            return {
-                blocked: `${path}: id ${record.id} has equal updatedAt but different content`,
-                conflicts: [],
-            };
         }
+        if (incomingWins || withBatch !== winner) updated++;
+        else skipped++;
     }
 
     if (category === 'events') {
@@ -1762,7 +1781,16 @@ const planCategoryMerge = (
             };
         }
     }
-    return { plan: { merged, added, updated, skipped, clearedTombstoneIds }, conflicts };
+    return {
+        plan: {
+            merged: restoredEvents.size ? merged.map(record => restoredEvents.get(record) ?? record) : merged,
+            added,
+            updated,
+            skipped,
+            clearedTombstoneIds,
+        },
+        conflicts,
+    };
 };
 
 interface ModeReconcileResult {

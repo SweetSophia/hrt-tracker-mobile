@@ -1,5 +1,5 @@
 import { DOSE_MG_MAX, EVENT_TIME_H_MAX, EVENT_TIME_H_MIN } from '../domain/constants';
-import { patchRemovalPairs } from '../domain/shared/patch';
+import { comparePatchApplicationsByContent, patchRemovalPairs } from '../domain/shared/patch';
 import { Ester, ExtraKey, Route, type DoseEvent } from '../domain/types';
 import {
     followingPlanDay,
@@ -89,8 +89,8 @@ const minuteKey = (dose: HistoricalDose, timeMs: number) => `${doseIdentity(dose
 const dayKey = (dose: HistoricalDose, timeMs: number) => `${doseIdentity(dose)}:${localPlanDay(timeMs)}`;
 const eventTimeMs = (event: DoseEvent) => Math.round(event.timeH * HOUR_MS);
 
-function groupBy<T>(items: readonly T[], keyOf: (item: T) => string): Map<string, T[]> {
-    const groups = new Map<string, T[]>();
+function groupBy<T, K>(items: readonly T[], keyOf: (item: T) => K): Map<K, T[]> {
+    const groups = new Map<K, T[]>();
     for (const item of items) {
         const key = keyOf(item);
         const group = groups.get(key);
@@ -147,19 +147,29 @@ function matchExisting(rows: HistoricalDoseRow[], events: readonly DoseEvent[]) 
     }
 }
 
-function matchDraft(rows: HistoricalDoseRow[]) {
-    const proposals = new Map<string, Set<string>>();
+function collapseDraftDuplicates(rows: readonly HistoricalDoseRow[]): HistoricalDoseRow[] {
+    const proposals = new Set<string>();
+    const distinct: HistoricalDoseRow[] = [];
     for (const row of rows) {
-        // Existing duplicates also prevent an overlapping period from proposing the same dose again.
-        if (row.status === 'future' || row.status === 'omitted') continue;
-        const key = minuteKey(row.dose, row.timeMs);
+        if (row.status !== 'ready') continue;
         // A spring-forward gap can map two distinct requested clocks to one minute.
-        const slotAndAmount = `${row.slot}:${amountIdentity(row.dose)}`;
-        const prior = proposals.get(key);
-        if (prior?.has(slotAndAmount)) row.status = 'duplicate';
-        else if (prior && row.status === 'ready') row.status = 'conflict';
-        if (prior) prior.add(slotAndAmount);
-        else proposals.set(key, new Set([slotAndAmount]));
+        const key = `${doseIdentity(row.dose)}:${row.slot}:${amountIdentity(row.dose)}`;
+        if (proposals.has(key)) {
+            row.status = 'duplicate';
+            continue;
+        }
+        proposals.add(key);
+        distinct.push(row);
+    }
+    return distinct;
+}
+
+function matchDraft(rows: readonly HistoricalDoseRow[]) {
+    const minutes = new Set<string>();
+    for (const row of rows) {
+        const key = minuteKey(row.dose, row.timeMs);
+        if (minutes.has(key) && row.status === 'ready') row.status = 'conflict';
+        minutes.add(key);
     }
 }
 
@@ -188,6 +198,34 @@ export function recordsFromHistoricalRows(rows: readonly HistoricalDoseRow[], ne
     return records;
 }
 
+function hasAmbiguousHistoricalPatchPair(
+    events: readonly DoseEvent[],
+    added: readonly DoseEvent[],
+    pairs: ReadonlyMap<DoseEvent, DoseEvent>,
+): boolean {
+    const proposals = added.filter(event => event.route === Route.patchApply);
+    const proposed = new Set(proposals);
+    const proposalsByTime = groupBy(proposals, event => event.timeH);
+    const applicationsByTime = groupBy(
+        events.filter(event => event.route === Route.patchApply && proposalsByTime.has(event.timeH)),
+        event => event.timeH,
+    );
+    const closed = new Set<DoseEvent>();
+    for (const [removal, application] of pairs) {
+        closed.add(application);
+        if (removal.patchApplicationId !== undefined) continue;
+        // An open application with equal priority could win this removal under a different saved ID.
+        const candidates = proposed.has(application) ? applicationsByTime : proposalsByTime;
+        if (
+            candidates
+                .get(application.timeH)
+                ?.some(other => !closed.has(other) && comparePatchApplicationsByContent(application, other) === 0)
+        )
+            return true;
+    }
+    return false;
+}
+
 /** Check the proposed and existing removal links with the same pairing the model uses. */
 export function historicalPatchConflict(
     existing: readonly DoseEvent[],
@@ -196,7 +234,9 @@ export function historicalPatchConflict(
     if (!added.some(event => event.route === Route.patchApply || event.route === Route.patchRemove)) return;
     const removals = added.filter(event => event.route === Route.patchRemove);
     if (!removals.length && !existing.some(event => event.route === Route.patchRemove)) return;
-    const pairs = patchRemovalPairs([...existing, ...added]);
+    const events = [...existing, ...added];
+    const pairs = patchRemovalPairs(events);
+    if (hasAmbiguousHistoricalPatchPair(events, added, pairs)) return 'patch_reassignment';
     if (removals.some(removal => pairs.get(removal)?.id !== removal.patchApplicationId)) return 'removal_conflict';
     for (const [removal, application] of patchRemovalPairs([...existing])) {
         if (pairs.get(removal) !== application) return 'patch_reassignment';
@@ -268,8 +308,12 @@ export function buildHistoricalDosePreview(
     }
 
     rows.sort((a, b) => a.timeMs - b.timeMs || a.slot.localeCompare(b.slot));
-    matchExisting(rows, existing);
-    matchDraft(rows);
+    const distinct = collapseDraftDuplicates(rows);
+    matchExisting(
+        distinct,
+        existing.filter(event => eventTimeMs(event) <= reviewedAtMs),
+    );
+    matchDraft(distinct);
     let removals = 0;
     for (const row of rows) {
         if (row.status === 'conflict' && choices.allowConflicts?.has(row.key)) row.status = 'ready';

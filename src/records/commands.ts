@@ -279,7 +279,18 @@ export function planLegacyImport(
 }
 
 /** Bind consent to both the scope and exact confirmed contents, including preferences. */
-export const reviewBinding = (context: RecordContext): string => JSON.stringify([context.scope, context.snapshots]);
+export function reviewBinding({ scope, snapshots }: RecordContext): string {
+    const contents = Object.keys(snapshots)
+        .sort()
+        .map(namespace => {
+            const { revision, entries } = snapshots[namespace];
+            const records = Object.keys(entries)
+                .sort()
+                .map(key => [key, entries[key]]);
+            return [namespace, revision, records];
+        });
+    return JSON.stringify([scope.backend, scope.owner, scope.mode, contents]);
+}
 export function assertReview(context: RecordContext, binding: string): void {
     if (reviewBinding(context) !== binding) throw new Error('Records changed; review the import again.');
 }

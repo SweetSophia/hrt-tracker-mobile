@@ -58,6 +58,39 @@ test('Undo rereads an unrelated record revision and removes only the reviewed ba
     expect(await page.evaluate(() => localStorage.getItem('hrt-weight'))).toBe('72');
 });
 
+test('one Undo retry succeeds when the first reread after a stale write fails', async ({ page }) => {
+    const wizard = await reviewDose(page);
+    await wizard.getByTestId('past-dose-save').click();
+    const undo = wizard.getByTestId('past-dose-undo');
+    await expect(undo).toBeVisible();
+    await page.evaluate(lockName => {
+        localStorage.setItem('hrt-weight', '72');
+        const locks = navigator.locks;
+        const request = locks.request;
+        let attemptedUndo = false;
+        Object.defineProperty(locks, 'request', {
+            configurable: true,
+            value(name: string, ...args: unknown[]) {
+                if (name !== lockName) return Reflect.apply(request, locks, [name, ...args]);
+                if (attemptedUndo) {
+                    Reflect.deleteProperty(locks, 'request');
+                    return Promise.reject(new Error('Synthetic reread failure'));
+                }
+                attemptedUndo = true;
+                return Reflect.apply(request, locks, [name, ...args]);
+            },
+        });
+    }, WEB_STORE_LOCK);
+
+    await undo.click();
+    await expect(wizard.getByTestId('past-dose-notice')).toContainText('Undo couldn’t be confirmed');
+    expect(await doseLog(page)).toHaveLength(1);
+    await undo.click();
+    await expect(wizard.getByRole('heading', { name: 'Past doses removed' })).toBeVisible({ timeout: 3000 });
+    expect(await doseLog(page)).toEqual([]);
+    expect(await page.evaluate(() => localStorage.getItem('hrt-weight'))).toBe('72');
+});
+
 test('a batch edited before Undo is kept after rereading the store', async ({ page }) => {
     const wizard = await reviewDose(page);
     await wizard.getByTestId('past-dose-save').click();

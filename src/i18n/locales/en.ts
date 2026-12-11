@@ -230,8 +230,8 @@ export const EN_BASE = {
         'This batch is too large to undo safely alongside recent deletions. Shorten the date range.',
     'history.past.error_removal_conflict':
         'An earlier removal in History already ends this patch. Review that entry before setting a different time.',
-    'history.past.removal_review_changed':
-        'Review the patch removal times again. History or the device time zone changed.',
+    'history.past.choices_review_changed':
+        'Earlier choices for these doses were cleared. Review them again before saving.',
     'history.past.model_context': 'The model comparison includes reconstructed dose history.',
     'history.past.patch_reassignment':
         'This batch would move a recorded removal to a different patch. Set the added patch’s known removal time or omit its application.',

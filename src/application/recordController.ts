@@ -14,6 +14,12 @@ export type RecordControllerState =
           readonly error?: unknown;
       };
 
+export class RecordRefreshRequiredError extends Error {
+    constructor() {
+        super('Refresh records before trying again.');
+    }
+}
+
 /** Return true when recovery changed external state that consumers must reconcile. */
 type RecoverRecordCommit = (confirmed: RecordContext) => Promise<boolean | void>;
 export type BeforeRecordCommit = (context: RecordContext) => Promise<RecoverRecordCommit | void>;
@@ -231,7 +237,7 @@ export class RecordController {
         return this.enqueue(async () => {
             let recover: RecoverRecordCommit | void = undefined;
             try {
-                if (session.needsRefresh) throw new Error('Refresh records before trying again.');
+                if (session.needsRefresh) throw new RecordRefreshRequiredError();
                 const context = { scope: session.scope, snapshots: session.snapshots };
                 const plan = operation(context);
                 const changes = checkedChanges(session, plan.changes);

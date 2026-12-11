@@ -27,6 +27,7 @@ const EXTRA_KEYS = [
     'export.col.date',
     'export.col.item',
     'export.col.unit',
+    'history.past.reconstructed',
     'lab.assay',
     'mode.transfem',
     'mode.transmasc',

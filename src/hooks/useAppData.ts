@@ -29,7 +29,7 @@ import { useAppModel } from './useAppModel';
 import { useTranslation } from '../contexts/LanguageContext';
 import { useHRTMode } from '../contexts/HRTModeContext';
 import { useRecordController } from '../contexts/RecordsContext';
-import type { BeforeRecordCommit } from '../application/recordController';
+import { RecordRefreshRequiredError, type BeforeRecordCommit } from '../application/recordController';
 import { StaleRevisionError } from '../platform/contracts';
 import { getAndroidDoseReminders } from '../platform/capacitor/doseReminders';
 import { recordNamespace } from '../records/scope';
@@ -340,7 +340,7 @@ export const useAppData = (showDialog: ShowDialog, { withPrediction = false }: {
     const deleteEvents = (ids: string[]) => edit({ kind: 'events', action: 'delete', ids });
     const writeHistoricalDoses = async (
         operation: RecordOperation<void>,
-        retryStale = true,
+        canRetry = true,
     ): Promise<'saved' | 'changed' | 'failed'> => {
         try {
             return (await dispatch(operation)).active ? 'saved' : 'changed';
@@ -353,7 +353,7 @@ export const useAppData = (showDialog: ShowDialog, { withPrediction = false }: {
                 return 'failed';
             }
             // Revalidate the same batch against the reread before deciding it changed.
-            return retryStale && error instanceof StaleRevisionError
+            return canRetry && (error instanceof StaleRevisionError || error instanceof RecordRefreshRequiredError)
                 ? writeHistoricalDoses(operation, false)
                 : 'failed';
         }

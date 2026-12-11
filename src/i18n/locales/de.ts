@@ -236,8 +236,8 @@ export const DE = {
         'Nach den letzten Löschungen lassen sich so viele Einträge nicht sicher rückgängig machen. Kürze den Zeitraum.',
     'history.past.error_removal_conflict':
         'Im Verlauf steht bereits, dass dieses Pflaster früher abgenommen wurde. Prüfe den Eintrag, bevor du eine andere Uhrzeit angibst.',
-    'history.past.removal_review_changed':
-        'Der Verlauf oder die Zeitzone hat sich geändert. Prüfe die Zeiten zum Abnehmen der Pflaster erneut.',
+    'history.past.choices_review_changed':
+        'Die Auswahl für diese Einträge wurde zurückgesetzt. Prüfe sie vor dem Speichern erneut.',
     'history.past.model_context': 'Der Modellvergleich berücksichtigt den nachgetragenen Einnahmeverlauf.',
     'history.past.patch_reassignment':
         'Ein vorhandener Abnahmezeitpunkt würde einem anderen Pflaster zugeordnet. Gib an, wann das nachgetragene Pflaster abgenommen wurde, oder überspringe die Anwendung.',

@@ -239,8 +239,8 @@ export const TR = {
         'Yakın zamanda silinen kayıtlar nedeniyle bu kadar dozu güvenle geri almak mümkün değil. Tarih aralığını kısaltın.',
     'history.past.error_removal_conflict':
         'Geçmişte bu bandın daha önce çıkarıldığı kayıtlı. Başka bir zaman seçmeden önce bu kaydı kontrol edin.',
-    'history.past.removal_review_changed':
-        'Geçmiş veya cihazın saat dilimi değişti. Bantların çıkarılma zamanlarını yeniden kontrol edin.',
+    'history.past.choices_review_changed':
+        'Bu dozlar için önceki seçimler sıfırlandı. Kaydetmeden önce bunları yeniden kontrol edin.',
     'history.past.model_context': 'Model karşılaştırması geçmişe dönük eklenen dozları da içerir.',
     'history.past.patch_reassignment':
         'Bu dozları eklemek, mevcut bir çıkarma kaydını başka bir banda bağlar. Eklediğiniz bandın bilinen çıkarılma zamanını girin veya o uygulamayı atlayın.',

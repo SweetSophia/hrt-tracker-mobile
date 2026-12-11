@@ -27,6 +27,17 @@ export function _plannedWearH(e: DoseEvent): number | null {
     return typeof planned === 'number' && Number.isFinite(planned) && planned > 0 ? planned : null;
 }
 
+export function comparePatchApplicationsByContent(a: DoseEvent, b: DoseEvent): number {
+    return (
+        a.timeH - b.timeH ||
+        (_plannedWearH(a) ?? Infinity) - (_plannedWearH(b) ?? Infinity) ||
+        a.doseMG - b.doseMG ||
+        (Number(a.extras?.[ExtraKey.releaseRateUGPerDay]) || 0) -
+            (Number(b.extras?.[ExtraKey.releaseRateUGPerDay]) || 0) ||
+        String(a.ester).localeCompare(String(b.ester))
+    );
+}
+
 /** Replay both recorded and proposed removals in time order. */
 function matchPatches(
     recorded: DoseEvent[],
@@ -39,16 +50,7 @@ function matchPatches(
     const newApplications = new Set(requests.map(request => request.application));
     const applies = recordedApplies
         .concat([...newApplications])
-        .sort(
-            (a, b) =>
-                a.timeH - b.timeH ||
-                (_plannedWearH(a) ?? Infinity) - (_plannedWearH(b) ?? Infinity) ||
-                a.doseMG - b.doseMG ||
-                (Number(a.extras?.[ExtraKey.releaseRateUGPerDay]) || 0) -
-                    (Number(b.extras?.[ExtraKey.releaseRateUGPerDay]) || 0) ||
-                String(a.ester).localeCompare(String(b.ester)) ||
-                String(a.id).localeCompare(String(b.id)),
-        );
+        .sort((a, b) => comparePatchApplicationsByContent(a, b) || String(a.id).localeCompare(String(b.id)));
     // Some legacy imports repeat IDs. Untargeted removals still use the original time/content ordering.
     const byId = new Map<string, DoseEvent | null>();
     for (const apply of applies) byId.set(apply.id, byId.has(apply.id) ? null : apply);
@@ -113,11 +115,14 @@ function matchPatches(
             });
             // At minute precision a change may share the old patch's time. Only a previously
             // saved application can be that old patch. Unlinked manual removals still require one hour.
-            const fits = (a: DoseEvent) =>
-                (hormone === null || _patchHormone(a) === hormone) &&
-                (replacing
-                    ? a.timeH < removal.timeH || !newApplications.has(a)
-                    : a.timeH <= removal.timeH - PATCH_MIN_WEAR_H);
+            const fits = (a: DoseEvent) => {
+                if (hormone !== null && _patchHormone(a) !== hormone) return false;
+                if (!replacing) return a.timeH <= removal.timeH - PATCH_MIN_WEAR_H;
+                if (a.timeH === removal.timeH && newApplications.has(a)) return false;
+                // Automatic replacement must leave completed reconstructions alone.
+                const wear = a.reconstructedBatchId ? _plannedWearH(a) : null;
+                return wear === null || removal.timeH < a.timeH + wear;
+            };
             matched = open.find(fits);
             if (!matched) {
                 // Outside the normal grace window only the newest prior application can qualify for late removal.
@@ -168,7 +173,7 @@ export function patchRemovalTimes(events: DoseEvent[]): Map<DoseEvent, number> {
     return recordedPairs(events).times;
 }
 
-/** Removal record to the application it actually closed, for History. */
+/** Removal record to the application it actually closed, in pairing order. */
 export function patchRemovalPairs(events: DoseEvent[]): ReadonlyMap<DoseEvent, DoseEvent> {
     return recordedPairs(events).applications;
 }

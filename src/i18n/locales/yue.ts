@@ -265,7 +265,7 @@ export const YUE = {
     'history.past.error_undo_limit': '最近有刪除紀錄，呢批用藥太多，無法安全撤銷。試下縮短日期範圍。',
     'history.past.error_removal_conflict':
         '用藥紀錄入面已經有呢塊貼片較早除低嘅時間。設定另一個時間前，先睇吓嗰條紀錄。',
-    'history.past.removal_review_changed': '用藥紀錄或者裝置時區變咗。請再核對除貼片嘅時間。',
+    'history.past.choices_review_changed': '以下用藥之前嘅選擇已經重設。儲存之前請再核對一次。',
     'history.past.model_context': '模型對照有計埋補錄嘅用藥紀錄。',
     'history.past.patch_reassignment':
         '補錄呢批用藥會將原有嘅除貼片紀錄配對去另一塊貼片。請填寫補錄嗰塊貼片實際除低嘅時間，或者跳過嗰次貼敷。',

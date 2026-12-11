@@ -217,7 +217,7 @@ export const ZH_TW = {
     'history.past.error_history_limit': '這批用藥會超過備份的筆數上限。請縮短日期範圍。',
     'history.past.error_undo_limit': '受近期刪除的紀錄影響，這批用藥筆數太多，無法安全復原。請縮短日期範圍。',
     'history.past.error_removal_conflict': '用藥紀錄已有這片貼片較早取下的紀錄。設定其他時間前，請先核對該筆紀錄。',
-    'history.past.removal_review_changed': '用藥紀錄或裝置時區已變更。請重新核對取下貼片的時間。',
+    'history.past.choices_review_changed': '以下用藥的選擇已重設。儲存前請再核對一次。',
     'history.past.model_context': '模型與檢驗結果的比較包含補錄的用藥紀錄。',
     'history.past.patch_reassignment':
         '這批補錄會改變現有取下紀錄所對應的貼片。請填寫補錄貼片實際取下的時間，或略過該次貼用。',

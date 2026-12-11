@@ -156,6 +156,27 @@ it('rereads an uncertain historical save in the active scope before retrying', a
     expect(readRecordState(context()).events).toHaveLength(2);
 });
 
+it('keeps a historical review valid when a browser reread reorders snapshot keys', async () => {
+    const { controller, context } = await start();
+    await controller.dispatch(c => planEdit(c, { kind: 'events', action: 'add', records: [event] }, now));
+    await controller.dispatch(c => planEdit(c, { kind: 'scalar', key: 'weight', value: 72 }, now + 1));
+    const before = context().snapshots[recordNamespace(scope)];
+    const review = reviewHistoricalDoses(context(), [historicalPeriod], {}, now + 1);
+    let next = 0;
+    const batch = prepareHistoricalBatch(review, () => `historical-${++next}`, now + 2);
+
+    await controller.rereadActive();
+    const after = context().snapshots[recordNamespace(scope)];
+    expect(after).toEqual(before);
+    expect(Object.keys(after.entries)).not.toEqual(Object.keys(before.entries));
+
+    await controller.dispatch(c => planHistoricalBatch(c, batch, now + 2));
+    expect(readRecordState(context()).events.map(dose => dose.id)).toEqual([
+        event.id,
+        ...batch.records.map(dose => dose.id),
+    ]);
+});
+
 it('requires a new historical preview when the log changed before saving', async () => {
     const { controller, context } = await start();
     const review = reviewHistoricalDoses(context(), [historicalPeriod], {}, now);

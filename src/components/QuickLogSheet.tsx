@@ -1,15 +1,29 @@
-import React, { useId, useLayoutEffect, useRef, useState } from 'react';
+import React, { Suspense, useId, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal, flushSync } from 'react-dom';
 import { DoseEvent } from '../../logic';
 import { appBackOwners, BACK_PRIORITY } from '../application/backNavigation';
 import { acquireOverlayHistory } from '../hooks/navHistory';
 import { useLauncherShortcutBlocker } from '../hooks/useLauncherShortcut';
-import { NativeBackScope } from '../hooks/useNativeBackOwner';
+import { NativeBackScope, useNativeBackOwner } from '../hooks/useNativeBackOwner';
+import { lazyWithRetry } from '../utils/lazyWithRetry';
 import { Close } from './icons';
-import DoseForm, { type DoseTemplate } from './DoseForm';
+import type { DoseTemplate } from './DoseForm';
 import type { QuickDose } from './dose_form/QuickDoseButtons';
 import { useTranslation } from '../contexts/LanguageContext';
-import PastDoseWizard, { type PastDoseActions } from './PastDoseWizard';
+import type { PastDoseActions } from './PastDoseWizard';
+
+const DoseForm = lazyWithRetry(() => import('./DoseForm'), 'DoseForm');
+const PastDoseWizard = lazyWithRetry(() => import('./PastDoseWizard'), 'PastDoseWizard');
+
+function LoadingDoseFields({ onCancel }: { onCancel: () => void }) {
+    const { t } = useTranslation();
+    useNativeBackOwner(onCancel, true, BACK_PRIORITY.input);
+    return (
+        <p role="status" className="field-hint">
+            {t('common.loading')}
+        </p>
+    );
+}
 
 interface QuickLogSheetProps {
     children: React.ReactNode;
@@ -280,46 +294,50 @@ const QuickLogSheet: React.FC<QuickLogSheetProps> = ({
                 {!startsWithPastDoses && (
                     <div hidden={showPastDoses}>
                         <NativeBackScope active={!showPastDoses} modal>
-                            <DoseForm
-                                eventToEdit={null}
-                                onSave={async (ev, replacePreviousPatch) => {
-                                    setCommitBusy(true);
-                                    try {
-                                        const saved = await onSave(ev, replacePreviousPatch);
-                                        if (saved && dialogRef.current?.hasAttribute('open')) onClose();
-                                        return saved;
-                                    } finally {
-                                        setCommitBusy(false);
-                                    }
-                                }}
-                                onCancel={cancel}
-                                onDelete={async () => false}
-                                templates={templates}
-                                onSaveTemplate={onSaveTemplate}
-                                onDeleteTemplate={onDeleteTemplate}
-                                isInline
-                                hideHeader
-                                onDraftPresenceChange={setHasDraft}
-                                quickDoses={quickDoses}
-                                onAddQuickDose={onAddQuickDose}
-                                onDeleteQuickDose={onDeleteQuickDose}
-                                events={events}
-                                onAddPastDoses={trigger => {
-                                    pastDoseTrigger.current = trigger;
-                                    setShowPastDoses(true);
-                                }}
-                            />
+                            <Suspense fallback={<LoadingDoseFields onCancel={cancel} />}>
+                                <DoseForm
+                                    eventToEdit={null}
+                                    onSave={async (ev, replacePreviousPatch) => {
+                                        setCommitBusy(true);
+                                        try {
+                                            const saved = await onSave(ev, replacePreviousPatch);
+                                            if (saved && dialogRef.current?.hasAttribute('open')) onClose();
+                                            return saved;
+                                        } finally {
+                                            setCommitBusy(false);
+                                        }
+                                    }}
+                                    onCancel={cancel}
+                                    onDelete={async () => false}
+                                    templates={templates}
+                                    onSaveTemplate={onSaveTemplate}
+                                    onDeleteTemplate={onDeleteTemplate}
+                                    isInline
+                                    hideHeader
+                                    onDraftPresenceChange={setHasDraft}
+                                    quickDoses={quickDoses}
+                                    onAddQuickDose={onAddQuickDose}
+                                    onDeleteQuickDose={onDeleteQuickDose}
+                                    events={events}
+                                    onAddPastDoses={trigger => {
+                                        pastDoseTrigger.current = trigger;
+                                        setShowPastDoses(true);
+                                    }}
+                                />
+                            </Suspense>
                         </NativeBackScope>
                     </div>
                 )}
                 {showPastDoses && (
                     <NativeBackScope active modal>
-                        <PastDoseWizard
-                            actions={pastDoseActions}
-                            onCancel={cancel}
-                            onOpenHistory={onOpenPastDoseHistory}
-                            onBusyChange={setCommitBusy}
-                        />
+                        <Suspense fallback={<LoadingDoseFields onCancel={cancel} />}>
+                            <PastDoseWizard
+                                actions={pastDoseActions}
+                                onCancel={cancel}
+                                onOpenHistory={onOpenPastDoseHistory}
+                                onBusyChange={setCommitBusy}
+                            />
+                        </Suspense>
                     </NativeBackScope>
                 )}
             </div>

@@ -94,6 +94,23 @@ describe('historical dose preview', () => {
         expect(confirmed.status).toBe('ready');
     });
 
+    it('matches each overlapping slot once before assigning nearby logged doses', () => {
+        const draft = period({ clockTimes: ['08:00', '10:00'] });
+        const overlap = period({ id: 'overlap' });
+        const logged = ['08:10', '08:50'].map(clock => ({
+            ...oral,
+            id: clock,
+            timeH: Date.parse(`2024-07-01T${clock}:00Z`) / HOUR_MS,
+        }));
+        const preview = rows(buildHistoricalDosePreview([draft, overlap], logged, reviewedAt));
+
+        expect(preview.map(row => [row.key, row.status, row.existing?.id])).toEqual([
+            ['daily:2024-07-01T08:00', 'conflict', '08:10'],
+            ['overlap:2024-07-01T08:00', 'duplicate', undefined],
+            ['daily:2024-07-01T10:00', 'conflict', '08:50'],
+        ]);
+    });
+
     it('requires confirmation for a different amount in an already logged minute regardless of period order', () => {
         const logged = { ...oral, id: 'existing', timeH: Date.parse('2024-07-01T08:00:00Z') / HOUR_MS };
         for (const [exactId, otherId] of [
@@ -138,6 +155,17 @@ describe('historical dose preview', () => {
         expect(rows(buildHistoricalDosePreview([draft], [], reviewedAt)).map(r => r.status)).toEqual([
             'ready',
             'future',
+        ]);
+    });
+
+    it('does not match historical proposals to doses logged after review time', () => {
+        const draft = period({ startsOn: '2024-07-08', throughOn: '2024-07-08', clockTimes: ['08:00', '20:00'] });
+        const future = { ...oral, id: 'evening', timeH: Date.parse('2024-07-08T20:00:00Z') / HOUR_MS };
+        const preview = rows(buildHistoricalDosePreview([draft], [future], reviewedAt));
+
+        expect(preview.map(row => [row.status, row.existing?.id])).toEqual([
+            ['ready', undefined],
+            ['future', undefined],
         ]);
     });
 
@@ -211,6 +239,11 @@ describe('historical dose preview', () => {
         };
         const recorded = [application, removal];
         expect(buildHistoricalDosePreview([draft], recorded, reviewedAt)).toMatchObject({
+            ok: true,
+            reassignsPatchRemoval: true,
+        });
+        const beforeRemoval = Date.parse('2024-07-08T07:00:00Z');
+        expect(buildHistoricalDosePreview([draft], recorded, beforeRemoval)).toMatchObject({
             ok: true,
             reassignsPatchRemoval: true,
         });

@@ -230,8 +230,8 @@ export const KO = {
         '최근 삭제된 기록이 있어 이 투약을 모두 안전하게 되돌릴 수 없습니다. 날짜 범위를 줄여 주세요.',
     'history.past.error_removal_conflict':
         '기록에 이 패치를 더 일찍 제거한 시각이 있습니다. 다른 시각을 지정하기 전에 그 기록을 확인하세요.',
-    'history.past.removal_review_changed':
-        '투약 기록이나 기기 시간대가 변경되었습니다. 패치 제거 시각을 다시 확인하세요.',
+    'history.past.choices_review_changed':
+        '아래 투약 기록에 대한 이전 선택이 초기화되었습니다. 저장하기 전에 다시 확인하세요.',
     'history.past.model_context': '모델 비교에는 나중에 추가한 투약 기록이 포함됩니다.',
     'history.past.patch_reassignment':
         '이 기록을 추가하면 기존 제거 기록이 다른 패치에 연결됩니다. 추가할 패치의 실제 제거 시각을 입력하거나 해당 부착 기록을 제외하세요.',

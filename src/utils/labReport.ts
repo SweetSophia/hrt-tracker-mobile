@@ -7,6 +7,7 @@ import {
     labInModelUnit,
     rawModelAtLab,
 } from '../../logic';
+import { hasDefaultHormoneDose } from '../domain/dispatch';
 import { fill } from './regimenText';
 import { formatRecordSummary } from './recordDecimal';
 
@@ -23,7 +24,19 @@ export const sinceDoseLabel = (hours: number, t: T, locale?: string) =>
 /** Lab vs model in percent: +29 is the lab 29% above the model. */
 export const labVsModelPct = (lab: number, model: number) => Math.round((lab / model - 1) * 100);
 
+/** Determine which draws can include reconstructed history in their modeled hormone. */
+export function reconstructedModelHistory(events: readonly DoseEvent[]): (lab: LabResult) => boolean {
+    const first = { E2: Infinity, T: Infinity };
+    for (const event of events) {
+        if (!event.reconstructedBatchId) continue;
+        if (hasDefaultHormoneDose(event, 'E2')) first.E2 = Math.min(first.E2, event.timeH);
+        else if (hasDefaultHormoneDose(event, 'T')) first.T = Math.min(first.T, event.timeH);
+    }
+    return lab => first[isT_LabUnit(lab.unit) ? 'T' : 'E2'] <= lab.timeH;
+}
+
 const pad2 = (n: number) => String(n).padStart(2, '0');
+const yesNo = (value: boolean) => (value ? 'yes' : 'no');
 const localStamp = (timeH: number) => {
     const d = new Date(timeH * 3600000);
     const off = -d.getTimezoneOffset();
@@ -41,6 +54,7 @@ const ASSAY_TEXT = { lcms: 'LC-MS/MS', immuno: 'immunoassay', chemi: 'chemilumin
  * a spreadsheet or a GitHub issue and reads the same to whoever collects it
  * (issue #22 needs exactly these for sublingual). Only what the person
  * logged and what the app worked out from it: no account, no name.
+ * The last two columns flag reconstructed history for each available input.
  */
 export function labDetailsText(labs: LabResult[], events: DoseEvent[], sim: SimulationResult | null): string {
     const header = [
@@ -57,7 +71,10 @@ export function labDetailsText(labs: LabResult[], events: DoseEvent[], sim: Simu
         'model before calibration',
         'model unit',
         'lab vs model',
+        'last dose reconstructed',
+        'model includes reconstructed history',
     ];
+    const modelIncludesReconstructedHistory = reconstructedModelHistory(events);
     const rows = labs
         .slice()
         .sort((a, b) => a.timeH - b.timeH)
@@ -80,6 +97,8 @@ export function labDetailsText(labs: LabResult[], events: DoseEvent[], sim: Simu
                 model != null ? (isT ? String(Math.round(model)) : trim1(model)) : '',
                 isT ? 'ng/dL' : 'pg/mL',
                 pct != null ? `${pct > 0 ? '+' : ''}${pct}%` : '',
+                ctx ? yesNo(!!ctx.event.reconstructedBatchId) : '',
+                model != null ? yesNo(modelIncludesReconstructedHistory(lab)) : '',
             ];
         });
     return [header, ...rows].map(r => r.join('\t')).join('\n');

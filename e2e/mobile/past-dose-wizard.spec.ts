@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
+import { WEB_STORE_LOCK } from '../../src/platform/web/recordStore';
 import { baseStorage, seedStorage, type DoseEventFixture } from '../helpers';
 
 test.use({ viewport: { width: 360, height: 760 }, timezoneId: 'UTC' });
@@ -19,10 +20,28 @@ async function selectRoute(wizard: Locator, route: string) {
     await wizard.getByRole('option', { name: route, exact: true }).click();
 }
 
-async function enterOralSchedule(wizard: Locator) {
+async function enterOralSchedule(wizard: Locator, amount = '1') {
     await selectRoute(wizard, 'Oral');
-    await wizard.getByRole('textbox', { name: 'Dose (mg)', exact: true }).fill('1');
+    await wizard.getByRole('textbox', { name: 'Dose (mg)', exact: true }).fill(amount);
     await wizard.getByRole('button', { name: 'Next', exact: true }).click();
+}
+
+async function enterPatchSchedule(wizard: Locator) {
+    await selectRoute(wizard, 'Patch apply');
+    await wizard.getByRole('textbox', { name: 'Rate (µg/day)' }).fill('50');
+    await wizard.getByRole('textbox', { name: 'Wear duration (days)' }).fill('3');
+    await wizard.getByRole('button', { name: 'Next', exact: true }).click();
+}
+
+function occurrence(wizard: Locator, slot: string) {
+    return wizard.getByTestId('past-dose-row').and(wizard.locator(`[data-slot="${slot}"]`));
+}
+
+async function setReviewedRemoval(wizard: Locator, slot: string, day: string) {
+    await occurrence(wizard, slot).getByTestId('past-dose-set-removal').click();
+    const picker = wizard.getByTestId('past-dose-removal-picker');
+    await picker.getByRole('button', { name: day, exact: true }).click();
+    await picker.getByTestId('past-dose-apply-removal').click();
 }
 
 async function setPeriod(wizard: Locator, first: string, last: string, time: string) {
@@ -45,6 +64,38 @@ test('Quick Log returns to the original draft and focus after dismissing the wiz
     await page.keyboard.press('Escape');
     await expect(amount).toHaveValue('2.25');
     await expect(launch).toBeFocused();
+});
+
+test('Quick Log locks the past-dose launcher during a pending dose write', async ({ context, page }) => {
+    await seedStorage(context, baseStorage());
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Quick log dose', exact: true }).click();
+    const form = page.getByRole('dialog', { name: 'Add dose', exact: true });
+    await selectRoute(form, 'Oral');
+    await form.getByRole('textbox', { name: 'Dose (mg)', exact: true }).fill('1.25');
+    const unlock = await page.evaluateHandle(async lock => {
+        let release!: () => void;
+        const held = new Promise<void>(resolve => {
+            release = resolve;
+        });
+        await new Promise<void>(ready => {
+            void navigator.locks.request(lock, async () => {
+                ready();
+                await held;
+            });
+        });
+        return release;
+    }, WEB_STORE_LOCK);
+    try {
+        await form.getByRole('button', { name: 'Save', exact: true }).click();
+        await expect(form.getByRole('button', { name: 'Cancel', exact: true }).first()).toBeDisabled();
+        await expect(form.getByRole('button', { name: 'Add past doses', exact: true })).toBeDisabled();
+        expect(await doseLog(page)).toEqual([]);
+    } finally {
+        await unlock.evaluate(release => release());
+    }
+    await expect(form).toHaveCount(0);
+    expect(await doseLog(page)).toMatchObject([{ doseMG: 1.25 }]);
 });
 
 test('History opens the same wizard and restores the add-dose form on cancel', async ({ context, page }) => {
@@ -97,6 +148,32 @@ test('History disarms Batch add after viewing saved past doses', async ({ contex
     await batch.click();
     await expect(interval).toHaveValue('2');
     await expect(count).toHaveValue('5');
+});
+
+test('View History from global Quick Log preserves the open inline draft', async ({ context, page }) => {
+    await seedStorage(context, baseStorage());
+    await page.goto('/');
+    await page.getByRole('button', { name: 'History', exact: true }).click();
+    const main = page.getByRole('main');
+    await main.getByRole('button', { name: 'Add dose', exact: true }).first().click();
+    const amount = main.getByRole('textbox', { name: 'Dose (mg)', exact: true });
+    await amount.fill('2.25');
+
+    await page.getByRole('button', { name: 'Quick log dose', exact: true }).click();
+    await page
+        .getByRole('dialog', { name: 'Add dose', exact: true })
+        .getByRole('button', { name: 'Add past doses', exact: true })
+        .click();
+    const wizard = page.getByRole('dialog', { name: 'Add past doses', exact: true });
+    await enterOralSchedule(wizard);
+    await setPeriod(wizard, '2024-06-01', '2024-06-01', '08:00');
+    await wizard.getByTestId('past-dose-review').click();
+    await wizard.getByTestId('past-dose-save').click();
+    await wizard.getByTestId('past-dose-view-history').click();
+
+    await expect(wizard).toHaveCount(0);
+    await expect(amount).toHaveValue('2.25');
+    expect(await doseLog(page)).toMatchObject([{ doseMG: 1, timeH: hour('2024-06-01T08:00:00Z') }]);
 });
 
 test('the first-run notice can be deferred and appears once', async ({ context, page }) => {
@@ -165,6 +242,232 @@ test('reviewing a choice keeps a future dose skipped until a new review', async 
     await wizard.getByTestId('past-dose-review').click();
     await expect(ready).toHaveText('1');
     await expect(future).toHaveCount(0);
+});
+
+test('preserves omissions and removals through edits to other periods', async ({ context, page }) => {
+    await seedStorage(context, baseStorage());
+    const wizard = await openWizard(page);
+    await enterPatchSchedule(wizard);
+    await setPeriod(wizard, '2024-06-01', '2024-06-04', '08:00');
+    await wizard.getByTestId('past-dose-interval').fill('3');
+    await wizard.getByTestId('past-dose-add-period').click();
+    await enterOralSchedule(wizard);
+    await setPeriod(wizard, '2024-06-07', '2024-06-07', '08:00');
+    await wizard.getByTestId('past-dose-review').click();
+
+    await wizard.getByTestId('past-dose-occurrences').click();
+    await occurrence(wizard, '2024-06-04T08:00').getByTestId('past-dose-omit').click();
+    await setReviewedRemoval(wizard, '2024-06-01T08:00', 'Sunday, June 2, 2024');
+    await expect(wizard.getByTestId('past-dose-count-removals')).toHaveText('1');
+
+    await wizard.getByTestId('past-dose-back').click();
+    await wizard.getByTestId('past-dose-time').fill('09:00');
+    await wizard.getByTestId('past-dose-review').click();
+    await expect(wizard.getByTestId('past-dose-count-omitted')).toHaveText('1');
+    await expect(wizard.getByTestId('past-dose-count-removals')).toHaveText('1');
+
+    await wizard.getByTestId('past-dose-back').click();
+    await wizard.getByTestId('past-dose-add-period').click();
+    await enterOralSchedule(wizard);
+    await setPeriod(wizard, '2024-06-08', '2024-06-08', '08:00');
+    await wizard.getByTestId('past-dose-review').click();
+    await expect(wizard.getByTestId('past-dose-count-omitted')).toHaveText('1');
+    await expect(wizard.getByTestId('past-dose-count-removals')).toHaveText('1');
+
+    await wizard.getByTestId('past-dose-back').click();
+    await wizard.getByTestId('past-dose-remove-period').click();
+    await wizard.getByTestId('past-dose-review').click();
+    await expect(wizard.getByTestId('past-dose-count-omitted')).toHaveText('1');
+    await expect(wizard.getByTestId('past-dose-count-removals')).toHaveText('1');
+    await wizard.getByTestId('past-dose-save').click();
+    await expect(wizard.getByRole('heading', { name: 'Past doses saved' })).toBeVisible();
+    const [application, removal, oral] = await doseLog(page);
+    expect([application, removal, oral]).toMatchObject([
+        { route: 'patchApply', timeH: hour('2024-06-01T08:00:00Z') },
+        { route: 'patchRemove', timeH: hour('2024-06-02T08:00:00Z'), patchApplicationId: application.id },
+        { route: 'oral', timeH: hour('2024-06-07T09:00:00Z') },
+    ]);
+    expect(await doseLog(page)).toHaveLength(3);
+});
+
+test('a newly conflicting removal leaves other confirmed patch removals in place', async ({ context, page }) => {
+    const recorded = {
+        id: 'existing-removal',
+        route: 'patchRemove',
+        ester: 'E2',
+        doseMG: 0,
+        timeH: hour('2024-06-03T08:00:00Z'),
+        extras: {},
+    };
+    await seedStorage(context, baseStorage({ 'hrt-events': JSON.stringify([recorded]) }));
+    const wizard = await openWizard(page);
+    await enterPatchSchedule(wizard);
+    await setPeriod(wizard, '2024-06-02', '2024-06-05', '08:00');
+    await wizard.getByTestId('past-dose-interval').fill('3');
+    await wizard.getByTestId('past-dose-add-period').click();
+    await enterPatchSchedule(wizard);
+    await setPeriod(wizard, '2024-06-01', '2024-06-01', '08:00');
+    await wizard.getByTestId('past-dose-review').click();
+    await wizard.getByTestId('past-dose-occurrences').click();
+    await setReviewedRemoval(wizard, '2024-06-02T08:00', 'Tuesday, June 4, 2024');
+    await setReviewedRemoval(wizard, '2024-06-05T08:00', 'Thursday, June 6, 2024');
+    await expect(wizard.getByTestId('past-dose-count-removals')).toHaveText('2');
+
+    await wizard.getByTestId('past-dose-back').click();
+    await wizard.getByTestId('past-dose-remove-period').click();
+    await wizard.getByTestId('past-dose-review').click();
+    await expect(wizard.getByTestId('past-dose-count-removals')).toHaveText('1');
+    const discarded = wizard.getByTestId('past-dose-discarded-choices');
+    await expect(discarded.getByRole('alert')).toHaveText(
+        'Earlier choices for these doses were cleared. Review them again before saving.',
+    );
+    await expect(discarded.locator('time')).toHaveAttribute('datetime', '2024-06-02T08:00:00.000Z');
+    await wizard.getByTestId('past-dose-occurrences').click();
+    await expect(occurrence(wizard, '2024-06-05T08:00').getByTestId('past-dose-known-removal')).toBeVisible();
+});
+
+test('a schedule edit preserves only occurrences that still match', async ({ context, page }) => {
+    await seedStorage(context, baseStorage());
+    const wizard = await openWizard(page);
+    await enterOralSchedule(wizard);
+    await setPeriod(wizard, '2024-06-01', '2024-06-03', '08:00');
+    await wizard.getByTestId('past-dose-review').click();
+    await wizard.getByTestId('past-dose-occurrences').click();
+    await occurrence(wizard, '2024-06-01T08:00').getByTestId('past-dose-omit').click();
+    await occurrence(wizard, '2024-06-02T08:00').getByTestId('past-dose-omit').click();
+
+    await wizard.getByTestId('past-dose-back').click();
+    await wizard.getByTestId('past-dose-start').fill('2024-06-02');
+    await wizard.getByTestId('past-dose-review').click();
+    await wizard.getByTestId('past-dose-occurrences').click();
+    await expect(occurrence(wizard, '2024-06-02T08:00')).toHaveAttribute('data-status', 'omitted');
+    const discarded = wizard.getByTestId('past-dose-discarded-choices');
+    await expect(discarded).toContainText('Omit dose');
+    await expect(discarded.locator('time')).toHaveAttribute('datetime', '2024-06-01T08:00:00.000Z');
+
+    await wizard.getByTestId('past-dose-back').click();
+    await wizard.getByTestId('past-dose-time').fill('09:00');
+    await wizard.getByTestId('past-dose-review').click();
+    await expect(wizard.getByTestId('past-dose-count')).toHaveText('2');
+    await expect(discarded.locator('time')).toHaveAttribute('datetime', '2024-06-02T08:00:00.000Z');
+});
+
+test('a changed dose amount drops the earlier omission at the same time', async ({ context, page }) => {
+    await seedStorage(context, baseStorage());
+    const wizard = await openWizard(page);
+    await enterOralSchedule(wizard);
+    await setPeriod(wizard, '2024-06-01', '2024-06-01', '08:00');
+    await wizard.getByTestId('past-dose-review').click();
+    await wizard.getByTestId('past-dose-occurrences').click();
+    await wizard.getByTestId('past-dose-omit').click();
+    await wizard.getByTestId('past-dose-back').click();
+    await wizard.getByTestId('past-dose-back').click();
+    await wizard.getByRole('textbox', { name: 'Dose (mg)', exact: true }).fill('2');
+    await wizard.getByRole('button', { name: 'Next', exact: true }).click();
+    await wizard.getByTestId('past-dose-review').click();
+
+    await expect(wizard.getByTestId('past-dose-count')).toHaveText('1');
+    const discarded = wizard.getByTestId('past-dose-discarded-choices');
+    await expect(discarded).toContainText('Omit dose');
+    await expect(discarded).toContainText('1 mg');
+    await expect(discarded.locator('time')).toHaveAttribute('datetime', '2024-06-01T08:00:00.000Z');
+    await wizard.getByTestId('past-dose-save').click();
+    await expect(wizard.getByRole('heading', { name: 'Past doses saved' })).toBeVisible();
+    expect(await doseLog(page)).toMatchObject([{ doseMG: 2 }]);
+});
+
+test.describe('device time zone changes', () => {
+    test.use({ timezoneId: undefined });
+
+    test('conflict inclusion survives a range extension and is cleared by a time-zone change', async ({
+        context,
+        page,
+    }) => {
+        const recorded = {
+            id: 'existing',
+            route: 'oral',
+            ester: 'EV',
+            doseMG: 2,
+            timeH: hour('2024-06-01T08:00:00Z'),
+            extras: {},
+        };
+        await seedStorage(context, baseStorage({ 'hrt-events': JSON.stringify([recorded]) }));
+        const session = await context.newCDPSession(page);
+        await session.send('Emulation.setTimezoneOverride', { timezoneId: 'UTC' });
+        const wizard = await openWizard(page);
+        await enterOralSchedule(wizard);
+        await setPeriod(wizard, '2024-06-01', '2024-06-01', '08:00');
+        await wizard.getByTestId('past-dose-review').click();
+        await expect(wizard.getByTestId('past-dose-count-conflict')).toHaveText('1');
+        await wizard.getByTestId('past-dose-occurrences').click();
+        await wizard.getByTestId('past-dose-include').click();
+
+        await wizard.getByTestId('past-dose-back').click();
+        await wizard.getByTestId('past-dose-end').fill('2024-06-02');
+        await wizard.getByTestId('past-dose-review').click();
+        await expect(wizard.getByTestId('past-dose-count-included')).toHaveText('1');
+
+        await session.send('Emulation.setTimezoneOverride', { timezoneId: 'America/New_York' });
+        await wizard.getByTestId('past-dose-save').click();
+        await wizard.getByTestId('past-dose-refresh').click();
+        await expect(wizard.getByTestId('past-dose-count-included')).toHaveCount(0);
+        await expect(wizard.getByTestId('past-dose-count-conflict')).toHaveText('1');
+        await expect(wizard.getByTestId('past-dose-discarded-choices')).toContainText('Include anyway');
+        expect(await doseLog(page)).toMatchObject([recorded]);
+    });
+});
+
+test('changing an overlapping proposal requires a fresh conflict confirmation', async ({ context, page }) => {
+    await seedStorage(context, baseStorage());
+    const wizard = await openWizard(page);
+    await enterOralSchedule(wizard);
+    await setPeriod(wizard, '2024-06-01', '2024-06-01', '08:00');
+    await wizard.getByTestId('past-dose-add-period').click();
+    await enterOralSchedule(wizard, '2');
+    await setPeriod(wizard, '2024-06-01', '2024-06-01', '08:00');
+    await wizard.getByTestId('past-dose-review').click();
+    await wizard.getByTestId('past-dose-occurrences').click();
+    await wizard.getByTestId('past-dose-include').click();
+    await expect(wizard.getByTestId('past-dose-count-included')).toHaveText('1');
+
+    await wizard.getByTestId('past-dose-back').click();
+    await wizard.getByRole('button', { name: 'Period 1', exact: true }).click();
+    await wizard.getByTestId('past-dose-back').click();
+    await wizard.getByRole('textbox', { name: 'Dose (mg)', exact: true }).fill('3');
+    await wizard.getByRole('button', { name: 'Next', exact: true }).click();
+    await wizard.getByTestId('past-dose-review').click();
+
+    await expect(wizard.getByTestId('past-dose-count')).toHaveText('1');
+    await expect(wizard.getByTestId('past-dose-discarded-choices')).toContainText('Include anyway');
+    await wizard.getByTestId('past-dose-occurrences').click();
+    const conflict = occurrence(wizard, '2024-06-01T08:00').filter({ hasText: '2 mg' });
+    await expect(conflict).toHaveAttribute('data-status', 'conflict');
+    await conflict.getByTestId('past-dose-include').click();
+    await expect(conflict).toHaveAttribute('data-status', 'included');
+});
+
+test('Skip conflict remains an omission after the competing dose is omitted', async ({ context, page }) => {
+    await seedStorage(context, baseStorage());
+    const wizard = await openWizard(page);
+    await enterOralSchedule(wizard);
+    await setPeriod(wizard, '2024-06-01', '2024-06-01', '08:00');
+    await wizard.getByTestId('past-dose-add-period').click();
+    await enterOralSchedule(wizard, '2');
+    await setPeriod(wizard, '2024-06-01', '2024-06-01', '08:00');
+    await wizard.getByTestId('past-dose-review').click();
+    await wizard.getByTestId('past-dose-occurrences').click();
+    const rows = occurrence(wizard, '2024-06-01T08:00');
+    const first = rows.filter({ hasText: '1 mg' });
+    const conflicting = rows.filter({ hasText: '2 mg' });
+    await conflicting.getByTestId('past-dose-include').click();
+    await conflicting.getByTestId('past-dose-skip_conflict').click();
+    await first.getByTestId('past-dose-omit').click();
+
+    await expect(conflicting).toHaveAttribute('data-status', 'omitted');
+    await expect(wizard.getByTestId('past-dose-save')).toBeDisabled();
+    await conflicting.getByTestId('past-dose-restore').click();
+    await expect(conflicting).toHaveAttribute('data-status', 'ready');
+    await expect(wizard.getByTestId('past-dose-count')).toHaveText('1');
 });
 
 test('invalid schedule fields announce both their hint and error', async ({ context, page }) => {
