@@ -311,6 +311,9 @@ Rules for model changes:
   check that a reused application ID still identifies the patch the removal
   refers to. Sync can recover a missing link from another copy of the same
   removal when an older client edits it.
+- `DoseEvent.reconstructedBatchId` carries an optional, non-empty batch ID in
+  complete and records-only backups. Cloud sync keeps a known batch ID when an
+  older client edits the same dose without it.
 - `useAppData` persists through namespaced `localStorage` keys. Account and mode
   namespaces are deliberate; do not collapse them.
 - `src/utils/backupState.ts` owns the stored shapes and migration of old keys.

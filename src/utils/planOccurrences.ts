@@ -1,4 +1,5 @@
 import type { DoseEvent } from '../domain/types';
+import { isIndividuallyLoggedDose } from './doseEventSelectors';
 import type { PlanItem } from './plan';
 
 const DAY_MS = 86_400_000;
@@ -67,7 +68,7 @@ export const isPlanClockTime = (value: unknown): value is string =>
 
 const minutesOf = (time: string): number => Number(time.slice(0, 2)) * 60 + Number(time.slice(3));
 const minuteClock = (minute: number): string => `${pad(Math.floor(minute / 60))}:${pad(minute % 60)}`;
-const wallTime = (day: string, time: string): number => new Date(`${day}T${time}:00`).getTime();
+export const wallTime = (day: string, time: string): number => new Date(`${day}T${time}:00`).getTime();
 
 type Rhythm = Pick<PlanItem, 'everyDays' | 'timesPerDay'>;
 type ScheduledItem = Pick<PlanItem, 'id' | 'schedule'>;
@@ -348,6 +349,10 @@ export function planClockSlotsBetween(
     return slots.sort((a, b) => a.ms - b.ms || a.slot.localeCompare(b.slot));
 }
 
+/** A plan item counts individually logged doses of the same drug and route at any amount. */
+export const matchesItem = (item: Pick<PlanItem, 'route' | 'ester'>, event: DoseEvent) =>
+    isIndividuallyLoggedDose(event) && event.route === item.route && event.ester === item.ester;
+
 /** Match today's slots and distinguish taken doses from doses already entered for later. */
 export function planAgenda(
     item: AgendaItem,
@@ -361,7 +366,7 @@ export function planAgenda(
     if (active && !active.clockTimes.length && !slots.length) return null;
     const tomorrow = followingPlanDay(day);
     const nowH = nowMs / HOUR_MS;
-    const matching = events.filter(event => event.route === item.route && event.ester === item.ester);
+    const matching = events.filter(event => matchesItem(item, event));
     const dosesOn = (date: string) => matching.filter(event => localPlanDay(doseTimeMs(event)) === date);
     if (!slots.length) {
         const next = nextPlanOccurrence(item, active ? tomorrow : day);
@@ -480,7 +485,7 @@ export function matchPlanDoses(
     const byDay = new Map<string, DoseEvent[]>();
     const allById = new Map<string, DoseEvent>();
     for (const event of events) {
-        if (event.route !== item.route || event.ester !== item.ester) continue;
+        if (!matchesItem(item, event)) continue;
         allById.set(event.id, event);
         const day = localPlanDay(doseTimeMs(event));
         const doses = byDay.get(day) ?? [];

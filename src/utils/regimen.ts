@@ -14,6 +14,7 @@ import {
     isKnownEster,
     hasNoE2Equivalent,
 } from '../domain/engine';
+import { isIndividuallyLoggedDose } from './doseEventSelectors';
 import {
     followingPlanDay,
     localPlanDay,
@@ -120,8 +121,9 @@ const median = (xs: number[]) => {
 /** A run counts as stopped once it has gone this long without a dose. */
 export const lapseH = (intervalH: number) => intervalH * 2.5 + 12;
 
-/** Whether a logged dose belongs to a regimen. */
+/** Whether an individually logged dose belongs to a regimen. */
 export const regimenMatches = (r: Regimen, e: DoseEvent) => {
+    if (!isIndividuallyLoggedDose(e)) return false;
     if (r.loose) return e.route === r.route && e.ester === r.ester;
     if (baseSignature(e) !== baseSignature(r)) return false;
     return r.doseRange ? e.doseMG >= r.doseRange[0] && e.doseMG <= r.doseRange[1] : e.doseMG === r.doseMG;
@@ -157,7 +159,7 @@ function clusterByDose(events: DoseEvent[]): DoseEvent[][] {
 export function detectRegimens(events: DoseEvent[], nowH: number): Regimen[] {
     const groups = new Map<string, DoseEvent[]>();
     for (const e of events) {
-        if (e.route === Route.patchRemove) continue;
+        if (e.route === Route.patchRemove || !isIndividuallyLoggedDose(e)) continue;
         const k = baseSignature(e);
         const list = groups.get(k);
         if (list) list.push(e);
@@ -961,7 +963,7 @@ export function supplyStatus(s: Supply, events: DoseEvent[], regimens: Regimen[]
     const matches = (e: { route: Route; ester: Ester }) => e.route === s.route && e.ester === s.ester;
     const perDose = (e: { doseMG: number }) => (s.route === Route.patchApply ? 1 : e.doseMG);
     const used = events
-        .filter(e => matches(e) && e.timeH >= fromH && e.timeH <= nowH)
+        .filter(e => isIndividuallyLoggedDose(e) && matches(e) && e.timeH >= fromH && e.timeH <= nowH)
         .reduce((a, e) => a + perDose(e), 0);
     const remaining = Math.max(0, s.count * packUnitMG(s.pack) - used);
     const rate = regimens.filter(matches).reduce((a, r) => a + (perDose(r) * 24) / r.intervalH, 0);

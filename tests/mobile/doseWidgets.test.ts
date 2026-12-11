@@ -76,6 +76,13 @@ describe('untimed Quick Log widgets', () => {
                 { at: nextAt, state: 'ready' },
             ],
         });
+        const reconstructed = {
+            ...planEvent(item, 'reconstructed', time('2026-03-28T15:00')),
+            reconstructedBatchId: 'batch',
+        };
+        expect(quickLogProjection(item, [...events, reconstructed], now, 7)).toEqual(
+            quickLogProjection(item, events, now, 7),
+        );
     });
 
     it('offers an untimed plan, logs the actual time once and undoes only its unchanged record', () => {
@@ -218,6 +225,23 @@ describe('untimed Quick Log widgets', () => {
         expect(rejected).toMatchObject({ result: 'stale', data: { events: saved.data.events } });
     });
 
+    it.each(['08:00', '21:00'])('keeps Quick Log ready for a reconstructed record at %s', time => {
+        const now = at('19:00');
+        const item = draftToItem({ ...freshDraft(Route.oral, Ester.E2), freq: 'd1' }, 'untimed', undefined, now)!;
+        const reconstructed = {
+            ...planEvent(item, 'reconstructed', at(time)),
+            reconstructedBatchId: 'batch',
+        };
+        const before = context(item, [reconstructed]);
+
+        expect(quickLogProgress(item, [reconstructed], now)).toEqual({ state: 'ready' });
+        expect(quickLogProjection(item, [reconstructed], now, 1)).toEqual(quickLogProjection(item, [], now, 1));
+        const saved = apply(before, quickLog(before, item, now), now);
+        expect(saved.result).toBe('saved');
+        expect(saved.data.events).toContainEqual(reconstructed);
+        expect(saved.data.events).toHaveLength(2);
+    });
+
     it('refuses interval rest days and releases the tile when the next dose day begins', () => {
         const now = at('19:00');
         const due = new Date('2026-03-07T00:00:00').getTime();
@@ -245,6 +269,16 @@ describe('untimed Quick Log widgets', () => {
         const saved = apply(before, quickLog(before, item, now), now);
         expect(saved.data.events.map(e => e.route)).toEqual([Route.patchApply, Route.patchRemove, Route.patchApply]);
         const [old, removal, applied] = saved.data.events;
+        for (const record of [applied, removal]) {
+            const events = saved.data.events.map(e => (e === record ? { ...e, reconstructedBatchId: 'batch' } : e));
+            const reconstructed = context(saved.data.plan[0], events);
+            const rejected = apply(
+                reconstructed,
+                { ...quickLog(reconstructed, item, now), kind: 'undo', eventId },
+                now + 1,
+            );
+            expect(rejected).toMatchObject({ result: 'stale', data: { events } });
+        }
         const reassigned = { ...removal, patchApplicationId: 'another-patch' };
         const sameStamp = context(saved.data.plan[0], [old, reassigned, applied]);
         const wrongPair = apply(sameStamp, { ...quickLog(sameStamp, item, now), kind: 'undo', eventId }, now + 1);
@@ -270,6 +304,20 @@ describe('untimed Quick Log widgets', () => {
 });
 
 describe('scheduled dose widgets', () => {
+    it('keeps reconstructed records out of timed tiles and their travel and reservation metadata', () => {
+        const now = at('12:00');
+        const events = [
+            planEvent(pill, 'reconstructed-morning', at('08:00')),
+            planEvent(pill, 'future', at('20:00')),
+        ].map(event => ({ ...event, reconstructedBatchId: 'batch' }));
+        const project = (records: DoseEvent[]) => widgetItems('transfem', [pill], records, now, () => 'Pill', 1);
+        expect(project(events)).toEqual(project([]));
+        const saved = apply(context(pill, events), { key, slot: morning, kind: 'log' }, now);
+        expect(saved.result).toBe('saved');
+        expect(saved.data.events).toEqual(expect.arrayContaining(events));
+        expect(saved.data.events).toHaveLength(3);
+    });
+
     it('keeps a legacy scheduled log linked and editable without trusting a timestamp-only Undo receipt', () => {
         const now = at('08:01');
         const item = {

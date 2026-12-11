@@ -13,6 +13,9 @@ export interface RecordPlan<T> {
 }
 export type RecordOperation<T> = (context: RecordContext) => RecordPlan<T>;
 
+/** A planner declined an operation before it reached storage. */
+export class RecordOperationDeclined extends Error {}
+
 /**
  * Execute upstream StorageLike helpers only against a disposable overlay.
  * Both namespaces remain in the read set, even if one has no mutations.

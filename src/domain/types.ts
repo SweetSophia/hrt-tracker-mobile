@@ -71,6 +71,8 @@ export interface DoseEvent {
     extras: Partial<Record<ExtraKey, number>>;
     /** On an explicit patch replacement, the application taken off at this time. */
     patchApplicationId?: string;
+    /** The batch that added this reconstructed dose to history. */
+    reconstructedBatchId?: string;
     // Epoch ms of the last edit, stamped by the app on write. Only cloud sync
     // reads it: when two devices hold the same id with different contents, this
     // is what says which edit came second. Optional because records written

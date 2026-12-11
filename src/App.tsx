@@ -217,6 +217,7 @@ const AppContent = ({ session }: { session: UiSession }) => {
         predictionE2,
         groupedEvents,
         addEvents,
+        historicalDoseActions,
         updateEvent,
         deleteEvent,
         deleteEvents,
@@ -285,7 +286,8 @@ const AppContent = ({ session }: { session: UiSession }) => {
     const [editFromOverview, setEditFromOverview] = useState<string | null>(null);
     const [isQuickAddOpen, setIsQuickAddOpen] = useState(false);
     const [isQuickAddLabOpen, setIsQuickAddLabOpen] = useState(false);
-    const [isQuickLogSheetOpen, setIsQuickLogSheetOpen] = useState(false);
+    const [doseSheet, setDoseSheet] = useState<'quick' | 'past' | null>(null);
+    const isQuickLogSheetOpen = doseSheet !== null;
     const quickLogTriggerRef = useRef<HTMLElement | null>(null);
     // Signing in happens on Account, the one place its form lives. A feature
     // that needs an account (Share) sends people there and says why, and once
@@ -348,6 +350,7 @@ const AppContent = ({ session }: { session: UiSession }) => {
 
     // --- First run ---
     const [showOnboarding, setShowOnboarding] = useState(() => shouldShowOnboarding(runtime));
+    const [offerPastDoses, setOfferPastDoses] = useState(false);
     const reminderReview = session.reminderReview;
     const reminder = useSyncExternalStore(reminderReview.subscribe, reminderReview.getSnapshot);
     const reminderTarget = reminder?.target;
@@ -379,7 +382,12 @@ const AppContent = ({ session }: { session: UiSession }) => {
         }
         quickLogTriggerRef.current =
             trigger ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null);
-        setIsQuickLogSheetOpen(true);
+        setDoseSheet('quick');
+    };
+    const openPastDoses = (trigger: HTMLButtonElement) => {
+        quickLogTriggerRef.current = trigger;
+        setOfferPastDoses(false);
+        setDoseSheet('past');
     };
     useLauncherShortcut(showOnboarding ? null : t('btn.add'), action => {
         if (showOnboarding || (!isQuickLogSheetOpen && currentView === 'history' && isQuickAddOpen)) return;
@@ -1103,9 +1111,11 @@ const AppContent = ({ session }: { session: UiSession }) => {
                     onAddPlanItem={savePlanItem}
                     onDeletePlanItem={deletePlanItem}
                     onDone={() => {
+                        const firstRun = shouldShowOnboarding(runtime);
                         markOnboardingSeen(runtime);
                         if (runtime.getState().device['app-onboarded'] !== 'true') return;
                         setShowOnboarding(false);
+                        if (firstRun) setOfferPastDoses(true);
                         if (reminderTarget) {
                             refreshCurrentTime();
                             handleViewChange('home');
@@ -1202,6 +1212,28 @@ const AppContent = ({ session }: { session: UiSession }) => {
                     key={currentView}
                     className={`main-view flex-1 flex flex-col overflow-y-auto scrollbar-hide scroll-pb-nav bg-transparent ${supportsViewTransitions || (move !== 'push' && move !== 'pop') ? '' : `view-in-${move}`}`}
                 >
+                    {offerPastDoses && currentView === 'home' && (
+                        <section className="glass-lens mx-4 mt-4 rounded-[var(--radius-lg)] p-4">
+                            <h2 className="font-display font-semibold">{t('history.past.prompt_title')}</h2>
+                            <p className="mt-1 text-sm text-[var(--text-muted)]">{t('history.past.prompt_body')}</p>
+                            <div className="mt-3 flex flex-wrap gap-2">
+                                <button
+                                    type="button"
+                                    className="btn-primary logging-touch-target"
+                                    onClick={event => openPastDoses(event.currentTarget)}
+                                >
+                                    {t('history.past.title')}
+                                </button>
+                                <button
+                                    type="button"
+                                    className="btn-ghost logging-touch-target"
+                                    onClick={() => setOfferPastDoses(false)}
+                                >
+                                    {t('update.later')}
+                                </button>
+                            </div>
+                        </section>
+                    )}
                     {canPresentReminder && reminderTarget && (
                         <DoseReminderReview
                             key={reminderTarget.token}
@@ -1339,6 +1371,7 @@ const AppContent = ({ session }: { session: UiSession }) => {
                                 quickDoses={quickDoses}
                                 onAddQuickDose={addQuickDose}
                                 onDeleteQuickDose={deleteQuickDose}
+                                onAddPastDoses={openPastDoses}
                                 openEditId={editFromOverview}
                                 onOpenEditHandled={() => setEditFromOverview(null)}
                             />
@@ -1671,7 +1704,7 @@ const AppContent = ({ session }: { session: UiSession }) => {
                 />
                 {isQuickLogSheetOpen && (
                     <QuickLogSheet
-                        onClose={() => setIsQuickLogSheetOpen(false)}
+                        onClose={() => setDoseSheet(null)}
                         returnFocusTo={quickLogTriggerRef.current}
                         onSave={async (ev, replacePreviousPatch) => {
                             if (!hasCurrentRecords()) return false;
@@ -1684,6 +1717,13 @@ const AppContent = ({ session }: { session: UiSession }) => {
                         onAddQuickDose={addQuickDose}
                         onDeleteQuickDose={deleteQuickDose}
                         events={events}
+                        pastDoseActions={historicalDoseActions}
+                        startsWithPastDoses={doseSheet === 'past'}
+                        onOpenPastDoseHistory={() => {
+                            setDoseSheet(null);
+                            setIsQuickAddOpen(false);
+                            handleViewChange('history');
+                        }}
                     >
                         <StorageStatus />
                         {shortcutFeedback}

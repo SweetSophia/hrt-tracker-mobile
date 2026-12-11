@@ -1,5 +1,6 @@
-import { expect, it } from 'vitest';
-import { Route, Ester } from '../../src/domain/engine';
+import { expect, it, vi } from 'vitest';
+import { Route, Ester, ExtraKey } from '../../src/domain/engine';
+import { patchRemovalPairs } from '../../src/domain/shared/patch';
 import { RecordController } from '../../src/application/recordController';
 import { WebRecordStore } from '../../src/platform/web/recordStore';
 import {
@@ -14,10 +15,27 @@ import {
 } from '../../src/records/commands';
 import { planRecordOperation } from '../../src/records';
 import { recordNamespace } from '../../src/records/scope';
+import {
+    planHistoricalBatch,
+    planUndoHistoricalBatch,
+    prepareHistoricalBatch,
+    reviewHistoricalDoses,
+} from '../../src/records/historicalCommands';
+import type { HistoricalDosePeriod } from '../../src/utils/historicalDoses';
+import { MAX_IMPORT_ENTRIES } from '../../src/utils/backupState';
+import { TOMBSTONE_MAX_PER_KIND } from '../../src/utils/sync/types';
 
 const scope = { backend: 'web', owner: 'local', mode: 'transfem' } as const;
 const now = 1_800_000_000_000;
 const event = { id: 'dose', route: Route.oral, ester: Ester.E2, extras: {}, timeH: now / 3600000, doseMG: 2 };
+const historicalPeriod: HistoricalDosePeriod = {
+    id: 'oral',
+    dose: { route: Route.oral, ester: Ester.E2, doseMG: 1, extras: {} },
+    startsOn: '2024-06-01',
+    throughOn: '2024-06-02',
+    everyDays: 1,
+    clockTimes: ['08:00'],
+};
 const start = async () => {
     const data = new Map<string, string>();
     const store = new WebRecordStore(
@@ -39,7 +57,7 @@ const start = async () => {
         if (state.status !== 'ready') throw new Error('Not ready');
         return state;
     };
-    return { controller, data, context };
+    return { controller, data, context, store };
 };
 it('serializes additions, deletion tombstones and explicit resurrection in one batch each', async () => {
     const { controller, data, context } = await start();
@@ -101,6 +119,300 @@ it('rejects a reviewed operation after a queued edit, without applying or replay
     expect(readRecordState(context()).weight).toBe(72);
     expect(context().snapshots[recordNamespace(scope)].revision).toBe(1);
 });
+
+it('saves a reconstructed batch once when its original operation is replayed', async () => {
+    const { controller, context } = await start();
+    const review = reviewHistoricalDoses(context(), [historicalPeriod], {}, now);
+    let next = 0;
+    const batch = prepareHistoricalBatch(review, () => `historical-${++next}`, now + 1);
+    const save = () => controller.dispatch(c => planHistoricalBatch(c, batch, now + 1));
+    await save();
+    await save();
+    const saved = readRecordState(context()).events;
+    expect(saved).toHaveLength(2);
+    expect(saved.map(dose => dose.reconstructedBatchId)).toEqual([batch.id, batch.id]);
+    expect(saved.every(dose => dose.updatedAt === now + 1)).toBe(true);
+    expect(context().snapshots[recordNamespace(scope)].revision).toBe(1);
+});
+
+it('rereads an uncertain historical save in the active scope before retrying', async () => {
+    const { controller, context, store } = await start();
+    const activeScope = context().scope;
+    const review = reviewHistoricalDoses(context(), [historicalPeriod], {}, now);
+    let next = 0;
+    const batch = prepareHistoricalBatch(review, () => `historical-${++next}`, now + 1);
+    const commit = store.commit.bind(store);
+    vi.spyOn(store, 'commit').mockImplementationOnce(async changes => {
+        await commit(changes);
+        throw new Error('Acknowledgement lost');
+    });
+    const save = () => controller.dispatch(c => planHistoricalBatch(c, batch, now + 1));
+    await expect(save()).rejects.toThrow('Acknowledgement lost');
+    expect(readRecordState(context()).events).toEqual([]);
+    await controller.rereadActive();
+    expect(context().scope).toBe(activeScope);
+    expect(readRecordState(context()).events).toHaveLength(2);
+    await save();
+    expect(readRecordState(context()).events).toHaveLength(2);
+});
+
+it('requires a new historical preview when the log changed before saving', async () => {
+    const { controller, context } = await start();
+    const review = reviewHistoricalDoses(context(), [historicalPeriod], {}, now);
+    let next = 0;
+    const batch = prepareHistoricalBatch(review, () => `historical-${++next}`, now + 1);
+    await controller.dispatch(c => planEdit(c, { kind: 'events', action: 'add', records: [event] }, now));
+    await expect(controller.dispatch(c => planHistoricalBatch(c, batch, now + 1))).rejects.toThrow('review');
+    expect(readRecordState(context()).events.map(dose => dose.id)).toEqual([event.id]);
+    expect(context().error).toBeUndefined();
+});
+
+it('cannot save a reviewed historical batch after switching modes', async () => {
+    const { controller, context } = await start();
+    const review = reviewHistoricalDoses(context(), [historicalPeriod], {}, now);
+    let next = 0;
+    const batch = prepareHistoricalBatch(review, () => `historical-${++next}`, now + 1);
+    await controller.activate({ ...scope, mode: 'transmasc' });
+
+    await expect(controller.dispatch(c => planHistoricalBatch(c, batch, now + 1))).rejects.toThrow('review');
+    expect(readRecordState(context()).events).toEqual([]);
+    await controller.activate(scope);
+    expect(readRecordState(context()).events).toEqual([]);
+});
+
+it('keeps an edited reconstructed record when batch Undo is requested', async () => {
+    const { controller, context } = await start();
+    const review = reviewHistoricalDoses(context(), [historicalPeriod], {}, now);
+    let next = 0;
+    const batch = prepareHistoricalBatch(review, () => `historical-${++next}`, now + 1);
+    await controller.dispatch(c => planHistoricalBatch(c, batch, now + 1));
+    const [saved] = readRecordState(context()).events;
+    await controller.dispatch(c =>
+        planEdit(c, { kind: 'events', action: 'update', records: [{ ...saved, doseMG: 1.5 }] }, now + 2),
+    );
+    await expect(controller.dispatch(c => planUndoHistoricalBatch(c, batch, now + 3))).rejects.toThrow('changed');
+    expect(readRecordState(context()).events.map(dose => dose.doseMG)).toEqual([1.5, 1]);
+    expect(context().error).toBeUndefined();
+});
+
+it('declines historical batch Undo when the stored log has a duplicate record ID', async () => {
+    const { controller, context } = await start();
+    const review = reviewHistoricalDoses(context(), [historicalPeriod], {}, now);
+    let next = 0;
+    const batch = prepareHistoricalBatch(review, () => `historical-${++next}`, now + 1);
+    const otherDose = { ...event, id: batch.records[0].id, doseMG: 5 };
+    await controller.dispatch(c =>
+        planRecordOperation(c, s => s.setItem('hrt-events', JSON.stringify([otherDose, ...batch.records]))),
+    );
+    expect(readRecordState(context()).events).toHaveLength(3);
+
+    await expect(controller.dispatch(c => planUndoHistoricalBatch(c, batch, now + 3))).rejects.toThrow('changed');
+    expect(readRecordState(context()).events).toHaveLength(3);
+});
+
+it('pairs a reviewed removal to its particular patch and undoes both together', async () => {
+    const { controller, context } = await start();
+    const patch: HistoricalDosePeriod = {
+        ...historicalPeriod,
+        id: 'patch',
+        dose: {
+            route: Route.patchApply,
+            ester: Ester.E2,
+            doseMG: 0,
+            extras: { [ExtraKey.releaseRateUGPerDay]: 50, [ExtraKey.patchWearH]: 24 },
+        },
+    };
+    const review = reviewHistoricalDoses(
+        context(),
+        [patch],
+        { removals: new Map([['patch:2024-06-01T08:00', new Date('2024-06-02T08:00:00').getTime()]]) },
+        now,
+    );
+    let next = 0;
+    const batch = prepareHistoricalBatch(review, () => `historical-${++next}`, now + 1);
+    await controller.dispatch(c => planHistoricalBatch(c, batch, now + 1));
+    const [first, removal, replacement] = readRecordState(context()).events;
+    expect(removal).toMatchObject({
+        route: Route.patchRemove,
+        timeH: replacement.timeH,
+        patchApplicationId: first.id,
+        reconstructedBatchId: batch.id,
+    });
+    await controller.dispatch(c => planUndoHistoricalBatch(c, batch, now + 2));
+    expect(readRecordState(context()).events).toEqual([]);
+});
+
+it('requires a wear duration or a known removal for every approved historical patch', async () => {
+    const { context } = await start();
+    const period: HistoricalDosePeriod = {
+        ...historicalPeriod,
+        id: 'patch',
+        dose: { route: Route.patchApply, ester: Ester.E2, doseMG: 0, extras: { [ExtraKey.releaseRateUGPerDay]: 50 } },
+    };
+    const removals = new Map([['patch:2024-06-01T08:00', new Date('2024-06-02T08:00:00').getTime()]]);
+    let next = 0;
+    const batch = () =>
+        prepareHistoricalBatch(
+            reviewHistoricalDoses(context(), [period], { removals }, now),
+            () => `id-${++next}`,
+            now,
+        );
+    expect(batch).toThrow('wear duration or removal time');
+    removals.set('patch:2024-06-02T08:00', new Date('2024-06-03T08:00:00').getTime());
+    expect(batch().records.map(event => event.route)).toEqual([
+        Route.patchApply,
+        Route.patchRemove,
+        Route.patchApply,
+        Route.patchRemove,
+    ]);
+});
+
+it.each([
+    { case: 'restore the original match', existed: true, replaced: false },
+    { case: 'keep a later removal', existed: false, replaced: false },
+    { case: 'refuse a different patch with identical contents', existed: true, replaced: true },
+])('checks inferred patch links on Undo to $case', async ({ existed, replaced }) => {
+    const { controller, context } = await start();
+    const patch = {
+        route: Route.patchApply,
+        ester: Ester.E2,
+        doseMG: 0,
+        extras: { [ExtraKey.releaseRateUGPerDay]: 50, [ExtraKey.patchWearH]: 72 },
+    };
+    const manualApply = {
+        ...patch,
+        id: 'manual-apply',
+        timeH: new Date('2024-06-03T08:00:00').getTime() / 3600000,
+    };
+    const manualRemoval = {
+        ...event,
+        route: Route.patchRemove,
+        doseMG: 0,
+        id: 'manual-removal',
+        timeH: new Date('2024-06-04T08:00:00').getTime() / 3600000,
+    };
+    const unpairedRemoval = {
+        ...manualRemoval,
+        id: 'unpaired-removal',
+        timeH: new Date('2024-06-02T08:00:00').getTime() / 3600000,
+    };
+    const add = (records: (typeof manualApply | typeof manualRemoval)[]) =>
+        controller.dispatch(c => planEdit(c, { kind: 'events', action: 'add', records }, now));
+    await add(existed ? [manualApply, unpairedRemoval, manualRemoval] : [manualApply]);
+    const period = { ...historicalPeriod, id: 'past-patch', throughOn: '2024-06-01', dose: patch };
+    const review = reviewHistoricalDoses(context(), [period], {}, now);
+    let next = 0;
+    const batch = prepareHistoricalBatch(review, () => `historical-${++next}`, now + 1);
+    await controller.dispatch(c => planHistoricalBatch(c, batch, now + 1));
+    // At save, the new patch closes at the formerly unmatched removal without shifting
+    // any existing pair. Later deleting that removal changes the inferred links.
+    if (existed)
+        await controller.dispatch(c =>
+            planEdit(c, { kind: 'events', action: 'delete', ids: [unpairedRemoval.id] }, now + 2),
+        );
+    else await add([manualRemoval]);
+    if (replaced) {
+        await controller.dispatch(c => {
+            const events = readRecordState(c).events.map(dose =>
+                dose.id === manualApply.id ? { ...dose, id: 'replacement-apply' } : dose,
+            );
+            return planRecordOperation(c, s => s.setItem('hrt-events', JSON.stringify(events)));
+        });
+    }
+    const reportedTarget = () => {
+        const events = readRecordState(context()).events;
+        return patchRemovalPairs(events).get(events.find(dose => dose.id === manualRemoval.id)!)?.id;
+    };
+    expect(reportedTarget()).toBe(batch.records[0].id);
+
+    const undo = controller.dispatch(c => planUndoHistoricalBatch(c, batch, now + 3));
+    if (existed && !replaced) {
+        await undo;
+        expect(reportedTarget()).toBe(manualApply.id);
+    } else {
+        await expect(undo).rejects.toThrow('changed');
+        expect(reportedTarget()).toBe(batch.records[0].id);
+    }
+});
+
+it('keeps a later removal from shifting to a different patch when an earlier match is restored', async () => {
+    const { controller, context } = await start();
+    const patch = {
+        route: Route.patchApply,
+        ester: Ester.E2,
+        doseMG: 0,
+        extras: { [ExtraKey.releaseRateUGPerDay]: 50, [ExtraKey.patchWearH]: 120 },
+    };
+    const at = (day: number) => new Date(`2024-06-0${day}T08:00:00`).getTime() / 3600000;
+    const application = (day: number) => ({ ...patch, id: `apply-${day}`, timeH: at(day) });
+    const removal = (day: number) => ({
+        ...event,
+        id: `remove-${day}`,
+        route: Route.patchRemove,
+        doseMG: 0,
+        timeH: at(day),
+    });
+    await controller.dispatch(c =>
+        planEdit(
+            c,
+            { kind: 'events', action: 'add', records: [application(3), application(4), removal(2), removal(5)] },
+            now,
+        ),
+    );
+    const period = { ...historicalPeriod, id: 'cascade', throughOn: '2024-06-01', dose: patch };
+    let next = 0;
+    const batch = prepareHistoricalBatch(
+        reviewHistoricalDoses(context(), [period], {}, now),
+        () => `id-${++next}`,
+        now + 1,
+    );
+    await controller.dispatch(c => planHistoricalBatch(c, batch, now + 1));
+    await controller.dispatch(c => planEdit(c, { kind: 'events', action: 'delete', ids: ['remove-2'] }, now + 2));
+    await controller.dispatch(c => planEdit(c, { kind: 'events', action: 'add', records: [removal(6)] }, now + 3));
+    const targets = () =>
+        [...patchRemovalPairs(readRecordState(context()).events)].map(([remove, apply]) => [remove.id, apply.id]);
+    const before = [
+        ['remove-5', batch.records[0].id],
+        ['remove-6', 'apply-3'],
+    ];
+    expect(targets()).toEqual(before);
+    await expect(controller.dispatch(c => planUndoHistoricalBatch(c, batch, now + 4))).rejects.toThrow('changed');
+    expect(targets()).toEqual(before);
+});
+
+it('declines a backfill that would make the dose history too large to back up', async () => {
+    const { controller, context } = await start();
+    const events = Array.from({ length: MAX_IMPORT_ENTRIES }, (_, index) => ({ ...event, id: `existing-${index}` }));
+    await controller.dispatch(c => planRecordOperation(c, s => s.setItem('hrt-events', JSON.stringify(events))));
+    expect(reviewHistoricalDoses(context(), [historicalPeriod], {}, now).preview).toEqual({
+        ok: false,
+        reason: 'history_limit',
+    });
+});
+
+it('protects recent unrelated deletions when a later Undo would exceed the tombstone limit', async () => {
+    const { controller, context, data } = await start();
+    const review = reviewHistoricalDoses(context(), [historicalPeriod], {}, now);
+    let next = 0;
+    const batch = prepareHistoricalBatch(review, () => `historical-${++next}`, now + 1);
+    await controller.dispatch(c => planHistoricalBatch(c, batch, now + 1));
+    const deletions = Object.fromEntries(
+        Array.from({ length: TOMBSTONE_MAX_PER_KIND - 1 }, (_, index) => [`deleted-${index}`, now + 2]),
+    );
+    await controller.dispatch(c =>
+        planRecordOperation(c, s => s.setItem('hrt-deletions', JSON.stringify({ events: deletions }))),
+    );
+
+    const otherPeriod = { ...historicalPeriod, startsOn: '2024-06-05', throughOn: '2024-06-06' };
+    expect(reviewHistoricalDoses(context(), [otherPeriod], {}, now + 3).preview).toEqual({
+        ok: false,
+        reason: 'undo_limit',
+    });
+    await expect(controller.dispatch(c => planUndoHistoricalBatch(c, batch, now + 3))).rejects.toThrow('changed');
+    expect(readRecordState(context()).events).toHaveLength(2);
+    expect(JSON.parse(data.get('hrt-deletions')!).events).toEqual(deletions);
+});
+
 it('assigns legacy template timestamps once and preserves both-mode import payloads', () => {
     const raw = {
         modes: { transfem: { doseTemplates: [{ id: 'old' }] }, transmasc: { events: [{ id: 'kept' }, {}] } },

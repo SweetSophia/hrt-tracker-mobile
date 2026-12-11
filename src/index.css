@@ -569,6 +569,24 @@ dialog.crystal-sheet[open] {
     opacity: 1;
     transform: none;
 }
+dialog.crystal-sheet[data-dialog-fallback] {
+    position: fixed;
+    inset: 0;
+    z-index: 100;
+}
+.crystal-sheet-backdrop {
+    display: none;
+    position: fixed;
+    inset: 0;
+    z-index: 99;
+    background-color: var(--scrim, rgba(0, 0, 0, 0.4));
+    overflow: hidden;
+    overscroll-behavior: contain;
+    touch-action: none;
+}
+dialog.crystal-sheet[data-dialog-fallback][open] + .crystal-sheet-backdrop {
+    display: block;
+}
 @starting-style {
     dialog.crystal-sheet[open] {
         opacity: 0;

@@ -3,9 +3,10 @@ import { emptySyncState, hasOwn, MODE_KEYS, RECORD_KINDS } from './types';
 import { Route } from '../../domain/types';
 import { asTimestamp, mergeTombstoneMaps } from './tombstones';
 import { cleanDoseMG } from '../cleanDose';
+import { isReconstructedBatchId } from '../backupRecords';
 
 const CONTENT_FIELDS: Record<RecordKind, readonly string[]> = {
-    events: ['route', 'ester', 'doseMG', 'timeH', 'extras', 'patchApplicationId'],
+    events: ['route', 'ester', 'doseMG', 'timeH', 'extras', 'patchApplicationId', 'reconstructedBatchId'],
     labResults: ['unit', 'concValue', 'timeH', 'assay'],
     doseTemplates: ['name', 'route', 'ester', 'doseMG', 'extras'],
 };
@@ -30,8 +31,9 @@ function contentFingerprint(kind: RecordKind, record: any): string {
     return CONTENT_FIELDS[kind]
         .map(f => {
             const value = record?.[f];
-            // A patch reference is an opaque record ID, including when it looks like a number.
+            // These IDs are opaque, including when they look like numbers.
             if (f === 'patchApplicationId') return JSON.stringify(value ?? null);
+            if (f === 'reconstructedBatchId') return isReconstructedBatchId(value) ? JSON.stringify(value) : '';
             // Imports tidy float tails off doses (cleanDoseMG), so a tidied copy
             // and an untidied one of the same record must still read as equal.
             return stableString(f === 'doseMG' && typeof value === 'number' ? cleanDoseMG(value) : value);
@@ -116,8 +118,15 @@ function mergeKind(kind: RecordKind, local: any[], remote: any[], tombstones: To
                   theirsFp > mineFp;
         const winner = theirsWins ? record : mine;
         const loser = theirsWins ? mine : record;
-        const healed = withRestoredPatchLink(kind, winner, loser);
-        // Recovering the link also changes local content when its timestamp already wins.
+        let healed = withRestoredPatchLink(kind, winner, loser);
+        // An older client can edit the same dose without carrying its provenance.
+        if (
+            kind === 'events' &&
+            !isReconstructedBatchId(winner.reconstructedBatchId) &&
+            isReconstructedBatchId(loser.reconstructedBatchId)
+        ) {
+            healed = { ...healed, reconstructedBatchId: loser.reconstructedBatchId };
+        }
         if (theirsWins || healed !== winner) stats.updated++;
         out.set(id, healed);
     }

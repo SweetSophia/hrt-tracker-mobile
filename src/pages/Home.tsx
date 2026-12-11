@@ -33,6 +33,7 @@ import { useDialog } from '../contexts/DialogContext';
 import { AppTheme } from '../constants';
 import { useTranslation } from '../contexts/LanguageContext';
 import { getShareCopy } from '../i18n/share';
+import { isIndividuallyLoggedDose } from '../utils/doseEventSelectors';
 import { Regimen, Supply, supplyStatus } from '../utils/regimen';
 import {
     canEditPlanDose,
@@ -221,7 +222,7 @@ const Home: React.FC<HomeProps> = ({
         );
 
     // Warn on how much medication was actually logged (a hard fact).
-    const doseAdvisory = React.useMemo(() => getDoseAdvisory(events), [events]);
+    const doseAdvisory = React.useMemo(() => getDoseAdvisory(events.filter(isIndividuallyLoggedDose)), [events]);
 
     // A supply nothing current uses never runs low.
     const lowSupplies = React.useMemo(

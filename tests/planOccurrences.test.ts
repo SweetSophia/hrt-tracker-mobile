@@ -80,6 +80,34 @@ describe('timed medication plan', () => {
         ]);
     });
 
+    it('leaves timed slots open for linked and unlinked reconstructed doses', () => {
+        const day = '2026-03-03';
+        const now = at(day, '12:00');
+        const item = { ...timed(), outcomes: [{ slot: `${day}T07:15`, eventId: 'reconstructed-morning' }] };
+        const events = [
+            planEvent(item, 'reconstructed-morning', at(day, '07:15')),
+            planEvent(item, 'reconstructed-evening', at(day, '19:30')),
+        ].map(event => ({ ...event, reconstructedBatchId: 'batch' }));
+
+        expect(planAgenda(item, events, now)).toEqual(planAgenda(item, [], now));
+        expect(handledPlanSlots(item, events, now)).toEqual([]);
+        expect(regimensFromPlan([item], events, now / 3600000)).toEqual(regimensFromPlan([item], [], now / 3600000));
+    });
+
+    it('anchors an untimed plan to the logged dose when later events were reconstructed', () => {
+        const item = draftToItem({ ...oral, freq: 'e4' }, 'rotation')!;
+        const nowH = clock('2026-03-03', '12:00');
+        const logged = planEvent(item, 'logged', at('2026-03-01', '08:00'));
+        const reconstructed = ['2026-03-03', '2026-03-06'].map(day => ({
+            ...planEvent(item, day, at(day, '08:00')),
+            reconstructedBatchId: 'batch',
+        }));
+        const events = [logged, ...reconstructed];
+
+        expect(untimedPlanProgress(item, events, nowH)).toEqual(untimedPlanProgress(item, [logged], nowH));
+        expect(regimensFromPlan([item], events, nowH)).toEqual(regimensFromPlan([item], [logged], nowH));
+    });
+
     it('counts a linked dose moved past midnight on its corrected day', () => {
         const item = { ...timed(), outcomes: [{ slot: '2026-03-03T07:15', eventId: 'corrected-dose' }] };
         const moved = planEvent(item, 'corrected-dose', at('2026-03-04', '00:05'));
@@ -689,6 +717,12 @@ describe('timed medication plan', () => {
         const habits = adherenceOf(regimen, doses);
         expect(habits.missRate).toBeCloseTo(1 / 3);
         expect(habits.jitterSdH).toBeCloseTo(Math.sqrt(0.5));
+
+        const reconstructed = {
+            ...planEvent(item, 'reconstructed', at('2026-03-04', '08:00')),
+            reconstructedBatchId: 'batch',
+        };
+        expect(adherenceOf(regimen, [...doses, reconstructed])).toEqual(habits);
     });
 
     it('projects earlier slots and replaces only the slot covered by a future entry', () => {

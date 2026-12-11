@@ -16,6 +16,7 @@ import {
     labInModelUnit,
     rawModelAtLab,
 } from '../../logic';
+import { hasDefaultHormoneDose } from '../domain/dispatch';
 import { Lang } from '../i18n/translations';
 import { formatDate, formatTime, LOCALE_MAP } from '../utils/helpers';
 import LabResultForm from '../components/LabResultForm';
@@ -124,6 +125,16 @@ const Lab: React.FC<LabProps> = ({
         for (const p of calibration.points) m.set(p.id, p);
         return m;
     }, [calibration.points]);
+
+    const firstReconstructedModelTimeH = useMemo(() => {
+        const first = { E2: Infinity, T: Infinity };
+        for (const event of events) {
+            if (!event.reconstructedBatchId) continue;
+            if (hasDefaultHormoneDose(event, 'E2')) first.E2 = Math.min(first.E2, event.timeH);
+            else if (hasDefaultHormoneDose(event, 'T')) first.T = Math.min(first.T, event.timeH);
+        }
+        return first;
+    }, [events]);
 
     const hasCal = modelReady && calibration.points.length > 0;
     const hormoneAdvisory = useMemo(() => getHormoneLevelAdvisory(labResults), [labResults]);
@@ -269,6 +280,10 @@ const Lab: React.FC<LabProps> = ({
                                       : null;
                                 const pct = cmp?.pct ?? 0;
                                 const timing = labDoseContext(res, events);
+                                const hasReconstructedModelHistory =
+                                    modelReady &&
+                                    cmp !== null &&
+                                    firstReconstructedModelTimeH[isT ? 'T' : 'E2'] <= res.timeH;
                                 return (
                                     <div
                                         key={res.id}
@@ -311,6 +326,11 @@ const Lab: React.FC<LabProps> = ({
                                                         {formatDate(d, lang)}
                                                         {timing &&
                                                             `, ${fill(t('lab.after_dose'), { when: sinceDoseLabel(timing.hoursBefore, t, locale) })}`}
+                                                        {timing?.event.reconstructedBatchId && (
+                                                            <span className="mt-1 block">
+                                                                {t('history.past.reconstructed_context')}
+                                                            </span>
+                                                        )}
                                                     </span>
                                                     {/* Against the raw model, named as the plot names it, and
                                                         in words: "13% above" rather than a bare ×1.13. */}
@@ -340,6 +360,11 @@ const Lab: React.FC<LabProps> = ({
                                                         </span>
                                                     )}
                                                 </span>
+                                                {hasReconstructedModelHistory && (
+                                                    <span className={`block text-xs ${muted} mt-1`}>
+                                                        {t('history.past.model_context')}
+                                                    </span>
+                                                )}
                                                 {unused && (
                                                     <span className={`block text-xs ${muted} mt-1`}>
                                                         {t('lab.not_used')}

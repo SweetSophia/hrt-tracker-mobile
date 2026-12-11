@@ -3,10 +3,12 @@ import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils.js';
 import { v5 as uuidv5 } from 'uuid';
 import { Route, type DoseEvent, type HRTMode } from '../domain/types';
 import { canonical } from './backupRecords';
+import { isIndividuallyLoggedDose } from './doseEventSelectors';
 import type { PlanItem } from './plan';
 import {
     followingPlanDay,
     localPlanDay,
+    matchesItem,
     nextClockSlot,
     planAgenda,
     planClockRule,
@@ -76,7 +78,7 @@ export function widgetUndoIds(item: PlanItem, row: PlanOccurrenceRow, events: Do
 }
 
 function widgetUndoRecordIds(receipt: WidgetUndoReceipt, event: DoseEvent, events: DoseEvent[]): string[] | undefined {
-    if (!receipt.contentHash || event.updatedAt !== receipt.savedAt) return;
+    if (!isIndividuallyLoggedDose(event) || !receipt.contentHash || event.updatedAt !== receipt.savedAt) return;
     // Records-only imports can contain duplicate IDs. A bulk delete with that ID would remove both.
     if (events.filter(candidate => candidate.id === event.id).length !== 1) return;
     if (
@@ -92,6 +94,7 @@ function widgetUndoRecordIds(receipt: WidgetUndoReceipt, event: DoseEvent, event
         const removal = matches[0];
         if (
             event.route !== Route.patchApply ||
+            !isIndividuallyLoggedDose(removal) ||
             removal.route !== Route.patchRemove ||
             removal.ester !== event.ester ||
             removal.timeH !== event.timeH ||
@@ -107,9 +110,7 @@ function widgetUndoRecordIds(receipt: WidgetUndoReceipt, event: DoseEvent, event
 export function quickWidgetUndo(item: PlanItem, events: DoseEvent[], now: number) {
     const receipt = item.quickWidgetUndo;
     if (!receipt || receipt.savedAt > now || localPlanDay(receipt.savedAt) !== localPlanDay(now)) return;
-    const event = events.find(
-        entry => entry.id === receipt.eventId && entry.route === item.route && entry.ester === item.ester,
-    );
+    const event = events.find(entry => entry.id === receipt.eventId && matchesItem(item, entry));
     if (!event || event.timeH !== receipt.savedAt / 3600000) return;
     const ids = widgetUndoRecordIds(receipt, event, events);
     if (ids) return { event, ids, savedAt: receipt.savedAt };
@@ -296,7 +297,7 @@ export function widgetItems(
                   ]
                 : [];
         }
-        const matching = recent.filter(event => event.route === item.route && event.ester === item.ester);
+        const matching = recent.filter(event => matchesItem(item, event));
         const linked = new Map(item.outcomes?.map(outcome => [outcome.slot, outcome.eventId]));
         const rows = widgetRows(item, matching, events, projectedDays, linked, firstTravelDay, today, now);
         for (const row of rows) {

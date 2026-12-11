@@ -345,7 +345,9 @@ export const buildReportDocument = async (
             if (bothModes) columns.push(t('settings.hrt_mode'));
             const rows = report.events.map(event => [
                 formatDayTime(lang, localDate(event.timeH)),
-                medicationLabel(event, t),
+                event.reconstructedBatchId
+                    ? `${medicationLabel(event, t)}\n${t('history.past.reconstructed')}`
+                    : medicationLabel(event, t),
                 routeLabel(event, t),
                 doseLabel(event, lang, t),
                 ...(bothModes ? [reportModeLabel(event.reportMode, t)] : []),

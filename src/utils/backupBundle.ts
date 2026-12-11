@@ -47,7 +47,7 @@ import { readPlanOutcomes, readPlanSchedule, readWidgetUndoReceipt } from './pla
 import { quickWidgetUndo, widgetRemovalId } from './doseWidgets';
 import { normalizeSupply, type Pack, type Supply } from './regimen';
 import { cleanDoseMG } from './cleanDose';
-import { canonical, conflictingPatchRemovals, isObject } from './backupRecords';
+import { canonical, conflictingPatchRemovals, isObject, isReconstructedBatchId } from './backupRecords';
 import {
     MAX_IMPORT_ENTRIES,
     loadJSONFromStorage,
@@ -441,6 +441,11 @@ const validateEvent = (raw: unknown, path: string, now?: number): Validation<Dos
         if (raw.route !== Route.patchRemove || !isRecordId(raw.patchApplicationId))
             return { error: `${path}: invalid patchApplicationId` };
         value.patchApplicationId = raw.patchApplicationId;
+    }
+    if (raw.reconstructedBatchId !== undefined) {
+        if (!isReconstructedBatchId(raw.reconstructedBatchId))
+            return { error: `${path}: invalid reconstructedBatchId` };
+        value.reconstructedBatchId = raw.reconstructedBatchId;
     }
     if (stamp.value !== undefined) value.updatedAt = stamp.value;
     return { value };

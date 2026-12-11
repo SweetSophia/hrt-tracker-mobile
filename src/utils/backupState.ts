@@ -19,6 +19,7 @@ import {
 } from '../domain/engine';
 import { MODE_KEYS, ModeKey, SyncState, Tombstones, pruneTombstones, sanitizeTombstones } from './syncMerge';
 import { cleanDoseMG } from './cleanDose';
+import { isReconstructedBatchId } from './backupRecords';
 import { legacyCpaItem, normalizePlanItem, type PlanItem } from './plan';
 
 /** Minimal storage surface used by the pure backup helpers. */
@@ -260,7 +261,7 @@ export const sanitizeImportedEvents = (raw: any): DoseEvent[] => {
     return raw
         .map((item: any) => {
             if (!item || typeof item !== 'object') return null;
-            const { route, timeH, doseMG, ester, extras } = item;
+            const { route, timeH, doseMG, ester, extras, reconstructedBatchId } = item;
             if (!Object.values(Route).includes(route)) return null;
             const target = route === Route.patchRemove ? item.patchApplicationId : undefined;
             // Dropping only a broken link would let this removal close an unrelated patch.
@@ -280,6 +281,7 @@ export const sanitizeImportedEvents = (raw: any): DoseEvent[] => {
                 ester: validEster,
                 extras: sanitizedExtras,
                 ...(target !== undefined ? { patchApplicationId: target } : {}),
+                ...(isReconstructedBatchId(reconstructedBatchId) ? { reconstructedBatchId } : {}),
                 updatedAt: keepStamp(item),
             } as DoseEvent;
         })
