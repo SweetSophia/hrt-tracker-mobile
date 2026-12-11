@@ -25,7 +25,7 @@ function orderPatchChanges(events: DoseEvent[]) {
 }
 
 /** Sort newest first and show linked patch removals before any fresh applications at the same time. */
-export function sortDoseHistory(events: DoseEvent[]): DoseEvent[] {
+export function sortDoseHistory<T extends DoseEvent>(events: T[]): T[] {
     let orderPatch: ReturnType<typeof orderPatchChanges> | undefined;
     return [...events].sort((a, b) => {
         const byTime = b.timeH - a.timeH;

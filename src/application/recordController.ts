@@ -1,5 +1,5 @@
 import { StaleRevisionError, type RecordStore, type StoreChange, type StoreSnapshots } from '../platform/contracts';
-import type { RecordContext, RecordOperation } from '../records/snapshot';
+import { RecordOperationDeclined, type RecordContext, type RecordOperation } from '../records/snapshot';
 import { namespacesFor, recordNamespace, validateChange, validateSnapshot, type RecordScope } from '../records/scope';
 
 export type RecordControllerState =
@@ -13,6 +13,12 @@ export type RecordControllerState =
           readonly recoveryVersion: number;
           readonly error?: unknown;
       };
+
+export class RecordRefreshRequiredError extends Error {
+    constructor() {
+        super('Refresh records before trying again.');
+    }
+}
 
 /** Return true when recovery changed external state that consumers must reconcile. */
 type RecoverRecordCommit = (confirmed: RecordContext) => Promise<boolean | void>;
@@ -162,6 +168,31 @@ export class RecordController {
         if (this.state.status === 'idle') return Promise.reject(new Error('No active record scope'));
         return this.load(this.state.scope, true);
     }
+
+    /** Recover the confirmed snapshot while keeping forms in the same scope mounted. */
+    rereadActive(): Promise<void> {
+        const session = this.session;
+        if (!session) return Promise.reject(new Error('No active record scope'));
+        return this.enqueue(async () => {
+            if (this.session !== session) throw new Error('Record scope changed');
+            const snapshots = await this.readSnapshots(session.scope);
+            if (this.session !== session) throw new Error('Record scope changed');
+            session.snapshots = snapshots;
+            session.needsRefresh = false;
+            const error = await this.recoverCommits(scopeKey(session.scope), { scope: session.scope, snapshots }).catch(
+                (failure: unknown) => failure,
+            );
+            if (this.session !== session) return;
+            this.publish({
+                status: 'ready',
+                scope: session.scope,
+                snapshots,
+                recoveryVersion: this.recoveryVersion,
+                ...(error ? { error } : {}),
+            });
+        });
+    }
+
     private load(input: RecordScope, force: boolean): Promise<void> {
         const scope = Object.freeze({ ...input });
         const key = scopeKey(scope);
@@ -206,7 +237,7 @@ export class RecordController {
         return this.enqueue(async () => {
             let recover: RecoverRecordCommit | void = undefined;
             try {
-                if (session.needsRefresh) throw new Error('Refresh records before trying again.');
+                if (session.needsRefresh) throw new RecordRefreshRequiredError();
                 const context = { scope: session.scope, snapshots: session.snapshots };
                 const plan = operation(context);
                 const changes = checkedChanges(session, plan.changes);
@@ -234,6 +265,7 @@ export class RecordController {
                 }
                 return { result: plan.result, active: session.generation === this.generation };
             } catch (error) {
+                if (error instanceof RecordOperationDeclined) throw error;
                 if (error instanceof StaleRevisionError) session.needsRefresh = true;
                 if (recover) {
                     const key = scopeKey(session.scope);

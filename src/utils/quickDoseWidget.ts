@@ -1,5 +1,5 @@
 import { Route, type DoseEvent } from '../domain/types';
-import { untimedPlanProgress, type PlanItem } from './plan';
+import { matchesItem, untimedPlanProgress, type PlanItem } from './plan';
 import { followingPlanDay, localPlanDay, planOccurrencesOn, planScheduleOn, previousPlanDay } from './planOccurrences';
 
 // Bump with QuickDoseWidgetAgenda.PROJECTION_VERSION when cached frames change meaning.
@@ -15,9 +15,6 @@ export function quickLogSlot(now: number, revision: number): string {
 }
 
 type QuickLogState = 'ready' | 'taken' | 'rest' | 'reserved' | 'unavailable';
-
-const matchesMedication = (item: PlanItem, event: DoseEvent) =>
-    item.route === event.route && item.ester === event.ester;
 
 function isUntimed(item: PlanItem, day: string) {
     if (item.route === Route.patchRemove) return false;
@@ -42,9 +39,7 @@ export function quickLogProgress(
     if (status.kind === 'rest') return { state: 'rest', nextAt: Math.round(status.nextH * HOUR_MS) };
     if (status.kind === 'taken') return { state: 'taken' };
     const tomorrow = midnight(followingPlanDay(day)) / HOUR_MS;
-    const reserved = events.filter(
-        event => matchesMedication(item, event) && event.timeH > nowH && event.timeH < tomorrow,
-    );
+    const reserved = events.filter(event => matchesItem(item, event) && event.timeH > nowH && event.timeH < tomorrow);
     return { state: status.done + reserved.length >= status.total ? 'reserved' : 'ready' };
 }
 
@@ -69,7 +64,7 @@ export function quickLogProjection(item: PlanItem, events: DoseEvent[], now: num
         }
     }
 
-    const matching = events.filter(event => matchesMedication(item, event)).sort((a, b) => a.timeH - b.timeH);
+    const matching = events.filter(event => matchesItem(item, event)).sort((a, b) => a.timeH - b.timeH);
     const byDay = new Map<string, DoseEvent[]>();
     for (const event of matching) {
         const time = event.timeH * HOUR_MS;

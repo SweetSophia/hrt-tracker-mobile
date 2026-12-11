@@ -16,6 +16,7 @@ import {
     followingPlanDay,
     handledPlanSlots,
     localPlanDay,
+    matchesItem,
     nextPlanOccurrence,
     nextUntimedPlanDoseH,
     planAgenda,
@@ -30,6 +31,8 @@ import {
     type PlanScheduleRevision,
     type WidgetUndoReceipt,
 } from './planOccurrences';
+
+export { matchesItem };
 
 /**
  * The medication plan: what the person takes and how often, entered by them.
@@ -366,10 +369,6 @@ export const legacyCpaItem = (raw: string | null): PlanItem | null => {
         return null;
     }
 };
-
-/** A logged dose counts toward an item when it is the same drug by the same route, whatever the amount. */
-export const matchesItem = (item: Pick<PlanItem, 'route' | 'ester'>, e: DoseEvent) =>
-    e.route === item.route && e.ester === item.ester;
 
 export type PlanStatus =
     /** Today is a dose day and it isn't all logged yet. `done` of `total` are in. */

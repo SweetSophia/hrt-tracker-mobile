@@ -146,4 +146,22 @@ describe('Android reminder schedules', () => {
         const planned = planEvent(item, 'already scheduled', at(today, '20:00'));
         expect(resolveReminder(target, 'transfem', [item], [planned], due)).toBeUndefined();
     });
+
+    it('keeps a due reminder when a reconstructed record links to its slot', () => {
+        const item = plan();
+        const slot = `${today}T08:00`;
+        const reconstructed = {
+            ...planEvent(item, 'reconstructed', at(today, '08:00')),
+            reconstructedBatchId: 'batch',
+        };
+        item.outcomes = [{ slot, eventId: reconstructed.id }];
+        const planned = planEvent(item, 'planned', at(today, '19:30'));
+        const events = [reconstructed, planned];
+
+        const [morning, evening] = scheduleDoseReminders('transfem', [item], events, now);
+        expect(morning.excludedDays).toEqual([]);
+        expect(evening.excludedDays).toEqual([reminderDay(now)]);
+        const target = { planKey: morning.planKey, day: reminderDay(now), minuteOfDay: morning.minuteOfDay };
+        expect(resolveReminder(target, 'transfem', [item], events, now)?.occurrence.slot).toBe(slot);
+    });
 });

@@ -104,7 +104,7 @@ it('extends personalized clearance through the entire eight-week washout', () =>
         });
         const input = {
             ...r.input,
-            events,
+            events: events.map(event => ({ ...event, reconstructedBatchId: 'synthetic-history' })),
             labResults,
             horizonH,
             calibrationMethod: 'mipd' as const,

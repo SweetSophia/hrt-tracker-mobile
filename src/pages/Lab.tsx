@@ -23,7 +23,7 @@ import VialDoodle from '../components/VialDoodle';
 import CalibrationPlot from '../components/CalibrationPlot';
 import { HormoneLevelAdvisoryLine } from '../components/DoseAdvisory';
 import { fill } from '../utils/regimenText';
-import { labDetailsText, labVsModelPct, sinceDoseLabel } from '../utils/labReport';
+import { labDetailsText, labVsModelPct, reconstructedHormoneHistory, sinceDoseLabel } from '../utils/labReport';
 import { useHRTMode } from '../contexts/HRTModeContext';
 import { copyText } from '../utils/clipboard';
 import { clinicalUnit } from '../utils/clinicalUnit';
@@ -124,6 +124,8 @@ const Lab: React.FC<LabProps> = ({
         for (const p of calibration.points) m.set(p.id, p);
         return m;
     }, [calibration.points]);
+
+    const hasReconstructedHormoneHistory = useMemo(() => reconstructedHormoneHistory(events), [events]);
 
     const hasCal = modelReady && calibration.points.length > 0;
     const hormoneAdvisory = useMemo(() => getHormoneLevelAdvisory(labResults), [labResults]);
@@ -269,6 +271,8 @@ const Lab: React.FC<LabProps> = ({
                                       : null;
                                 const pct = cmp?.pct ?? 0;
                                 const timing = labDoseContext(res, events);
+                                const hasReconstructedDoseByDraw =
+                                    modelReady && cmp !== null && hasReconstructedHormoneHistory(res);
                                 return (
                                     <div
                                         key={res.id}
@@ -311,6 +315,11 @@ const Lab: React.FC<LabProps> = ({
                                                         {formatDate(d, lang)}
                                                         {timing &&
                                                             `, ${fill(t('lab.after_dose'), { when: sinceDoseLabel(timing.hoursBefore, t, locale) })}`}
+                                                        {timing?.event.reconstructedBatchId && (
+                                                            <span className="mt-1 block">
+                                                                {t('history.past.reconstructed_context')}
+                                                            </span>
+                                                        )}
                                                     </span>
                                                     {/* Against the raw model, named as the plot names it, and
                                                         in words: "13% above" rather than a bare ×1.13. */}
@@ -340,6 +349,11 @@ const Lab: React.FC<LabProps> = ({
                                                         </span>
                                                     )}
                                                 </span>
+                                                {hasReconstructedDoseByDraw && (
+                                                    <span className={`block text-xs ${muted} mt-1`}>
+                                                        {t('history.past.model_context')}
+                                                    </span>
+                                                )}
                                                 {unused && (
                                                     <span className={`block text-xs ${muted} mt-1`}>
                                                         {t('lab.not_used')}

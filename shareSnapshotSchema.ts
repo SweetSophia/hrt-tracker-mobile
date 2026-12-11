@@ -75,6 +75,7 @@ export interface DosageShareSnapshot {
         ester: string;
         extras: Record<string, number>;
         patchApplicationId?: string;
+        reconstructed?: true;
     }>;
     simulation: null | {
         timeH: number[];
@@ -159,6 +160,8 @@ export function sanitizeShareSnapshot(raw: unknown): { snapshot?: DosageShareSna
         )
             return { error: `${path}.doseMG is invalid` };
         if (!isJsonObject(event.extras)) return { error: `${path}.extras must be an object` };
+        if (event.reconstructed !== undefined && typeof event.reconstructed !== 'boolean')
+            return { error: `${path}.reconstructed is invalid` };
 
         const extras: Record<string, number> = {};
         for (const [key, value] of Object.entries(event.extras)) {
@@ -181,6 +184,7 @@ export function sanitizeShareSnapshot(raw: unknown): { snapshot?: DosageShareSna
             ester: event.ester,
             extras,
             ...(target !== undefined ? { patchApplicationId: target } : {}),
+            ...(event.reconstructed === true ? { reconstructed: true as const } : {}),
         });
     }
 

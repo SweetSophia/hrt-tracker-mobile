@@ -1,6 +1,11 @@
 import { anonymizeShareEvents } from './shareSnapshot';
 import { DoseEvent, HRTMode, SimulationResult } from '../../logic';
-import { encodeShareSnapshot, EncryptedShareSnapshot, sanitizeShareSnapshot } from '../../shareSnapshotSchema';
+import {
+    encodeShareSnapshot,
+    EncryptedShareSnapshot,
+    sanitizeShareSnapshot,
+    type DosageShareSnapshot,
+} from '../../shareSnapshotSchema';
 import { apiEndpoint, apiFetch } from './apiClient';
 import {
     decryptShareSnapshot,
@@ -10,12 +15,15 @@ import {
     wrapShareKey,
 } from './shareCrypto';
 
+export type SharedDoseEvent = Omit<DoseEvent, 'reconstructedBatchId'> &
+    Pick<DosageShareSnapshot['events'][number], 'reconstructed'>;
+
 export interface SharedDosageSnapshot {
     version: 1;
     mode: HRTMode;
     timezone: string;
     createdAt: number;
-    events: DoseEvent[];
+    events: SharedDoseEvent[];
     simulation: SimulationResult | null;
 }
 

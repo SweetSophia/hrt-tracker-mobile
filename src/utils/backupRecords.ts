@@ -4,6 +4,8 @@ import { cleanDoseMG } from './cleanDose';
 export const isObject = (value: unknown): value is Record<string, unknown> =>
     !!value && typeof value === 'object' && !Array.isArray(value);
 
+export const isReconstructedBatchId = (value: unknown): value is string => typeof value === 'string' && value !== '';
+
 /**
  * A deterministic JSON form for "same timestamp, same content?" checks, so
  * object key order from another device does not look like an edit.

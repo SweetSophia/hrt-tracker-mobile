@@ -39,6 +39,7 @@ import { useEscapeLayer, SelectChevron } from './CustomSelect';
 import GuideFold from './dose_form/GuideFold';
 import Tick from './Tick';
 import { cleanDoseMG } from '../utils/cleanDose';
+import { isIndividuallyLoggedDose } from '../utils/doseEventSelectors';
 import {
     formatRecordDecimal,
     formatRecordSummary,
@@ -104,6 +105,9 @@ interface DoseFormProps {
     quickDoses?: QuickDose[];
     onAddQuickDose?: (dose: QuickDose) => Promise<boolean>;
     onDeleteQuickDose?: (id: string) => Promise<boolean>;
+    onAddPastDoses?: (trigger: HTMLButtonElement) => void;
+    /** Collect a medication and dose for a period. The wizard supplies its dates. */
+    historyMedication?: boolean;
     /** Existing doses: a new dose starts on the route and drug of the last
      *  one, and recent use shows whether it is already running high. */
     events?: DoseEvent[];
@@ -148,6 +152,8 @@ const DoseForm: React.FC<DoseFormProps> = ({
     quickDoses,
     onAddQuickDose,
     onDeleteQuickDose,
+    onAddPastDoses,
+    historyMedication = false,
     events = [],
 }) => {
     const { t, lang } = useTranslation();
@@ -387,6 +393,7 @@ const DoseForm: React.FC<DoseFormProps> = ({
             const routes = menuRoutes(isTransmasc);
             const last = events.reduce<DoseEvent | null>(
                 (best, ev) =>
+                    isIndividuallyLoggedDose(ev) &&
                     ev.timeH <= nowH &&
                     ev.route !== Route.patchRemove &&
                     routes.includes(ev.route) &&
@@ -672,6 +679,9 @@ const DoseForm: React.FC<DoseFormProps> = ({
             extras: doseExtras(),
         };
 
+        if (eventToEdit?.reconstructedBatchId !== undefined)
+            newEvent.reconstructedBatchId = eventToEdit.reconstructedBatchId;
+
         if (route === Route.patchRemove && eventToEdit?.route === Route.patchRemove) {
             // The removal editor has no hormone selector. Preserve the recorded hormone and its patch.
             newEvent.ester = eventToEdit.ester;
@@ -680,7 +690,10 @@ const DoseForm: React.FC<DoseFormProps> = ({
         }
         let saved = false;
         try {
-            saved = await onSave(newEvent, !eventToEdit && route === Route.patchApply && replacePreviousPatch);
+            saved = await onSave(
+                newEvent,
+                !historyMedication && !eventToEdit && route === Route.patchApply && replacePreviousPatch,
+            );
         } finally {
             // A failed write leaves a draft ready to retry. Swallow double taps
             // after success if the caller keeps the form mounted.
@@ -717,9 +730,9 @@ const DoseForm: React.FC<DoseFormProps> = ({
 
     const prefilledRoute = prefilledDose?.route ?? eventToEdit?.route;
     const availableRoutes = useMemo(() => {
-        const routes = menuRoutes(isTransmasc);
+        const routes = menuRoutes(isTransmasc).filter(value => !historyMedication || value !== Route.patchRemove);
         return prefilledRoute && !routes.includes(prefilledRoute) ? [...routes, prefilledRoute] : routes;
-    }, [isTransmasc, prefilledRoute]);
+    }, [historyMedication, isTransmasc, prefilledRoute]);
 
     useEffect(() => {
         if (!availableRoutes.includes(route)) {
@@ -736,7 +749,13 @@ const DoseForm: React.FC<DoseFormProps> = ({
         if (!availableEsters.includes(ester)) {
             let last: DoseEvent | null = null;
             for (const e of events) {
-                if (e.route === route && availableEsters.includes(e.ester) && (!last || e.timeH > last.timeH)) last = e;
+                if (
+                    isIndividuallyLoggedDose(e) &&
+                    e.route === route &&
+                    availableEsters.includes(e.ester) &&
+                    (!last || e.timeH > last.timeH)
+                )
+                    last = e;
             }
             setEster(last?.ester ?? availableEsters[0]);
         }
@@ -771,7 +790,7 @@ const DoseForm: React.FC<DoseFormProps> = ({
     // Recent-use heads-up, based on doses already logged (not the still-unsaved
     // value being typed here). Covers CPA and injections too, which the static
     // per-dose guide above doesn't — see getDoseAdvisory in logic.ts.
-    const doseAdvisory = useMemo(() => getDoseAdvisory(events), [events]);
+    const doseAdvisory = useMemo(() => getDoseAdvisory(events.filter(isIndividuallyLoggedDose)), [events]);
 
     const guideUnitLabel = doseGuide?.config ? t(`dose.guide.unit.${doseGuide.config.unitKey}`) : '';
     const guideRangeText = doseGuide?.config
@@ -821,7 +840,7 @@ const DoseForm: React.FC<DoseFormProps> = ({
             window.open(url, '_blank', 'noopener,noreferrer');
         });
     };
-    const canLoadTemplate = !eventToEdit && templates.length > 0;
+    const canLoadTemplate = !historyMedication && !eventToEdit && templates.length > 0;
     const renderLoadTemplateControl = () => {
         // Hidden rather than greyed out while there is nothing to load: a dead
         // button gave no hint why. It appears once the bookmark button in the
@@ -973,8 +992,20 @@ const DoseForm: React.FC<DoseFormProps> = ({
             <div
                 className={`space-y-4 flex-1 ${!isInline ? 'overflow-y-auto px-6 pb-4' : hideHeader ? 'pb-2' : 'pb-4'}`}
             >
+                {onAddPastDoses && (
+                    <button
+                        type="button"
+                        className="btn-ghost logging-touch-target min-h-11 text-[var(--accent-ink)]"
+                        disabled={isSaving}
+                        onClick={event => {
+                            if (!isSavingRef.current) onAddPastDoses(event.currentTarget);
+                        }}
+                    >
+                        {t('history.past.title')}
+                    </button>
+                )}
                 {/* Time */}
-                <div ref={timeRowRef}>
+                <div ref={timeRowRef} hidden={historyMedication}>
                     <button
                         ref={timeButtonRef}
                         type="button"
@@ -1178,7 +1209,7 @@ const DoseForm: React.FC<DoseFormProps> = ({
                                     errorId={doseErrorId}
                                 />
                             )}
-                            {route === Route.patchApply && !eventToEdit && (
+                            {route === Route.patchApply && !eventToEdit && !historyMedication && (
                                 <div className="mt-4">
                                     <PatchReplacementSwitch
                                         context="manual"
@@ -1403,7 +1434,7 @@ const DoseForm: React.FC<DoseFormProps> = ({
                           ? t('template.loaded')
                           : ''}
                 </span>
-                <div className="flex gap-2 items-center flex-wrap min-h-10">
+                <div className={historyMedication ? 'hidden' : 'flex gap-2 items-center flex-wrap min-h-10'}>
                     {/* Template Save Section. Both halves clip, to collapse to
                         nothing in turn, so their buttons draw the focus ring
                         inside their own box, where it isn't cut off. */}
@@ -1537,8 +1568,8 @@ const DoseForm: React.FC<DoseFormProps> = ({
                             <Busy size={16} className="animate-spin" />
                         ) : (
                             <>
-                                <Save size={16} />
-                                <span>{t('btn.save')}</span>
+                                {!historyMedication && <Save size={16} />}
+                                <span>{t(historyMedication ? 'onboarding.next' : 'btn.save')}</span>
                             </>
                         )}
                     </button>

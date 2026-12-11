@@ -158,6 +158,20 @@ describe('report PDF', () => {
         expect(text).toContain('Patch remove');
     });
 
+    it.each(['zh', 'zh-TW', 'yue', 'ja', 'ko'] as const)('renders the reconstructed dose label in %s', async lang => {
+        const batchId = 'synthetic-reconstructed-batch';
+        const report = prepareReport(
+            { events: [{ ...events[0], reconstructedBatchId: batchId }, events[1]], labResults: [] },
+            selection(),
+            NOW,
+        );
+        const t = translator(lang);
+        const text = await render(report, lang, t);
+
+        expect(text.split('\n')).toContain(t('history.past.reconstructed'));
+        expect(text).not.toContain(batchId);
+    });
+
     it('numbers its pages', async () => {
         const text = await render(prepared(), 'en');
         expect(text).toMatch(/Page 1 \/ 1/);

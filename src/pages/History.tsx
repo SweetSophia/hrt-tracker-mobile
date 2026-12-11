@@ -130,6 +130,7 @@ interface HistoryProps {
     quickDoses?: QuickDose[];
     onAddQuickDose?: (dose: QuickDose) => Promise<boolean>;
     onDeleteQuickDose?: (id: string) => Promise<boolean>;
+    onAddPastDoses?: (trigger: HTMLButtonElement) => void;
     /** A dose to open for editing on arrival, when another page (a dose on
      *  the Overview's chart) sent someone here to change it. */
     openEditId?: string | null;
@@ -152,6 +153,7 @@ const History: React.FC<HistoryProps> = ({
     quickDoses,
     onAddQuickDose,
     onDeleteQuickDose,
+    onAddPastDoses,
     openEditId,
     onOpenEditHandled,
 }) => {
@@ -163,10 +165,12 @@ const History: React.FC<HistoryProps> = ({
     const [headerHeight, setHeaderHeight] = useState<number>();
     const [editingId, setEditingId] = useState<string | null>(openEditId ?? null);
 
-    // Batch add: repeat the quick-add dose at a fixed interval.
+    // Batch add applies to one save. Disarm it on every close, including when
+    // the past-dose wizard closes the form. Keep the interval and count.
     const [batchOn, setBatchOn] = useState(false);
     const [batchIntervalDays, setBatchIntervalDays] = useState('1');
     const [batchCount, setBatchCount] = useState('7');
+    if (!isQuickAddOpen && batchOn) setBatchOn(false);
 
     // Batch delete: selection mode over the list.
     const [selectMode, setSelectMode] = useState(false);
@@ -326,13 +330,7 @@ const History: React.FC<HistoryProps> = ({
         if (row) focusAndReveal(row);
     };
 
-    // Batch add is a choice for one save, not a mode the form stays in: left
-    // on, the next single dose quietly went in seven times. Every way the form
-    // closes turns it off; the interval and count are kept for next time.
-    const closeQuickAdd = () => {
-        setIsQuickAddOpen(false);
-        setBatchOn(false);
-    };
+    const closeQuickAdd = () => setIsQuickAddOpen(false);
 
     const parsedInterval = parseRecordDecimal(batchIntervalDays, locale);
     const parsedCount = parseRecordDecimal(batchCount, locale);
@@ -484,6 +482,9 @@ const History: React.FC<HistoryProps> = ({
                                 <span className="font-medium text-[var(--text)] [overflow-wrap:anywhere] text-sm">
                                     {isRemoval ? t('route.patchRemove') : drugLabel(ev.ester, t)}
                                 </span>
+                                {ev.reconstructedBatchId && (
+                                    <span className={`text-xs ${muted}`}>{t('history.past.reconstructed')}</span>
+                                )}
                                 {wornH !== undefined && (
                                     <span className={`text-xs [overflow-wrap:anywhere] ${muted}`}>
                                         {t('timeline.patch_worn').replace(
@@ -745,6 +746,7 @@ const History: React.FC<HistoryProps> = ({
                                     quickDoses={quickDoses}
                                     onAddQuickDose={onAddQuickDose}
                                     onDeleteQuickDose={onDeleteQuickDose}
+                                    onAddPastDoses={onAddPastDoses}
                                 />
                             </NativeBackScope>
                         </div>

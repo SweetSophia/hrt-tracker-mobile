@@ -37,6 +37,35 @@ describe('v1 share route compatibility', () => {
     const sc = { ...oral, id: 'local-sc', route: Route.sc, doseMG: 1.2 };
     const pellet = { ...oral, id: 'local-pellet', route: Route.pellet, doseMG: 10 };
 
+    it('replaces local batch IDs with a boolean through snapshot building and encrypted sharing', async () => {
+        const shared = buildSharedDosageSnapshot({
+            mode: 'transfem',
+            events: [
+                { ...oral, reconstructedBatchId: 'private-batch' },
+                { ...nasal, reconstructedBatchId: 'private-batch' },
+                sc,
+            ],
+            simulation: null,
+            calibrationFn: () => 1,
+        });
+        expect(JSON.stringify(shared)).not.toMatch(/reconstructedBatchId|private-batch/);
+        const key = generateShareKey();
+        const opened = await decryptShareSnapshot(await sealSnapshotForLink(shared, key), key);
+        expect(opened?.events.map(event => [event.route, event.reconstructed])).toEqual([
+            [Route.oral, true],
+            [Route.nasal, true],
+            [Route.sc, undefined],
+        ]);
+        expect(JSON.stringify(opened)).not.toMatch(/reconstructedBatchId|private-batch/);
+    });
+
+    it('only accepts boolean reconstruction markers and omits false markers', () => {
+        const withMarker = (reconstructed: unknown) =>
+            sanitizeShareSnapshot({ ...snapshot, events: [{ ...oral, reconstructed }] });
+        expect(withMarker('true').error).toContain('.reconstructed');
+        expect(withMarker(false).snapshot?.events).toEqual([oral]);
+    });
+
     it('keeps new routes out of the v1 events an older live viewer validates', async () => {
         const key = generateShareKey();
         const local = {

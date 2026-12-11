@@ -804,6 +804,83 @@ describe('complete backup bundle data layer', () => {
         expect(target.getItem('app-auto-backup')).toBeNull();
     });
 
+    it.each([
+        ['equal-time local provenance', 1_000, 1_000, true],
+        ['equal-time incoming provenance', 1_000, 1_000, false],
+        ['newer incoming legacy edit', 1_000, 2_000, true],
+        ['newer local legacy edit', 2_000, 1_000, false],
+    ] as const)(
+        'merges complete backups with %s and keeps the batch ID',
+        async (_, localAt, incomingAt, localHasBatch) => {
+            const batch = { reconstructedBatchId: 'synthetic-batch' };
+            const local = event('overlap', {
+                doseMG: localAt / 500,
+                updatedAt: localAt,
+                ...(localHasBatch ? batch : {}),
+            });
+            const incoming = event('overlap', {
+                doseMG: incomingAt / 500,
+                updatedAt: incomingAt,
+                ...(localHasBatch ? {} : batch),
+            });
+            const unrelated = event('unrelated');
+            const eventsKey = key('transfem', 'events');
+            const source = new MemoryStorage();
+            source.setItem(eventsKey, JSON.stringify([incoming, unrelated]));
+            const target = new MemoryStorage();
+            target.setItem(eventsKey, JSON.stringify([local]));
+            const store = new WebRecordStore(target, 'offline');
+
+            const merged = planCompleteBackup(await planningContext(store), build(source), 'merge', NOW);
+            expect(merged.result.preview.blocked).not.toContain('transfem.events');
+            expect(merged.result.applied.applied).toContain('transfem.events');
+            await store.commit(merged.changes);
+            const winner = incomingAt > localAt ? incoming : local;
+            expect(JSON.parse(target.getItem(eventsKey)!)).toEqual([{ ...winner, ...batch }, unrelated]);
+        },
+    );
+
+    it('blocks equal-time complete backup doses with distinct populated batch IDs', () => {
+        const eventsKey = key('transfem', 'events');
+        const local = event('overlap', { reconstructedBatchId: 'synthetic-local-batch' });
+        const incoming = event('overlap', { reconstructedBatchId: 'synthetic-incoming-batch' });
+        const source = new MemoryStorage();
+        source.setItem(eventsKey, JSON.stringify([incoming, event('unrelated')]));
+        const target = new MemoryStorage();
+        target.setItem(eventsKey, JSON.stringify([local]));
+        const bundle = build(source);
+
+        expect(inspectCompleteBackupBundle(bundle, context(target)).conflicts).toContainEqual(
+            expect.stringContaining('has equal updatedAt but different content'),
+        );
+        expect(mergeCompleteBackupBundleToStorage(bundle, context(target)).blocked).toContain('transfem.events');
+        expect(JSON.parse(target.getItem(eventsKey)!)).toEqual([local]);
+    });
+
+    it('still blocks a patch removal with inherited provenance when its linked application would change', () => {
+        const eventsKey = key('transfem', 'events');
+        const application = event('application', { route: Route.patchApply, doseMG: 0.1 });
+        const removal = event('removal', { route: Route.patchRemove, doseMG: 0, timeH: 500_010 });
+        const local = [
+            { ...application, doseMG: 0.2, updatedAt: 2_000 },
+            { ...removal, reconstructedBatchId: 'synthetic-batch' },
+        ];
+        const source = new MemoryStorage();
+        source.setItem(
+            eventsKey,
+            JSON.stringify([application, { ...removal, patchApplicationId: application.id, updatedAt: 2_000 }]),
+        );
+        const target = new MemoryStorage();
+        target.setItem(eventsKey, JSON.stringify(local));
+        const bundle = build(source);
+
+        expect(inspectCompleteBackupBundle(bundle, context(target)).conflicts).toContainEqual(
+            expect.stringContaining('patch removal removal would point to a different application'),
+        );
+        expect(mergeCompleteBackupBundleToStorage(bundle, context(target)).blocked).toContain('transfem.events');
+        expect(JSON.parse(target.getItem(eventsKey)!)).toEqual(local);
+    });
+
     it('round-trips portable preferences and keeps the saved palette when an older backup omits it', async () => {
         const source = seed();
         source.setItem('hrt-lang', 'de');

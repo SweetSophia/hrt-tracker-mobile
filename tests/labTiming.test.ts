@@ -62,6 +62,21 @@ describe('labDetailsText', () => {
             .map(r => r.split('\t'));
         expect(rows).toHaveLength(2);
         const [h, r] = rows;
+        expect(h.slice(0, 13)).toEqual([
+            'drawn',
+            'hormone',
+            'lab value',
+            'lab unit',
+            'assay',
+            'last dose route',
+            'last dose drug',
+            'last dose mg',
+            'sublingual hold min',
+            'hours from dose to draw',
+            'model before calibration',
+            'model unit',
+            'lab vs model',
+        ]);
         const col = (name: string) => r[h.indexOf(name)];
         expect(col('hormone')).toBe('estradiol');
         expect(col('assay')).toBe('LC-MS/MS');
@@ -79,7 +94,65 @@ describe('labDetailsText', () => {
             .split('\t');
         expect(row[5]).toBe('');
         expect(rawModelAtLab(sim, lab(NOW_H - 2000, 20))).toBeNull();
-        expect(row.at(-1)).toBe('');
+        expect(row[12]).toBe('');
+    });
+
+    it('appends independent timing and hormone history flags to the copied table', () => {
+        const batchId = 'synthetic-batch';
+        const reconstructed = { reconstructedBatchId: batchId };
+        const history = [
+            { ...dose(Route.injection, Ester.E2, 2, NOW_H - 30), ...reconstructed },
+            { ...dose(Route.injection, Ester.TE, 50, NOW_H - 29), ...reconstructed },
+            dose(Route.oral, Ester.E2, 2, NOW_H - 26),
+            {
+                ...dose(Route.patchApply, Ester.E2, 0, NOW_H - 10, { [ExtraKey.releaseRateUGPerDay]: 100 }),
+                ...reconstructed,
+            },
+            dose(Route.oral, Ester.E2, 2, NOW_H - 2),
+        ];
+        const labs = [lab(NOW_H - 24, 130), lab(NOW_H - 6, 140), lab(NOW_H, 150), lab(NOW_H, 400, 'ng/dl')];
+        const text = labDetailsText(labs, history, runSimulation(history, BW));
+        const [header, ...rows] = text.split('\n').map(line => line.split('\t'));
+
+        expect(header.slice(13)).toEqual(['last dose reconstructed', 'reconstructed modeled dose at or before draw']);
+        expect(rows.map(row => row.slice(13))).toEqual([
+            ['no', 'no'],
+            ['yes', 'yes'],
+            ['no', 'yes'],
+            ['yes', 'yes'],
+        ]);
+        expect(text).not.toContain(batchId);
+    });
+
+    it('describes a washed-out reconstructed dose as history for the draw', () => {
+        const draw = lab(NOW_H, 150);
+        const logged = dose(Route.oral, Ester.E2, 2, NOW_H - 2);
+        const old = {
+            ...dose(Route.oral, Ester.E2, 2, NOW_H - 180 * 24),
+            reconstructedBatchId: 'old-reconstruction',
+        };
+        const options = { sampleTimesH: [draw.timeH] };
+        const history = [old, logged];
+        const model = runSimulation(history, BW, null, options);
+        const estimate = rawModelAtLab(model, draw);
+        expect(estimate).toBeGreaterThan(0);
+        expect(estimate).toBe(rawModelAtLab(runSimulation([logged], BW, null, options), draw));
+
+        const [header, row] = labDetailsText([draw], history, model)
+            .split('\n')
+            .map(line => line.split('\t'));
+        expect(row[header.indexOf('last dose reconstructed')]).toBe('no');
+        expect(row[header.indexOf('reconstructed modeled dose at or before draw')]).toBe('yes');
+    });
+
+    it('flags reconstructed timing without a comparison and leaves absent timing and model flags blank', () => {
+        const event = { ...dose(Route.oral, Ester.E2, 2, NOW_H - 2), reconstructedBatchId: 'synthetic-batch' };
+        const [, priorDraw, laterDraw] = labDetailsText([lab(NOW_H - 3, 100), lab(NOW_H, 150)], [event], null)
+            .split('\n')
+            .map(line => line.split('\t'));
+
+        expect(priorDraw.slice(13)).toEqual(['', '']);
+        expect(laterDraw.slice(13)).toEqual(['yes', '']);
     });
 });
 

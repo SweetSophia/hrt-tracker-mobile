@@ -29,7 +29,8 @@ import { useAppModel } from './useAppModel';
 import { useTranslation } from '../contexts/LanguageContext';
 import { useHRTMode } from '../contexts/HRTModeContext';
 import { useRecordController } from '../contexts/RecordsContext';
-import type { BeforeRecordCommit } from '../application/recordController';
+import { RecordRefreshRequiredError, type BeforeRecordCommit } from '../application/recordController';
+import { StaleRevisionError } from '../platform/contracts';
 import { getAndroidDoseReminders } from '../platform/capacitor/doseReminders';
 import { recordNamespace } from '../records/scope';
 import { planWidgetMutation } from '../records/widgetCommands';
@@ -58,6 +59,14 @@ import {
     type RecordEdit,
     type PlanOccurrenceAction,
 } from '../records/commands';
+import {
+    HistoricalReviewChanged,
+    planHistoricalBatch,
+    planUndoHistoricalBatch,
+    reviewHistoricalDoses,
+    type HistoricalDoseBatch,
+} from '../records/historicalCommands';
+import type { HistoricalDoseChoices, HistoricalDosePeriod } from '../utils/historicalDoses';
 
 export type { DoseTemplate, QuickDose } from '../utils/backupState';
 export interface DoseDayGroup {
@@ -329,6 +338,34 @@ export const useAppData = (showDialog: ShowDialog, { withPrediction = false }: {
     const updateEvent = (event: DoseEvent) => edit({ kind: 'events', action: 'update', records: [event] });
     const deleteEvent = (id: string) => edit({ kind: 'events', action: 'delete', ids: [id] });
     const deleteEvents = (ids: string[]) => edit({ kind: 'events', action: 'delete', ids });
+    const writeHistoricalDoses = async (
+        operation: RecordOperation<void>,
+        canRetry = true,
+    ): Promise<'saved' | 'changed' | 'failed'> => {
+        try {
+            return (await dispatch(operation)).active ? 'saved' : 'changed';
+        } catch (error) {
+            if (error instanceof HistoricalReviewChanged) return 'changed';
+            try {
+                liveContext();
+                await controller.rereadActive();
+            } catch {
+                return 'failed';
+            }
+            // Revalidate the same batch against the reread before deciding it changed.
+            return canRetry && (error instanceof StaleRevisionError || error instanceof RecordRefreshRequiredError)
+                ? writeHistoricalDoses(operation, false)
+                : 'failed';
+        }
+    };
+    const historicalDoseActions = {
+        review: (periods: readonly HistoricalDosePeriod[], choices: HistoricalDoseChoices, at: number) =>
+            reviewHistoricalDoses(liveContext(), periods, choices, at),
+        save: (batch: HistoricalDoseBatch) =>
+            writeHistoricalDoses(context => planHistoricalBatch(context, batch, Date.now())),
+        undo: (batch: HistoricalDoseBatch) =>
+            writeHistoricalDoses(context => planUndoHistoricalBatch(context, batch, Date.now())),
+    };
     const clearAllEvents = () => {
         const ids = readRecordState(liveContext()).events.map(event => event.id);
         if (ids.length)
@@ -578,6 +615,7 @@ export const useAppData = (showDialog: ShowDialog, { withPrediction = false }: {
         predictionE2,
         groupedEvents,
         addEvents,
+        historicalDoseActions,
         updateEvent,
         deleteEvent,
         deleteEvents,
