@@ -919,8 +919,9 @@ export default function PastDoseWizard({ actions, onCancel, onOpenHistory, onBus
         setScheduleError(null);
         if (step === 'review') setStep('schedule');
         else if (step === 'schedule') setStep('medication');
-        else if (step === 'medication' && !draft.medication && drafts.length > 1) {
-            setDrafts(drafts.slice(0, -1));
+        else if (step === 'medication' && active > 0) {
+            // Only a newly added period with no confirmed medication can be dropped.
+            if (!draft.medication && active === drafts.length - 1) setDrafts(drafts.slice(0, -1));
             setActive(active - 1);
             setStep('schedule');
         } else onCancel();

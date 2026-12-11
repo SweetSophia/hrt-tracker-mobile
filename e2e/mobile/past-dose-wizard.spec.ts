@@ -259,6 +259,35 @@ test('reviewing a choice keeps a future dose skipped until a new review', async 
     await expect(future).toHaveCount(0);
 });
 
+test('Back from a later medication step keeps the completed and in-progress periods', async ({ context, page }) => {
+    await seedStorage(context, baseStorage());
+    const wizard = await openWizard(page);
+    await enterOralSchedule(wizard);
+    await setPeriod(wizard, '2024-06-01', '2024-06-03', '08:00');
+    await wizard.getByTestId('past-dose-add-period').click();
+    await enterOralSchedule(wizard, '2');
+    await setPeriod(wizard, '2024-06-04', '2024-06-05', '09:00');
+
+    await wizard.getByTestId('past-dose-back').click();
+    await expect(wizard.getByRole('textbox', { name: 'Dose (mg)', exact: true })).toHaveValue('2');
+    await page.keyboard.press('Escape');
+    const periods = wizard.getByTestId('past-dose-period');
+    await expect(periods.nth(0)).toHaveAttribute('aria-pressed', 'true');
+    await expect(wizard.getByTestId('past-dose-start')).toHaveValue('2024-06-01');
+
+    await periods.nth(1).click();
+    await expect(wizard.getByTestId('past-dose-start')).toHaveValue('2024-06-04');
+    await expect(wizard.getByTestId('past-dose-end')).toHaveValue('2024-06-05');
+    await expect(wizard.getByTestId('past-dose-time')).toHaveValue('09:00');
+
+    await wizard.getByTestId('past-dose-add-period').click();
+    await page.keyboard.press('Escape');
+    await expect(periods).toHaveCount(2);
+    await expect(periods.nth(1)).toHaveAttribute('aria-pressed', 'true');
+    await wizard.getByTestId('past-dose-review').click();
+    await expect(wizard.getByTestId('past-dose-count')).toHaveText('5');
+});
+
 test('preserves omissions and removals through edits to other periods', async ({ context, page }) => {
     await seedStorage(context, baseStorage());
     const wizard = await openWizard(page);
