@@ -514,22 +514,29 @@ export function mcmcCalibrate(
     const times = baselineSim.timeH;
     const knotCurves = buildCurves(events, times, grid.routes);
 
-    // Per segment, the posterior mean is linear in the knot curves:
-    // Σ_c Σ_r coef[c][r] · C_{c,r}(t).
-    const buildCoefficients = (amplitude: (value: number) => number) =>
-        segDraws.map(list => {
-            const coef = new Map<number, number[]>();
-            for (const d of list) {
-                for (const [c, w] of d.cs) {
-                    const row = coef.get(c) ?? new Array(R + 1).fill(0);
-                    for (let r = 0; r < R; r++) row[r] += (w * amplitude(d.amps[r])) / list.length;
-                    row[R] += (w * amplitude(d.sharedAmp)) / list.length;
-                    coef.set(c, row);
+    // Sum both sets of knot coefficients during fitting so only the draws
+    // used for uncertainty need to survive. Bound the forecast amplitudes
+    // independently of the fitted clearance tails.
+    const coefs = segDraws.map(list => {
+        const coef = new Map<number, { baseline: number[]; projection: number[] }>();
+        for (const d of list) {
+            const bounded = d.amps.map(clampFactor);
+            const shared = clampFactor(d.sharedAmp);
+            for (const [c, w] of d.cs) {
+                const row = coef.get(c) ?? {
+                    baseline: new Array<number>(R).fill(0),
+                    projection: new Array<number>(R + 1).fill(0),
+                };
+                for (let r = 0; r < R; r++) {
+                    row.baseline[r] += (w * d.amps[r]) / list.length;
+                    row.projection[r] += (w * bounded[r]) / list.length;
                 }
+                row.projection[R] += (w * shared) / list.length;
+                coef.set(c, row);
             }
-            return coef;
-        });
-    const coefs = buildCoefficients(value => value);
+        }
+        return coef;
+    });
 
     // Index and weight of t on the baseline time grid.
     const locate = (t: number): [number, number] | null => {
@@ -578,9 +585,9 @@ export function mcmcCalibrate(
         const b = pos ? baselineAt(pos) : 0;
         if (!pos || b < 1) return clampFactor(levelOnly[seg]);
         let mean = 0;
-        for (const [c, row] of coefs[seg]) {
+        for (const [c, { baseline }] of coefs[seg]) {
             const curves = knotCurves.get(c)!;
-            for (let r = 0; r < R; r++) mean += row[r] * at(curves.conc[r], pos);
+            for (let r = 0; r < R; r++) mean += baseline[r] * at(curves.conc[r], pos);
         }
         return clampFactor(mean / b);
     });
@@ -598,20 +605,17 @@ export function mcmcCalibrate(
         const m = logs.reduce((a, x) => a + x, 0) / logs.length;
         return Math.sqrt(logs.reduce((a, x) => a + (x - m) ** 2, 0) / Math.max(1, logs.length - 1));
     });
-    let projectedCoefs: typeof coefs | undefined;
     const projectE2: ProjectCalibratedE2 = (simulation, schedule) => {
-        // Bound each fitted amplitude while retaining the fitted clearance tails.
-        const coefficients = (projectedCoefs ??= buildCoefficients(clampFactor));
         const routes = [...grid.routes, ...e2Routes(schedule).filter(route => !grid.routes.includes(route))];
         const curves = buildCurves(schedule, simulation.timeH, routes);
         return simulation.timeH.map((t, i) => {
             const seg = segmentAt(t);
             if (seg < 0) return simulation.concPGmL_E2[i];
             let mean = 0;
-            for (const [c, row] of coefficients[seg]) {
+            for (const [c, { projection }] of coefs[seg]) {
                 const { conc } = curves.get(c)!;
                 // Routes absent from the log use the fitted shared amplitude.
-                for (let r = 0; r < routes.length; r++) mean += row[Math.min(r, R)] * conc[r][i];
+                for (let r = 0; r < routes.length; r++) mean += projection[Math.min(r, R)] * conc[r][i];
             }
             return mean;
         });

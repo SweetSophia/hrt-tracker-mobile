@@ -139,6 +139,16 @@ test('a modeled plan with tracking-only records reserves its timeline during a f
     await expect(retry).toBeVisible();
     await expect(warning).toBeHidden();
     const coldHeight = await chartHeight();
+
+    await page.evaluate(() => {
+        window.screenWorkerTest.hold = true;
+    });
+    await page.clock.fastForward(60_000);
+    await expect(page.getByText('Updating estimates…', { exact: true })).toBeVisible();
+    expect(await chartHeight()).toBeCloseTo(coldHeight);
+    await page.evaluate(() => window.screenWorkerTest.release());
+    await expect(retry).toBeVisible();
+
     await page.evaluate(() => {
         window.screenWorkerTest.failProjection = false;
     });

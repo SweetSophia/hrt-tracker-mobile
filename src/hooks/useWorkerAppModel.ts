@@ -208,6 +208,7 @@ export function useWorkerAppModel(props: AppModelInput): AppModelState {
             runDemo,
         };
     }
+    const modelStatus = failed ? 'error' : 'pending';
     return {
         simulation: null,
         simulationAhead: null,
@@ -223,7 +224,8 @@ export function useWorkerAppModel(props: AppModelInput): AppModelState {
                 throw new Error('Model sample unavailable.');
             },
         },
-        modelStatus: failed ? 'error' : 'pending',
+        modelStatus,
+        projectionStatus: projectionRegimens === null ? undefined : modelStatus,
         reportModel,
         retryModel: retryReadout,
         runForecast,
