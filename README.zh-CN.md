@@ -4,7 +4,7 @@
 
 **喵值**是一款支持离线使用的 Android 激素治疗（HRT）记录工具，可以记录用药和化验结果、查看激素水平估算值，还能设置用药提醒。它是 Oyama's HRT Tracker 的独立移植版，由 Askarys 的 SweetSophia 维护。应用和所需资源都随 APK 安装，第一次打开就能离线使用，无需服务器、账号、局域网或 Tailscale 连接。也可以看看[上游项目与致谢](#上游项目与致谢)和 [SweetSophia 的 GitHub 主页](https://github.com/SweetSophia)。
 
-[下载喵值 2.0.2 Android 版](#下载-android-版)
+[下载喵值 Android 版](#下载-android-版)
 
 ## 界面预览
 

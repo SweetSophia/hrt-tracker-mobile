@@ -4,7 +4,7 @@ English · [简体中文](./README.zh-CN.md)
 
 **MiaoTracker** is an offline HRT tracker for Android. Log hormone replacement therapy (HRT) doses and lab results, view estimated hormone levels, and set dose reminders. It is an independent port of Oyama's HRT Tracker, maintained by SweetSophia at Askarys. The APK includes everything the app needs to work offline from first launch, without a server, an account, or a LAN or Tailscale connection. See the [upstream credits](#upstream-and-attribution) and [SweetSophia's GitHub profile](https://github.com/SweetSophia).
 
-[Download MiaoTracker 2.0.2 for Android](#download-for-android)
+[Download MiaoTracker for Android](#download-for-android)
 
 ## App preview
 
