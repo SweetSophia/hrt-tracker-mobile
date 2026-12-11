@@ -49,7 +49,7 @@
 
 ## 下载 Android 版
 
-[下载已签名的 Android 安装包（喵值 2.0.2）](https://github.com/SweetSophia/miaotracker/releases/download/android-v2.0.2/hrt-tracker-2.0.2.apk) · [查看更新说明](https://github.com/SweetSophia/miaotracker/releases/tag/android-v2.0.2)
+[下载已签名的 Android 安装包（喵值 2.1.0）](https://github.com/SweetSophia/miaotracker/releases/download/android-v2.1.0/hrt-tracker-2.1.0.apk) · [查看更新说明](https://github.com/SweetSophia/miaotracker/releases/tag/android-v2.1.0)
 
 应用支持 Android 7.0 及以上版本。桌面快捷方式需要 Android 7.1 及以上版本，且手机桌面需支持应用快捷方式。如果已经装过正式版或 **HRT Tracker** 签名测试版，打开安装包，点「更新」即可。喵值沿用 Android 包名 `org.askarys.hrttracker`。iPhone 版计划在后续阶段推出。
 
