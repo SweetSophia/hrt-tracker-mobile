@@ -7,7 +7,7 @@ const timingContext = EN_BASE['history.past.reconstructed_context'];
 
 test.use({ timezoneId: 'UTC', viewport: { width: 390, height: 844 } });
 
-test('raw lab comparisons disclose earlier reconstructed model inputs separately from dose timing', async ({
+test('raw lab comparisons distinguish earlier reconstructed history from last-dose timing', async ({
     context,
     page,
 }) => {

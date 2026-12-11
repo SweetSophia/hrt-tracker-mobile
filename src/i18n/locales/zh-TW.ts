@@ -218,7 +218,7 @@ export const ZH_TW = {
     'history.past.error_undo_limit': '受近期刪除的紀錄影響，這批用藥筆數太多，無法安全復原。請縮短日期範圍。',
     'history.past.error_removal_conflict': '用藥紀錄已有這片貼片較早取下的紀錄。設定其他時間前，請先核對該筆紀錄。',
     'history.past.choices_review_changed': '以下用藥的選擇已重設。儲存前請再核對一次。',
-    'history.past.model_context': '模型與檢驗結果的比較包含補錄的用藥紀錄。',
+    'history.past.model_context': '這次抽血當時或之前，有該激素的補登用藥紀錄。',
     'history.past.patch_reassignment':
         '這批補錄會改變現有取下紀錄所對應的貼片。請填寫補錄貼片實際取下的時間，或略過該次貼用。',
     'history.past.ready': '待新增的用藥',

@@ -238,7 +238,8 @@ export const DE = {
         'Im Verlauf steht bereits, dass dieses Pflaster früher abgenommen wurde. Prüfe den Eintrag, bevor du eine andere Uhrzeit angibst.',
     'history.past.choices_review_changed':
         'Die Auswahl für diese Einträge wurde zurückgesetzt. Prüfe sie vor dem Speichern erneut.',
-    'history.past.model_context': 'Der Modellvergleich berücksichtigt den nachgetragenen Einnahmeverlauf.',
+    'history.past.model_context':
+        'Für dieses Hormon gibt es einen nachgetragenen Eintrag mit einem Zeitpunkt vor oder bei der Blutabnahme.',
     'history.past.patch_reassignment':
         'Ein vorhandener Abnahmezeitpunkt würde einem anderen Pflaster zugeordnet. Gib an, wann das nachgetragene Pflaster abgenommen wurde, oder überspringe die Anwendung.',
     'history.past.ready': 'Anwendungen zum Hinzufügen',

@@ -266,7 +266,7 @@ export const YUE = {
     'history.past.error_removal_conflict':
         '用藥紀錄入面已經有呢塊貼片較早除低嘅時間。設定另一個時間前，先睇吓嗰條紀錄。',
     'history.past.choices_review_changed': '以下用藥之前嘅選擇已經重設。儲存之前請再核對一次。',
-    'history.past.model_context': '模型對照有計埋補錄嘅用藥紀錄。',
+    'history.past.model_context': '今次抽血嗰陣或之前，有呢種荷爾蒙嘅補錄用藥紀錄。',
     'history.past.patch_reassignment':
         '補錄呢批用藥會將原有嘅除貼片紀錄配對去另一塊貼片。請填寫補錄嗰塊貼片實際除低嘅時間，或者跳過嗰次貼敷。',
     'history.past.ready': '準備加入嘅用藥',

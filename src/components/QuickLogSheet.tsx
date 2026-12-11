@@ -1,27 +1,48 @@
-import React, { Suspense, useId, useLayoutEffect, useRef, useState } from 'react';
+import React, { lazy, Suspense, useId, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal, flushSync } from 'react-dom';
 import { DoseEvent } from '../../logic';
 import { appBackOwners, BACK_PRIORITY } from '../application/backNavigation';
 import { acquireOverlayHistory } from '../hooks/navHistory';
 import { useLauncherShortcutBlocker } from '../hooks/useLauncherShortcut';
 import { NativeBackScope, useNativeBackOwner } from '../hooks/useNativeBackOwner';
-import { lazyWithRetry } from '../utils/lazyWithRetry';
+import ErrorBoundary from './ErrorBoundary';
 import { Close } from './icons';
 import type { DoseTemplate } from './DoseForm';
 import type { QuickDose } from './dose_form/QuickDoseButtons';
 import { useTranslation } from '../contexts/LanguageContext';
 import type { PastDoseActions } from './PastDoseWizard';
 
-const DoseForm = lazyWithRetry(() => import('./DoseForm'), 'DoseForm');
-const PastDoseWizard = lazyWithRetry(() => import('./PastDoseWizard'), 'PastDoseWizard');
+// Imports can finish after dismissal. Recovery belongs to the mounted fallback.
+const DoseForm = lazy(() => import('./DoseForm'));
+const PastDoseWizard = lazy(() => import('./PastDoseWizard'));
 
-function LoadingDoseFields({ onCancel }: { onCancel: () => void }) {
+function DoseFieldsFallback({ onCancel, failed = false }: { onCancel: () => void; failed?: boolean }) {
     const { t } = useTranslation();
     useNativeBackOwner(onCancel, true, BACK_PRIORITY.input);
+    if (failed) {
+        return (
+            <>
+                <p role="alert" className="field-hint is-error">
+                    {t('error.body')}
+                </p>
+                <button type="button" className="btn-secondary mt-3" onClick={() => window.location.reload()}>
+                    {t('error.reload')}
+                </button>
+            </>
+        );
+    }
     return (
         <p role="status" className="field-hint">
             {t('common.loading')}
         </p>
+    );
+}
+
+function DoseFieldsBoundary({ children, onCancel }: { children: React.ReactNode; onCancel: () => void }) {
+    return (
+        <ErrorBoundary fallback={<DoseFieldsFallback onCancel={onCancel} failed />}>
+            <Suspense fallback={<DoseFieldsFallback onCancel={onCancel} />}>{children}</Suspense>
+        </ErrorBoundary>
     );
 }
 
@@ -294,7 +315,7 @@ const QuickLogSheet: React.FC<QuickLogSheetProps> = ({
                 {!startsWithPastDoses && (
                     <div hidden={showPastDoses}>
                         <NativeBackScope active={!showPastDoses} modal>
-                            <Suspense fallback={<LoadingDoseFields onCancel={cancel} />}>
+                            <DoseFieldsBoundary onCancel={cancel}>
                                 <DoseForm
                                     eventToEdit={null}
                                     onSave={async (ev, replacePreviousPatch) => {
@@ -324,20 +345,20 @@ const QuickLogSheet: React.FC<QuickLogSheetProps> = ({
                                         setShowPastDoses(true);
                                     }}
                                 />
-                            </Suspense>
+                            </DoseFieldsBoundary>
                         </NativeBackScope>
                     </div>
                 )}
                 {showPastDoses && (
                     <NativeBackScope active modal>
-                        <Suspense fallback={<LoadingDoseFields onCancel={cancel} />}>
+                        <DoseFieldsBoundary onCancel={cancel}>
                             <PastDoseWizard
                                 actions={pastDoseActions}
                                 onCancel={cancel}
                                 onOpenHistory={onOpenPastDoseHistory}
                                 onBusyChange={setCommitBusy}
                             />
-                        </Suspense>
+                        </DoseFieldsBoundary>
                     </NativeBackScope>
                 )}
             </div>

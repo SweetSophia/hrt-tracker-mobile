@@ -1721,7 +1721,7 @@ const AppContent = ({ session }: { session: UiSession }) => {
                         startsWithPastDoses={doseSheet !== 'quick'}
                         onOpenPastDoseHistory={() => {
                             setDoseSheet(null);
-                            if (doseSheet === 'history') setIsQuickAddOpen(false);
+                            if (doseSheet === 'history' || !isViewActive('history')) setIsQuickAddOpen(false);
                             handleViewChange('history');
                         }}
                     >

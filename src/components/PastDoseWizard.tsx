@@ -632,7 +632,7 @@ function ReviewDetails({
     selection: ReviewedSelection;
     locale: string;
     locked: boolean;
-    onChoices: (choices: HistoricalDoseChoices) => ChoiceResult;
+    onChoices: (choices: HistoricalDoseChoices, omissionsChanged?: boolean) => ChoiceResult;
 }) {
     const { t } = useTranslation();
     const {
@@ -710,7 +710,7 @@ function ReviewDetails({
         } else {
             allowConflicts.add(key);
         }
-        const outcome = onChoices({ omitted, allowConflicts, removals });
+        const outcome = onChoices({ omitted, allowConflicts, removals }, action !== 'include');
         setChoiceError(outcome === 'applied' || outcome === 'changed' ? null : outcome);
     };
 
@@ -958,16 +958,27 @@ export default function PastDoseWizard({ actions, onCancel, onOpenHistory, onBus
         setStep('review');
     };
 
-    const updateChoices = (choices: HistoricalDoseChoices): ChoiceResult => {
+    const updateChoices = (requested: HistoricalDoseChoices, omissionsChanged = false): ChoiceResult => {
         if (busy.current || notice === 'changed' || notice === 'save_failed' || !selection) return 'changed';
         const { periods, reviewedAtMs } = selection;
-        const next = actions.review(periods, choices, reviewedAtMs);
+        const reviewChoices = (choices: HistoricalDoseChoices) => actions.review(periods, choices, reviewedAtMs);
+        let choices = requested;
+        let discarded = selection.discarded;
+        const recheck = omissionsChanged && (choices.allowConflicts?.size || choices.removals?.size);
+        let next = reviewChoices(recheck ? { omitted: choices.omitted } : choices);
+        if (recheck && sameSource(selection, next) && next.preview.ok) {
+            // Omitting or restoring a proposal can move a recorded match to another row.
+            choices = revalidateChoices(choices, next.preview.rows, reviewedAtMs, selection);
+            if (choices.allowConflicts?.size || choices.removals?.size) next = reviewChoices(choices);
+            if (rejectsRemoval(next.preview)) ({ choices, next } = retainValidRemovals(choices, reviewChoices));
+            discarded = discardedChoices({ ...selection, choices: requested }, choices) ?? discarded;
+        }
         if (!sameSource(selection, next)) {
             setNotice('changed');
             return 'changed';
         }
         if (next.preview.ok === false) return next.preview.reason;
-        setSelection({ ...selection, ...next, preview: next.preview, choices });
+        setSelection({ ...selection, ...next, preview: next.preview, choices, discarded });
         setNotice(null);
         return 'applied';
     };

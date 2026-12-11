@@ -23,7 +23,7 @@ import VialDoodle from '../components/VialDoodle';
 import CalibrationPlot from '../components/CalibrationPlot';
 import { HormoneLevelAdvisoryLine } from '../components/DoseAdvisory';
 import { fill } from '../utils/regimenText';
-import { labDetailsText, labVsModelPct, reconstructedModelHistory, sinceDoseLabel } from '../utils/labReport';
+import { labDetailsText, labVsModelPct, reconstructedHormoneHistory, sinceDoseLabel } from '../utils/labReport';
 import { useHRTMode } from '../contexts/HRTModeContext';
 import { copyText } from '../utils/clipboard';
 import { clinicalUnit } from '../utils/clinicalUnit';
@@ -125,7 +125,7 @@ const Lab: React.FC<LabProps> = ({
         return m;
     }, [calibration.points]);
 
-    const modelIncludesReconstructedHistory = useMemo(() => reconstructedModelHistory(events), [events]);
+    const hasReconstructedHormoneHistory = useMemo(() => reconstructedHormoneHistory(events), [events]);
 
     const hasCal = modelReady && calibration.points.length > 0;
     const hormoneAdvisory = useMemo(() => getHormoneLevelAdvisory(labResults), [labResults]);
@@ -271,8 +271,8 @@ const Lab: React.FC<LabProps> = ({
                                       : null;
                                 const pct = cmp?.pct ?? 0;
                                 const timing = labDoseContext(res, events);
-                                const hasReconstructedModelHistory =
-                                    modelReady && cmp !== null && modelIncludesReconstructedHistory(res);
+                                const hasReconstructedDoseByDraw =
+                                    modelReady && cmp !== null && hasReconstructedHormoneHistory(res);
                                 return (
                                     <div
                                         key={res.id}
@@ -349,7 +349,7 @@ const Lab: React.FC<LabProps> = ({
                                                         </span>
                                                     )}
                                                 </span>
-                                                {hasReconstructedModelHistory && (
+                                                {hasReconstructedDoseByDraw && (
                                                     <span className={`block text-xs ${muted} mt-1`}>
                                                         {t('history.past.model_context')}
                                                     </span>

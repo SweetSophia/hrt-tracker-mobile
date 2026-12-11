@@ -97,7 +97,7 @@ describe('labDetailsText', () => {
         expect(row[12]).toBe('');
     });
 
-    it('appends independent timing and model flags to the copied table', () => {
+    it('appends independent timing and hormone history flags to the copied table', () => {
         const batchId = 'synthetic-batch';
         const reconstructed = { reconstructedBatchId: batchId };
         const history = [
@@ -114,7 +114,7 @@ describe('labDetailsText', () => {
         const text = labDetailsText(labs, history, runSimulation(history, BW));
         const [header, ...rows] = text.split('\n').map(line => line.split('\t'));
 
-        expect(header.slice(13)).toEqual(['last dose reconstructed', 'model includes reconstructed history']);
+        expect(header.slice(13)).toEqual(['last dose reconstructed', 'reconstructed modeled dose at or before draw']);
         expect(rows.map(row => row.slice(13))).toEqual([
             ['no', 'no'],
             ['yes', 'yes'],
@@ -122,6 +122,27 @@ describe('labDetailsText', () => {
             ['yes', 'yes'],
         ]);
         expect(text).not.toContain(batchId);
+    });
+
+    it('describes a washed-out reconstructed dose as history for the draw', () => {
+        const draw = lab(NOW_H, 150);
+        const logged = dose(Route.oral, Ester.E2, 2, NOW_H - 2);
+        const old = {
+            ...dose(Route.oral, Ester.E2, 2, NOW_H - 180 * 24),
+            reconstructedBatchId: 'old-reconstruction',
+        };
+        const options = { sampleTimesH: [draw.timeH] };
+        const history = [old, logged];
+        const model = runSimulation(history, BW, null, options);
+        const estimate = rawModelAtLab(model, draw);
+        expect(estimate).toBeGreaterThan(0);
+        expect(estimate).toBe(rawModelAtLab(runSimulation([logged], BW, null, options), draw));
+
+        const [header, row] = labDetailsText([draw], history, model)
+            .split('\n')
+            .map(line => line.split('\t'));
+        expect(row[header.indexOf('last dose reconstructed')]).toBe('no');
+        expect(row[header.indexOf('reconstructed modeled dose at or before draw')]).toBe('yes');
     });
 
     it('flags reconstructed timing without a comparison and leaves absent timing and model flags blank', () => {

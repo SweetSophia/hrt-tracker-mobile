@@ -208,7 +208,7 @@ export const ZH = {
     'history.past.error_undo_limit': '受近期删除的记录影响，这批用药数量太多，无法安全撤销。请缩短日期范围。',
     'history.past.error_removal_conflict': '已有记录显示这片贴片更早就揭下了。设定其他时间前，请先核对那条记录。',
     'history.past.choices_review_changed': '以下用药的选择已重置。保存前请重新核对。',
-    'history.past.model_context': '模型与化验结果的对照包含补录的用药记录。',
+    'history.past.model_context': '这次抽血时或之前，有该激素的补录用药记录。',
     'history.past.patch_reassignment':
         '这批补录会改变已有移除记录对应的贴片。请填写补录贴片实际揭下的时间，或跳过这次贴敷。',
     'history.past.ready': '待添加的用药',

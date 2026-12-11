@@ -241,7 +241,8 @@ export const TR = {
         'Geçmişte bu bandın daha önce çıkarıldığı kayıtlı. Başka bir zaman seçmeden önce bu kaydı kontrol edin.',
     'history.past.choices_review_changed':
         'Bu dozlar için önceki seçimler sıfırlandı. Kaydetmeden önce bunları yeniden kontrol edin.',
-    'history.past.model_context': 'Model karşılaştırması geçmişe dönük eklenen dozları da içerir.',
+    'history.past.model_context':
+        'Bu hormona ait doz geçmişinde, kan örneği alınırken veya daha önce uygulanmış ve sonradan eklenmiş bir doz var.',
     'history.past.patch_reassignment':
         'Bu dozları eklemek, mevcut bir çıkarma kaydını başka bir banda bağlar. Eklediğiniz bandın bilinen çıkarılma zamanını girin veya o uygulamayı atlayın.',
     'history.past.ready': 'Eklenecek dozlar',

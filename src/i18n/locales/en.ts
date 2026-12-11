@@ -232,7 +232,8 @@ export const EN_BASE = {
         'An earlier removal in History already ends this patch. Review that entry before setting a different time.',
     'history.past.choices_review_changed':
         'Earlier choices for these doses were cleared. Review them again before saving.',
-    'history.past.model_context': 'The model comparison includes reconstructed dose history.',
+    'history.past.model_context':
+        'The dose history for this hormone includes a reconstructed entry at or before this draw.',
     'history.past.patch_reassignment':
         'This batch would move a recorded removal to a different patch. Set the added patch’s known removal time or omit its application.',
     'history.past.ready': 'Doses to add',

@@ -24,8 +24,8 @@ export const sinceDoseLabel = (hours: number, t: T, locale?: string) =>
 /** Lab vs model in percent: +29 is the lab 29% above the model. */
 export const labVsModelPct = (lab: number, model: number) => Math.round((lab / model - 1) * 100);
 
-/** Determine which draws can include reconstructed history in their modeled hormone. */
-export function reconstructedModelHistory(events: readonly DoseEvent[]): (lab: LabResult) => boolean {
+/** Identify draws with a reconstructed dose for their modeled hormone at or before the draw. */
+export function reconstructedHormoneHistory(events: readonly DoseEvent[]): (lab: LabResult) => boolean {
     const first = { E2: Infinity, T: Infinity };
     for (const event of events) {
         if (!event.reconstructedBatchId) continue;
@@ -54,7 +54,8 @@ const ASSAY_TEXT = { lcms: 'LC-MS/MS', immuno: 'immunoassay', chemi: 'chemilumin
  * a spreadsheet or a GitHub issue and reads the same to whoever collects it
  * (issue #22 needs exactly these for sublingual). Only what the person
  * logged and what the app worked out from it: no account, no name.
- * The last two columns flag reconstructed history for each available input.
+ * The last two columns flag reconstructed timing and hormone history through the draw.
+ * The history flag accompanies a raw comparison.
  */
 export function labDetailsText(labs: LabResult[], events: DoseEvent[], sim: SimulationResult | null): string {
     const header = [
@@ -72,9 +73,9 @@ export function labDetailsText(labs: LabResult[], events: DoseEvent[], sim: Simu
         'model unit',
         'lab vs model',
         'last dose reconstructed',
-        'model includes reconstructed history',
+        'reconstructed modeled dose at or before draw',
     ];
-    const modelIncludesReconstructedHistory = reconstructedModelHistory(events);
+    const hasReconstructedHormoneHistory = reconstructedHormoneHistory(events);
     const rows = labs
         .slice()
         .sort((a, b) => a.timeH - b.timeH)
@@ -98,7 +99,7 @@ export function labDetailsText(labs: LabResult[], events: DoseEvent[], sim: Simu
                 isT ? 'ng/dL' : 'pg/mL',
                 pct != null ? `${pct > 0 ? '+' : ''}${pct}%` : '',
                 ctx ? yesNo(!!ctx.event.reconstructedBatchId) : '',
-                model != null ? yesNo(modelIncludesReconstructedHistory(lab)) : '',
+                model != null ? yesNo(hasReconstructedHormoneHistory(lab)) : '',
             ];
         });
     return [header, ...rows].map(r => r.join('\t')).join('\n');

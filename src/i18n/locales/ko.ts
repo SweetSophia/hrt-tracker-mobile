@@ -232,7 +232,8 @@ export const KO = {
         '기록에 이 패치를 더 일찍 제거한 시각이 있습니다. 다른 시각을 지정하기 전에 그 기록을 확인하세요.',
     'history.past.choices_review_changed':
         '아래 투약 기록에 대한 이전 선택이 초기화되었습니다. 저장하기 전에 다시 확인하세요.',
-    'history.past.model_context': '모델 비교에는 나중에 추가한 투약 기록이 포함됩니다.',
+    'history.past.model_context':
+        '이 호르몬의 투약 기록에는 채혈 시점 또는 그 이전의 투약을 나중에 추가한 내역이 있습니다.',
     'history.past.patch_reassignment':
         '이 기록을 추가하면 기존 제거 기록이 다른 패치에 연결됩니다. 추가할 패치의 실제 제거 시각을 입력하거나 해당 부착 기록을 제외하세요.',
     'history.past.ready': '추가할 투약',
