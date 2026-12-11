@@ -11,7 +11,7 @@ import {
     isT_LabUnit,
     CPA_MIN_NGML,
 } from '../../logic';
-import ResultChart from '../components/ResultChart';
+import ResultChart, { ResultChartPlaceholder } from '../components/ResultChart';
 import { ModelBoundary } from '../components/ModelBoundary';
 import type { AppModelStatus } from '../hooks/appModelTypes';
 
@@ -327,10 +327,12 @@ const Home: React.FC<HomeProps> = ({
             }
           : null;
 
-    // Keep the plan-only timeline mounted while the same record snapshot refreshes.
+    // Keep a forecast-only timeline mounted while the same record snapshot refreshes.
+    const hasBaseline = simulation !== null;
     const [acceptedPlanTimeline, setAcceptedPlanTimeline] = React.useState<object | null>(null);
-    const readyPlanTimeline = events.length === 0 && showPrediction && simulationAhead ? modelSnapshot : null;
+    const readyPlanTimeline = !hasBaseline && showPrediction && simulationAhead ? modelSnapshot : null;
     const chartStatus = projectionStatus ?? modelStatus;
+    const awaitingProjection = projectionStatus === 'pending' || projectionStatus === 'error';
     if (chartStatus === 'ready' && readyPlanTimeline !== acceptedPlanTimeline) {
         setAcceptedPlanTimeline(readyPlanTimeline);
     }
@@ -341,10 +343,7 @@ const Home: React.FC<HomeProps> = ({
     // itself on this column and stays narrow.
     const hasTimeline =
         events.length > 0 ||
-        (showPrediction &&
-            (simulationAhead !== null ||
-                acceptedPlanTimeline === modelSnapshot ||
-                (projectionStatus && projectionStatus !== 'ready')));
+        (showPrediction && (simulationAhead !== null || acceptedPlanTimeline === modelSnapshot || awaitingProjection));
     const overviewColumn = hasTimeline ? 'lg:max-w-[96rem]' : '';
 
     // A wide but short window (a phone turned sideways) has no height to stack
@@ -902,8 +901,13 @@ const Home: React.FC<HomeProps> = ({
                     <div className="flex flex-col gap-5 xl:flex-row xl:items-start xl:gap-6">
                         <div className="glass-lens min-w-0 p-4 sm:p-5 xl:flex-2">
                             <ModelBoundary
-                                status={events.length > 0 ? modelStatus : chartStatus}
+                                status={hasBaseline ? modelStatus : chartStatus}
                                 snapshot={modelSnapshot}
+                                fallback={
+                                    !hasBaseline && awaitingProjection ? (
+                                        <ResultChartPlaceholder fillShort={chartFirst} />
+                                    ) : undefined
+                                }
                             >
                                 <ResultChart
                                     sim={simulation}

@@ -372,6 +372,28 @@ it('applies the shared Personal PK fit to a newly planned route', () => {
     expect(Math.abs(screen!.predictionE2![i] / expected - 1)).toBeLessThan(0.15);
 });
 
+it.each([false, true])('bounds Personal PK amplification with a new route = %s', switchRoute => {
+    const { request, regimens } = fittedProjection('mcmc', switchRoute);
+    const baseline = frozen(() => engine.runSimulation(request.events, request.weightKG))!;
+    // Two labs keep clearance and absorption fixed, so the future peak
+    // differs from the nominal peak only through the fitted amplitude.
+    request.labs = request.labs.slice(0, 2).map(lab => ({
+        ...lab,
+        concValue: 500 * engine.interpolateConcentration_E2(baseline, lab.timeH)!,
+    }));
+    const { screen, calibration } = executeEngineTask(request);
+    const { simulationAhead, predictionE2 } = screen!;
+    const [first] = dosesAhead(regimens, NOW_H, NOW_H + 14 * 24);
+    const future = simulationAhead!.timeH.findIndex(time => time >= first.timeH);
+
+    expect(calibration.scale).toBe(100);
+    expect(future).toBeGreaterThanOrEqual(0);
+    const nominalPeak = Math.max(...simulationAhead!.concPGmL_E2.slice(future));
+    const fittedPeak = Math.max(...predictionE2!.slice(future));
+    expect(nominalPeak).toBeGreaterThan(0);
+    expect(fittedPeak / nominalPeak).toBeCloseTo(100, 2);
+});
+
 it('keeps an active older pellet in the curve before the next injection', () => {
     const pellet = {
         id: 'older-pellet',
@@ -424,7 +446,7 @@ it.each([{ fixture: fixtureCases.injection }, { fixture: fixtureCases.testostero
         for (const h of expected!.timeH) expect(actual.sampleTimesH).toContain(h);
     },
 );
-it('retains the prediction grid when a readout tick generates identical doses', () => {
+it('retains the prediction grid across matching readouts until the model has no regimens', () => {
     const events = [0, 1, 2].map(i => ({
         ...fixtureCases.injection[0],
         id: `synthetic-${i}`,
@@ -453,6 +475,15 @@ it('retains the prediction grid when a readout tick generates identical doses', 
     );
     expect(hidden.simulationAhead).toBeNull();
     expect(projectEngineScreen(later, simulation, fit(), cache).simulationAhead).toBe(next.simulationAhead);
+
+    const cleared = projectEngineScreen(
+        { ...later, screen: { ...later.screen, regimens: null, clearPredictionCache: true } },
+        simulation,
+        fit(),
+        cache,
+    );
+    expect(cleared.simulationAhead).toBeNull();
+    expect(cache.prediction).toBeUndefined();
 });
 it('restores the prediction clock after a failed simulation and rejects UI execution', () => {
     const events = [0, 1, 2].map(i => ({

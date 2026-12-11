@@ -46,14 +46,19 @@ export function useWorkerAppModel(props: AppModelInput): AppModelState {
     const [attempt, setAttempt] = useState(0);
     const retryReadout = useCallback(() => setAttempt(value => value + 1), []);
     const readout = useMemo(() => ({ historyInputs, nowMs, scope, attempt }), [historyInputs, nowMs, scope, attempt]);
-    const projectionRegimens = withPrediction && regimens.length > 0 ? regimens : null;
-    const [request, setRequest] = useState(() => ({ readout, regimens: projectionRegimens }));
+    const clearPredictionCache = regimens.length === 0;
+    const projectionRegimens = withPrediction && !clearPredictionCache ? regimens : null;
+    const [request, setRequest] = useState(() => ({ readout, regimens: projectionRegimens, clearPredictionCache }));
     const retryProjection = useCallback(() => setRequest(current => ({ ...current })), []);
     const acceptedReadout = useRef<typeof readout | null>(null);
     // Leaving Overview lets the existing job finish. The next readout skips
     // its optional projection until the chart needs a fresh result again.
-    if (request.readout !== readout || (projectionRegimens !== null && request.regimens !== projectionRegimens)) {
-        setRequest({ readout, regimens: projectionRegimens });
+    if (
+        request.readout !== readout ||
+        (projectionRegimens !== null && request.regimens !== projectionRegimens) ||
+        (clearPredictionCache && !request.clearPredictionCache)
+    ) {
+        setRequest({ readout, regimens: projectionRegimens, clearPredictionCache });
     }
     const gridClock = useRef<{
         baseline: typeof baseline;
@@ -124,7 +129,7 @@ export function useWorkerAppModel(props: AppModelInput): AppModelState {
                 ...request.readout.historyInputs,
                 nowMs: gridNowMs,
                 sampleTimesH: [],
-                screen: { nowMs, regimens },
+                screen: { nowMs: request.readout.nowMs, regimens, clearPredictionCache: request.clearPredictionCache },
             };
             return runner.calculate(input, { signal: abort.signal }).then(screenModelView);
         };

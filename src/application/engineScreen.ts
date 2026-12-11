@@ -64,6 +64,8 @@ export function projectEngineScreen(
                 predictionE2 = prediction.fit.e2;
             } else prediction.fit = undefined;
         } else if (cache) cache.prediction = undefined;
+    } else if (cache && screen.clearPredictionCache) {
+        cache.prediction = undefined;
     } else if (cache?.prediction?.fit && cache.prediction.fit.project !== projectE2) {
         // A hidden chart can reuse its last grid but should release a superseded fit.
         cache.prediction.fit = undefined;

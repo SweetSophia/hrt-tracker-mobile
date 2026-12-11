@@ -69,11 +69,33 @@ test('Overview starts a fitted patch forecast on its own falling curve', async (
     await page.getByRole('tab', { name: 'All', exact: true }).click();
     await expect(page.locator('[data-dose-marker]')).toBeVisible();
     const dashed = page.locator('path[stroke="var(--chart-line)"][stroke-dasharray="5 4"][d^="M"]');
+    const solid = page.locator('path[stroke="var(--chart-line)"]:not([stroke-dasharray])[d^="M"]');
+    const assertSolidEndsAtNow = async () => {
+        await expect(solid).toBeVisible();
+        const distance = await solid.evaluate(path => {
+            const curve = path as SVGPathElement;
+            const marker = curve.ownerSVGElement!.querySelector<SVGCircleElement>(
+                'circle[r="5"][fill="var(--chart-line)"]',
+            )!;
+            const end = curve.getPointAtLength(curve.getTotalLength());
+            return Math.hypot(end.x - marker.cx.baseVal.value, end.y - marker.cy.baseVal.value);
+        });
+        expect(distance).toBeLessThan(0.1);
+    };
+    await expect(dashed).toBeVisible();
+    const initial = await page.evaluate(() => window.screenWorkerTest.results.at(-1)!);
+    await page.clock.fastForward(11 * 60_000);
+    await expect
+        .poll(() => page.evaluate(() => window.screenWorkerTest.results.at(-1)!.screen!.nowMs))
+        .toBeGreaterThan(initial.screen!.nowMs);
     await expect(dashed).toBeVisible();
     const result = await page.evaluate(() => window.screenWorkerTest.results.at(-1)!);
     const cutoffH = result.screen!.nowMs / 3_600_000;
+    expect(result.simulation!.timeH).toEqual(initial.simulation!.timeH);
+    expect(result.simulation!.timeH).not.toContain(cutoffH);
+    await assertSolidEndsAtNow();
     const { kMul, scale } = result.calibration;
-    const offsets = [1, 3];
+    const offsets = [0, 1, 3];
     const reference = runSimulationWithParams(
         [patch],
         70,
@@ -102,7 +124,9 @@ test('Overview starts a fitted patch forecast on its own falling curve', async (
                 .sort((a, b) => a.y - b.y);
             const top = ticks[0];
             const bottom = ticks.at(-1)!;
+            const levelAtY = (y: number) => top.value + ((y - top.y) / (bottom.y - top.y)) * (bottom.value - top.value);
             const levels = offsets.map(offset => {
+                if (offset === 0) return levelAtY(start.y);
                 const x = nowX + offset * pixelsPerHour;
                 let lo = 0;
                 let hi = forecast.getTotalLength();
@@ -111,8 +135,7 @@ test('Overview starts a fitted patch forecast on its own falling curve', async (
                     if (forecast.getPointAtLength(mid).x < x) lo = mid;
                     else hi = mid;
                 }
-                const { y } = forecast.getPointAtLength((lo + hi) / 2);
-                return top.value + ((y - top.y) / (bottom.y - top.y)) * (bottom.value - top.value);
+                return levelAtY(forecast.getPointAtLength((lo + hi) / 2).y);
             });
             return {
                 separation: history.getPointAtLength(history.getTotalLength()).y - start.y,
@@ -130,6 +153,14 @@ test('Overview starts a fitted patch forecast on its own falling curve', async (
         expect(expected).toBeGreaterThan(3);
         expect(Math.abs(level - expected), `Rendered ${level} pg/mL, reference ${expected} pg/mL`).toBeLessThan(1);
     }
+
+    await page.evaluate(() => {
+        window.screenWorkerTest.failProjection = true;
+    });
+    await page.clock.fastForward(60_000);
+    await expect(page.getByRole('button', { name: 'Retry estimates', exact: true })).toBeVisible();
+    await expect(dashed).toHaveCount(0);
+    await assertSolidEndsAtNow();
 });
 
 test('Overview keeps the modeled curve when another logged dose has no model', async ({ page, context }) => {

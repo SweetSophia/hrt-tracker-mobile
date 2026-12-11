@@ -516,18 +516,20 @@ export function mcmcCalibrate(
 
     // Per segment, the posterior mean is linear in the knot curves:
     // Σ_c Σ_r coef[c][r] · C_{c,r}(t).
-    const coefs = segDraws.map(list => {
-        const coef = new Map<number, number[]>();
-        for (const d of list) {
-            for (const [c, w] of d.cs) {
-                const row = coef.get(c) ?? new Array(R + 1).fill(0);
-                for (let r = 0; r < R; r++) row[r] += (w * d.amps[r]) / list.length;
-                row[R] += (w * d.sharedAmp) / list.length;
-                coef.set(c, row);
+    const buildCoefficients = (amplitude: (value: number) => number) =>
+        segDraws.map(list => {
+            const coef = new Map<number, number[]>();
+            for (const d of list) {
+                for (const [c, w] of d.cs) {
+                    const row = coef.get(c) ?? new Array(R + 1).fill(0);
+                    for (let r = 0; r < R; r++) row[r] += (w * amplitude(d.amps[r])) / list.length;
+                    row[R] += (w * amplitude(d.sharedAmp)) / list.length;
+                    coef.set(c, row);
+                }
             }
-        }
-        return coef;
-    });
+            return coef;
+        });
+    const coefs = buildCoefficients(value => value);
 
     // Index and weight of t on the baseline time grid.
     const locate = (t: number): [number, number] | null => {
@@ -596,14 +598,17 @@ export function mcmcCalibrate(
         const m = logs.reduce((a, x) => a + x, 0) / logs.length;
         return Math.sqrt(logs.reduce((a, x) => a + (x - m) ** 2, 0) / Math.max(1, logs.length - 1));
     });
+    let projectedCoefs: typeof coefs | undefined;
     const projectE2: ProjectCalibratedE2 = (simulation, schedule) => {
+        // Bound each fitted amplitude while retaining the fitted clearance tails.
+        const coefficients = (projectedCoefs ??= buildCoefficients(clampFactor));
         const routes = [...grid.routes, ...e2Routes(schedule).filter(route => !grid.routes.includes(route))];
         const curves = buildCurves(schedule, simulation.timeH, routes);
         return simulation.timeH.map((t, i) => {
             const seg = segmentAt(t);
             if (seg < 0) return simulation.concPGmL_E2[i];
             let mean = 0;
-            for (const [c, row] of coefs[seg]) {
+            for (const [c, row] of coefficients[seg]) {
                 const { conc } = curves.get(c)!;
                 // Routes absent from the log use the fitted shared amplitude.
                 for (let r = 0; r < routes.length; r++) mean += row[Math.min(r, R)] * conc[r][i];

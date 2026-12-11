@@ -14,6 +14,8 @@ export interface EngineScreenRequest {
     nowMs: number;
     /** null disables prediction; an empty array means no detected regimen. */
     regimens: Regimen[] | null;
+    /** Release the cached forecast during a baseline-only readout after regimens disappear. */
+    clearPredictionCache?: boolean;
 }
 export interface EngineScreenOutput {
     nowMs: number;

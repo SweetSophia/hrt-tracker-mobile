@@ -30,7 +30,10 @@ export function executeEngineTask(input: EngineInput, cache?: EngineTaskCache): 
             (!input.screen ||
                 !Number.isSafeInteger(input.screen.nowMs) ||
                 input.screen.nowMs <= 0 ||
-                (input.screen.regimens !== null && !Array.isArray(input.screen.regimens))))
+                (input.screen.regimens !== null && !Array.isArray(input.screen.regimens)) ||
+                (input.screen.clearPredictionCache !== undefined &&
+                    (typeof input.screen.clearPredictionCache !== 'boolean' ||
+                        (input.screen.clearPredictionCache && input.screen.regimens !== null)))))
     )
         throw new Error('Invalid model task.');
     const originalParams = getActivePKParams();

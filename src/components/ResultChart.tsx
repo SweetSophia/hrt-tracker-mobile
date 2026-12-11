@@ -28,6 +28,8 @@ import Segmented from './Segmented';
 
 const HOUR = 3600000;
 const DAY = 24 * HOUR;
+const SINGLE_PLOT_HEIGHT = 'h-72 md:h-96';
+const SHORT_PLOT_HEIGHT = 'touch-short:h-[max(14rem,calc(100dvh-7rem))]';
 
 type RangeKey = '7d' | '30d' | 'all';
 
@@ -240,6 +242,10 @@ export type AheadBasis = 'plan' | 'rhythm' | 'none';
 // again there made the returning page arrive half drawn and fill in after.
 let entrancePlayed = false;
 
+export function ResultChartPlaceholder({ fillShort = false }: { fillShort?: boolean }) {
+    return <div className={`${SINGLE_PLOT_HEIGHT} ${fillShort ? SHORT_PLOT_HEIGHT : ''}`} aria-hidden="true" />;
+}
+
 const ResultChart = ({
     sim,
     showAhead = false,
@@ -368,6 +374,24 @@ const ResultChart = ({
         return interpolateConcentration_E2({ ...projection, concPGmL_E2: predictionE2 }, nowH);
     }, [hasFittedE2Projection, nowH, predictionE2, projection]);
 
+    // Share the baseline cutoff values between the solid path and the markers.
+    const nowVal = useMemo(() => {
+        if (!sim) return null;
+        if (primaryIsCPA) return loggedCPA ? interpolateConcentration_CPA(sim, nowH) : null;
+        if (!isTransmasc && !loggedE2) return null;
+        const v = isTransmasc
+            ? interpolateConcentration_T(sim, nowH)
+            : (() => {
+                  const e = interpolateConcentration_E2(sim, nowH);
+                  return e == null ? null : e * calibrationFn(nowH);
+              })();
+        return v != null && Number.isFinite(v) ? v : null;
+    }, [sim, nowH, isTransmasc, primaryIsCPA, loggedCPA, loggedE2, calibrationFn]);
+    const nowValS = useMemo(
+        () => (sim && hasSecondary && loggedCPA ? interpolateConcentration_CPA(sim, nowH) : null),
+        [sim, nowH, hasSecondary, loggedCPA],
+    );
+
     const primaryMeta = isTransmasc
         ? { label: t('label.total_t'), unit: 'ng/dL', decimals: 0 }
         : primaryIsCPA
@@ -401,7 +425,10 @@ const ResultChart = ({
         const out: Pt[] = [];
         if (sim) {
             for (let i = 0; i < sim.timeH.length; i++) {
-                if ((projection || historyOnly) && sim.timeH[i] > nowH) break;
+                if ((projection || historyOnly) && sim.timeH[i] >= nowH) {
+                    if (sim.timeH[0] <= nowH) out.push({ t: now, p: nowVal, s: nowValS, f: false });
+                    break;
+                }
                 out.push(point(sim, i, false));
             }
         }
@@ -419,7 +446,10 @@ const ResultChart = ({
         isTransmasc,
         loggedCPA,
         loggedE2,
+        now,
         nowH,
+        nowVal,
+        nowValS,
         predictionE2,
         primaryIsCPA,
         projection,
@@ -529,25 +559,6 @@ const ResultChart = ({
     const onScreen = (time: number) => time >= Math.min(t0, vt0) && time <= Math.max(t1, vt1);
     const labPoints = allLabPoints.filter(l => onScreen(l.t));
     const markers = allMarkers.filter(m => onScreen(m.t));
-
-    // "Now" positions on the baseline curves.
-    const nowVal = useMemo(() => {
-        if (!sim) return null;
-        const h = now / HOUR;
-        if (primaryIsCPA) return loggedCPA ? interpolateConcentration_CPA(sim, h) : null;
-        if (!isTransmasc && !loggedE2) return null;
-        const v = isTransmasc
-            ? interpolateConcentration_T(sim, h)
-            : (() => {
-                  const e = interpolateConcentration_E2(sim, h);
-                  return e == null ? null : e * calibrationFn(h);
-              })();
-        return v != null && Number.isFinite(v) ? v : null;
-    }, [sim, now, isTransmasc, primaryIsCPA, loggedCPA, loggedE2, calibrationFn]);
-    const nowValS = useMemo(
-        () => (sim && hasSecondary && loggedCPA ? interpolateConcentration_CPA(sim, now / HOUR) : null),
-        [sim, now, hasSecondary, loggedCPA],
-    );
 
     // Use the target time window so the axes stay stable during its animation.
     const windowExtent = useMemo(
@@ -933,7 +944,7 @@ const ResultChart = ({
     // Keep room for the chart while its data is unavailable, or show the
     // explanation when the recorded doses are outside the model's coverage.
     if (data.length === 0) {
-        return modelNote ?? <div className="h-72 md:h-96" aria-hidden="true" />;
+        return modelNote ?? <ResultChartPlaceholder fillShort={fillShort} />;
     }
 
     // Each plot names its line above itself, starting where the page column
@@ -997,7 +1008,7 @@ const ResultChart = ({
             {/* Taller when split, so neither plot is squeezed thinner than a glance can read. */}
             <div
                 ref={setPlotEl}
-                className={`relative ${hasSecondary ? 'h-[22rem] md:h-[28rem]' : 'h-72 md:h-96'} ${fillShort ? 'touch-short:h-[max(14rem,calc(100dvh-7rem))]' : ''} -mx-4 md:-mx-6 select-none touch-pan-y`}
+                className={`relative ${hasSecondary ? 'h-[22rem] md:h-[28rem]' : SINGLE_PLOT_HEIGHT} ${fillShort ? SHORT_PLOT_HEIGHT : ''} -mx-4 md:-mx-6 select-none touch-pan-y`}
             >
                 {width > 0 && (
                     <svg

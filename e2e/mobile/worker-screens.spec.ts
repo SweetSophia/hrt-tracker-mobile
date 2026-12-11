@@ -87,7 +87,9 @@ test('a plan-only timeline retains its range during a worker clock refresh', asy
     await expect
         .poll(() => page.evaluate(() => window.screenWorkerTest.results.at(-1)!.screen!.nowMs))
         .toBeGreaterThan(active.nowMs);
-    expect(await page.evaluate(() => window.screenWorkerTest.requests.at(-1)!.input.screen?.regimens)).toBeNull();
+    const hiddenRequest = await page.evaluate(() => window.screenWorkerTest.requests.at(-1)!.input.screen);
+    expect(hiddenRequest?.regimens).toBeNull();
+    expect(hiddenRequest?.clearPredictionCache).not.toBe(true);
     expect(await page.evaluate(() => window.screenWorkerTest.results.at(-1)!.screen!.simulationAhead)).toBeNull();
     await page.evaluate(() => {
         window.screenWorkerTest.hold = true;
@@ -97,6 +99,78 @@ test('a plan-only timeline retains its range during a worker clock refresh', asy
     await expect(page.getByText('No doses logged yet', { exact: true })).toHaveCount(0);
     await page.evaluate(() => window.screenWorkerTest.release());
     await expect(all).toBeVisible();
+});
+
+test('a modeled plan with tracking-only records reserves its timeline during a forecast refresh', async ({
+    page,
+    context,
+}) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await seedStorage(
+        context,
+        baseStorage({
+            'app-show-prediction': 'true',
+            'hrt-events': JSON.stringify([
+                {
+                    id: 'tracking-only',
+                    ester: 'SPIRO',
+                    route: 'oral',
+                    doseMG: 10,
+                    timeH: Date.now() / 3_600_000 - 24,
+                    extras: {},
+                },
+            ]),
+            'hrt-plan': JSON.stringify([
+                { id: 'weekly', ester: 'EV', route: 'injection', doseMG: 4, everyDays: 7, timesPerDay: 1, extras: {} },
+            ]),
+        }),
+    );
+    await observeWorkers(page, { failProjection: true, hold: true });
+    await page.clock.install();
+    await page.goto('/');
+    const chart = page.locator('.glass-lens[class~="xl:flex-2"]');
+    const plot = chart.locator('svg.block');
+    const warning = page.getByText('Hormone estimates exclude doses without a model', { exact: true });
+    const chartHeight = () => chart.evaluate(element => element.getBoundingClientRect().height);
+    const retry = page.getByRole('button', { name: 'Retry estimates', exact: true });
+    await expect(chart).toBeVisible();
+    await expect(page.getByText('Updating estimates…', { exact: true })).toBeVisible();
+    await page.evaluate(() => window.screenWorkerTest.release());
+    await expect(retry).toBeVisible();
+    await expect(warning).toBeHidden();
+    const coldHeight = await chartHeight();
+    await page.evaluate(() => {
+        window.screenWorkerTest.failProjection = false;
+    });
+    await retry.click();
+    await expect(plot).toBeVisible();
+    await expect(warning).toBeVisible();
+    expect(await page.evaluate(() => window.screenWorkerTest.results.at(-1)!.simulation)).toBeNull();
+    const plotHeight = Number(await plot.getAttribute('height'));
+    expect(coldHeight).toBeGreaterThanOrEqual(plotHeight);
+
+    await page.getByRole('button', { name: 'History', exact: true }).click();
+    const count = await resultCount(page);
+    await page.clock.fastForward(60_000);
+    await expect.poll(() => resultCount(page)).toBeGreaterThan(count);
+    await page.evaluate(() => {
+        window.screenWorkerTest.hold = true;
+    });
+    await page.getByRole('button', { name: 'Overview', exact: true }).click();
+    await expect(page.getByText('Updating estimates…', { exact: true })).toBeVisible();
+    await expect(warning).toBeHidden();
+    expect(await chartHeight()).toBeGreaterThanOrEqual(plotHeight);
+    await page.evaluate(() => window.screenWorkerTest.release());
+    await expect(plot).toBeVisible();
+    const readyHeight = await chartHeight();
+
+    await page.evaluate(() => {
+        window.screenWorkerTest.failProjection = true;
+    });
+    await page.clock.fastForward(60_000);
+    await expect(retry).toBeVisible();
+    await expect(warning).toBeHidden();
+    expect(await chartHeight()).toBeCloseTo(readyHeight);
 });
 
 test('a failed optional projection leaves the Android readout available', async ({ page, context }) => {
@@ -179,9 +253,45 @@ test('with prediction enabled and no modeled regimen Android only requests the r
     await expect(page.getByRole('button', { name: 'Retry estimates', exact: true })).toHaveCount(0);
     expect(
         await page.evaluate(() =>
-            window.screenWorkerTest.requests.every(request => request.input.screen?.regimens === null),
+            window.screenWorkerTest.requests.every(
+                ({ input }) => input.screen?.regimens === null && input.screen?.clearPredictionCache === true,
+            ),
         ),
     ).toBe(true);
+});
+
+test('removing the last modeled regimen clears the forecast cache with a baseline request', async ({
+    page,
+    context,
+}) => {
+    await seedStorage(context, {
+        ...seed(),
+        'app-show-prediction': 'true',
+        'hrt-plan': JSON.stringify([
+            { id: 'later', route: 'injection', ester: 'EV', doseMG: 2, everyDays: 7, timesPerDay: 1, extras: {} },
+        ]),
+    });
+    await observeWorkers(page);
+    await page.clock.install();
+    await page.goto('/');
+    await expect
+        .poll(() => page.evaluate(() => !!window.screenWorkerTest.results.at(-1)?.screen?.simulationAhead))
+        .toBe(true);
+
+    await page.getByRole('button', { name: 'Medication plan', exact: true }).click();
+    const row = page.locator('button[aria-expanded]:not([aria-haspopup])').filter({ hasText: /2 mg/ });
+    await row.click();
+    await row.locator('..').getByRole('button', { name: 'Delete', exact: true }).click();
+    await page.locator('[data-prompt="confirm"]').getByRole('button', { name: 'Delete', exact: true }).click();
+    await expect
+        .poll(() => page.evaluate(() => window.screenWorkerTest.requests.at(-1)?.input.screen))
+        .toMatchObject({
+            regimens: null,
+            clearPredictionCache: true,
+        });
+    await expect
+        .poll(() => page.evaluate(() => window.screenWorkerTest.results.at(-1)?.screen?.simulationAhead))
+        .toBeNull();
 });
 
 test('worker failure has a retry path while records and navigation remain available', async ({
