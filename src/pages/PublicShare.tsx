@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Clock, Eye, EyeOff, Busy, LockKeyhole } from '../components/icons';
-import { DoseEvent, Ester, ExtraKey, getToE2Factor, isEstradiolEster, isTestosteroneEster, Route } from '../../logic';
+import { Ester, ExtraKey, getToE2Factor, isEstradiolEster, isTestosteroneEster, Route } from '../../logic';
 import { patchRemovalPairs } from '../domain/shared/patch';
 import Doodle from '../components/Doodle';
 import ResultChart from '../components/ResultChart';
@@ -15,6 +15,7 @@ import {
     SHARE_KEY_INVALID,
     ShareApiError,
     ShareDetails,
+    type SharedDoseEvent,
     isTerminalLiveShareError,
     sharingService,
 } from '../services/sharing';
@@ -396,7 +397,7 @@ const SharedRecord = ({ details }: { details: ShareDetails }) => {
             day: '2-digit',
             timeZone,
         });
-        const grouped: { key: string; label: string; events: DoseEvent[] }[] = [];
+        const grouped: { key: string; label: string; events: SharedDoseEvent[] }[] = [];
         for (const event of sortDoseHistory(snapshot.events)) {
             const at = new Date(event.timeH * 3_600_000);
             const key = dayKey.format(at);
@@ -523,7 +524,7 @@ const SharedRecord = ({ details }: { details: ShareDetails }) => {
 };
 
 /** A record as the History tab shows it, without the editing. */
-const DoseHistoryRow = ({ event, time, wornH }: { event: DoseEvent; time: string; wornH?: number }) => {
+const DoseHistoryRow = ({ event, time, wornH }: { event: SharedDoseEvent; time: string; wornH?: number }) => {
     const { t, lang } = useTranslation();
     const locale = LOCALE_MAP[lang];
     const isRemoval = event.route === Route.patchRemove;
@@ -541,6 +542,9 @@ const DoseHistoryRow = ({ event, time, wornH }: { event: DoseEvent; time: string
                         <p className="text-sm font-medium text-body [overflow-wrap:anywhere]">
                             {isRemoval ? t('route.patchRemove') : drugLabel(event.ester, t)}
                         </p>
+                        {event.reconstructed && (
+                            <span className="text-xs text-muted">{t('history.past.reconstructed')}</span>
+                        )}
                         {wornH !== undefined && (
                             <span className="shrink-0 text-xs text-muted">
                                 {t('timeline.patch_worn').replace(

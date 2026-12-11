@@ -1,20 +1,23 @@
 import { v4 as uuidv4 } from 'uuid';
 import { Route, type DoseEvent, type HRTMode, type SimulationResult } from '../domain/types';
-import type { SharedDosageSnapshot } from './sharing';
+import type { SharedDosageSnapshot, SharedDoseEvent } from './sharing';
 
 const MAX_SHARED_SIMULATION_POINTS = 2500;
 
 /** Rotate both event IDs and patch references for each recipient. A missing target stays unpaired. */
-export function anonymizeShareEvents(events: DoseEvent[]): DoseEvent[] {
+export function anonymizeShareEvents(
+    events: (DoseEvent & Pick<SharedDoseEvent, 'reconstructed'>)[],
+): SharedDoseEvent[] {
     const ids = events.map(() => uuidv4());
     const patchIds = new Map<string, string | null>();
     events.forEach((event, i) => {
         if (event.route === Route.patchApply) patchIds.set(event.id, patchIds.has(event.id) ? null : ids[i]);
     });
-    return events.map(({ patchApplicationId, ...event }, i) => ({
+    return events.map(({ patchApplicationId, reconstructedBatchId, reconstructed, ...event }, i) => ({
         ...event,
         id: ids[i],
         extras: { ...event.extras },
+        ...(reconstructed === true || reconstructedBatchId ? { reconstructed: true as const } : {}),
         ...(event.route === Route.patchRemove && typeof patchApplicationId === 'string'
             ? { patchApplicationId: patchIds.get(patchApplicationId) ?? uuidv4() }
             : {}),

@@ -216,16 +216,48 @@ function retainValidRemovals(
     return { choices: retained, next };
 }
 
-function discardedChoices(previous: ReviewedSelection | null, retained: HistoricalDoseChoices) {
+function discardedChoices(
+    previous: ReviewedSelection | null,
+    retained: HistoricalDoseChoices,
+    next: HistoricalDoseReview,
+    actedOnKey?: string,
+) {
     if (!previous) return;
-    const { omitted, allowConflicts, removals } = previous.choices;
+    const pending = new Map(
+        actedOnKey === undefined ? undefined : previous.discarded?.entries.map(entry => [entry.row.key, entry]),
+    );
+    if (actedOnKey !== undefined) pending.delete(actedOnKey);
+
+    if (previous.choices !== retained) {
+        const { omitted, allowConflicts, removals } = previous.choices;
+        for (const row of previous.preview.rows) {
+            const { key } = row;
+            const omit = omitted?.has(key) === true && !retained.omitted?.has(key);
+            const include = allowConflicts?.has(key) === true && !retained.allowConflicts?.has(key);
+            const removal = retained.removals?.has(key) ? undefined : removals?.get(key);
+            if (!omit && !include && removal === undefined) continue;
+
+            const earlier = pending.get(key);
+            pending.set(key, {
+                row,
+                omit: omit || earlier?.omit === true,
+                include: include || earlier?.include === true,
+                removal: removal ?? earlier?.removal,
+            });
+        }
+    }
+    if (!pending.size) return;
+
+    const currentRows =
+        next.preview.ok && previous.zone === next.zone && previous.scope === next.scope
+            ? new Map(next.preview.rows.map(row => [row.key, row]))
+            : undefined;
     const entries: DiscardedChoices['entries'] = [];
-    for (const row of previous.preview.rows) {
-        const { key } = row;
-        const omit = omitted?.has(key) === true && !retained.omitted?.has(key);
-        const include = allowConflicts?.has(key) === true && !retained.allowConflicts?.has(key);
-        const removal = retained.removals?.has(key) ? undefined : removals?.get(key);
-        if (omit || include || removal !== undefined) entries.push({ row, omit, include, removal });
+    for (const entry of pending.values()) {
+        const current = currentRows?.get(entry.row.key);
+        // A resolved overlap still adds the same dose without using its earlier approval.
+        const include = entry.include && !(current?.status === 'ready' && sameOccurrence(entry.row, current));
+        if (entry.omit || include || entry.removal !== undefined) entries.push({ ...entry, include });
     }
     if (entries.length) return { zone: previous.zone, entries };
 }
@@ -632,7 +664,7 @@ function ReviewDetails({
     selection: ReviewedSelection;
     locale: string;
     locked: boolean;
-    onChoices: (choices: HistoricalDoseChoices, omissionsChanged?: boolean) => ChoiceResult;
+    onChoices: (choices: HistoricalDoseChoices, actedOnKey: string, omissionsChanged?: boolean) => ChoiceResult;
 }) {
     const { t } = useTranslation();
     const {
@@ -710,7 +742,7 @@ function ReviewDetails({
         } else {
             allowConflicts.add(key);
         }
-        const outcome = onChoices({ omitted, allowConflicts, removals }, action !== 'include');
+        const outcome = onChoices({ omitted, allowConflicts, removals }, key, action !== 'include');
         setChoiceError(outcome === 'applied' || outcome === 'changed' ? null : outcome);
     };
 
@@ -810,7 +842,7 @@ function ReviewDetails({
                                         const removals = new Map(choices.removals);
                                         if (ms === undefined) removals.delete(row.key);
                                         else removals.set(row.key, ms);
-                                        return onChoices({ ...choices, removals });
+                                        return onChoices({ ...choices, removals }, row.key);
                                     }}
                                 />
                             ))}
@@ -951,19 +983,22 @@ export default function PastDoseWizard({ actions, onCancel, onOpenHistory, onBus
             showError(preview.reason, index < 0 ? active : index);
             return;
         }
-        const discarded = discardedChoices(selection, choices);
+        const discarded = discardedChoices(selection, choices, next);
         setSelection({ ...next, preview, periods, choices, reviewedAtMs: at, discarded });
         setScheduleError(null);
         resetSaveAttempt();
         setStep('review');
     };
 
-    const updateChoices = (requested: HistoricalDoseChoices, omissionsChanged = false): ChoiceResult => {
+    const updateChoices = (
+        requested: HistoricalDoseChoices,
+        actedOnKey: string,
+        omissionsChanged = false,
+    ): ChoiceResult => {
         if (busy.current || notice === 'changed' || notice === 'save_failed' || !selection) return 'changed';
         const { periods, reviewedAtMs } = selection;
         const reviewChoices = (choices: HistoricalDoseChoices) => actions.review(periods, choices, reviewedAtMs);
         let choices = requested;
-        let discarded = selection.discarded;
         const recheck = omissionsChanged && (choices.allowConflicts?.size || choices.removals?.size);
         let next = reviewChoices(recheck ? { omitted: choices.omitted } : choices);
         if (recheck && sameSource(selection, next) && next.preview.ok) {
@@ -971,13 +1006,13 @@ export default function PastDoseWizard({ actions, onCancel, onOpenHistory, onBus
             choices = revalidateChoices(choices, next.preview.rows, reviewedAtMs, selection);
             if (choices.allowConflicts?.size || choices.removals?.size) next = reviewChoices(choices);
             if (rejectsRemoval(next.preview)) ({ choices, next } = retainValidRemovals(choices, reviewChoices));
-            discarded = discardedChoices({ ...selection, choices: requested }, choices) ?? discarded;
         }
         if (!sameSource(selection, next)) {
             setNotice('changed');
             return 'changed';
         }
         if (next.preview.ok === false) return next.preview.reason;
+        const discarded = discardedChoices({ ...selection, choices: requested }, choices, next, actedOnKey);
         setSelection({ ...selection, ...next, preview: next.preview, choices, discarded });
         setNotice(null);
         return 'applied';
