@@ -1,5 +1,11 @@
 import { expect, test } from '@playwright/test';
-import { applyPKOverrides, getActivePKParams, runSimulation, computeCalibration } from '../../src/domain/engine';
+import {
+    applyPKOverrides,
+    getActivePKParams,
+    runSimulation,
+    computeCalibration,
+    interpolateConcentration_E2,
+} from '../../src/domain/engine';
 import { baseStorage, seedStorage } from '../helpers';
 import { observeWorkers, resultCount, seed } from './worker-fixture';
 
@@ -106,29 +112,76 @@ test('a failed optional projection leaves the Android readout available', async 
     await page.goto('/');
     const estimate = page.getByRole('button', { name: 'Current estimated level', exact: true });
     const report = page.getByText('Estimates could not be calculated. Your records are still available.');
+    const card = page.locator('.glass-lens-hero').filter({ has: estimate });
+    const reading = card.locator('.rolling-number .sr-only');
+    const marker = page.locator('[data-dose-marker]');
+    const futureCurve = page.locator('path[stroke="var(--chart-line)"][stroke-dasharray="5 4"][d^="M"]');
+    const assertReadout = async () => {
+        const result = await page.evaluate(() => window.screenWorkerTest.results.at(-1)!);
+        const screen = result.screen!;
+        const hour = screen.nowMs / 3_600_000;
+        const modelLevel = interpolateConcentration_E2(result.simulation!, hour)!;
+        const expected = (modelLevel * screen.factors[screen.sampleTimesH.indexOf(hour)]).toFixed(1);
+        expect(Number(expected)).toBeGreaterThan(0);
+        await expect(reading).toHaveText(expected);
+        await expect(card.getByText('pg/mL', { exact: true })).toBeVisible();
+    };
     await expect(report).toBeVisible();
     await expect(estimate).toBeVisible();
+    await assertReadout();
+    await expect(marker).toBeVisible();
+    await expect(futureCurve).toHaveCount(0);
     expect(
         await page.evaluate(() => {
             const state = window.screenWorkerTest;
-            const clock = state.results.at(-1)?.screen?.nowMs;
+            const latestClock = state.results.at(-1)!.screen!.nowMs;
             return state.requests
-                .filter(request => request.input.screen?.nowMs === clock)
-                .map(request => request.input.screen?.regimens !== null);
+                .slice(-2)
+                .map(({ input }) => [input.screen?.nowMs === latestClock, input.screen?.regimens !== null]);
         }),
-    ).toEqual([true, false]);
+    ).toEqual([
+        [true, true],
+        [true, false],
+    ]);
 
-    await page.getByRole('button', { name: 'History', exact: true }).click();
+    await marker.click({ timeout: 5000 });
+    const recordedDose = page.locator('[data-event-id="synthetic-f"]');
+    await expect(recordedDose.getByRole('textbox', { name: 'Dose (mg)', exact: true })).toHaveValue('4');
     const count = await resultCount(page);
     await page.clock.fastForward(60_000);
     await expect.poll(() => resultCount(page)).toBeGreaterThan(count);
     const before = await page.evaluate(() => window.screenWorkerTest.requests.length);
     await page.getByRole('button', { name: 'Overview', exact: true }).click();
     await expect(report).toBeVisible();
-    await expect(estimate).toBeVisible();
+    await assertReadout();
+    await expect(marker).toBeVisible();
     expect(await page.evaluate(() => window.screenWorkerTest.requests.length)).toBe(before + 1);
+    await page.evaluate(() => {
+        window.screenWorkerTest.failProjection = false;
+        window.screenWorkerTest.hold = true;
+    });
+    await page.getByRole('button', { name: 'Retry estimates', exact: true }).click();
+    await expect(page.getByText('Updating estimates…', { exact: true })).toBeVisible();
+    await assertReadout();
+    await expect(marker).toBeVisible();
+    await expect(futureCurve).toHaveCount(0);
+    await page.evaluate(() => window.screenWorkerTest.release());
+    await expect(futureCurve).toBeVisible();
     await page.getByRole('button', { name: 'What-if', exact: true }).click();
     await expect.poll(() => page.evaluate(() => window.screenWorkerTest.forecastRequests.length)).toBeGreaterThan(0);
+});
+
+test('with prediction enabled and no modeled regimen Android only requests the readout', async ({ page, context }) => {
+    await seedStorage(context, { ...seed(), 'app-show-prediction': 'true' });
+    await observeWorkers(page, { failProjection: true });
+    await page.goto('/');
+    await expect(page.getByRole('button', { name: 'Current estimated level', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Retry estimates', exact: true })).toHaveCount(0);
+    expect(
+        await page.evaluate(() =>
+            window.screenWorkerTest.requests.every(request => request.input.screen?.regimens === null),
+        ),
+    ).toBe(true);
 });
 
 test('worker failure has a retry path while records and navigation remain available', async ({

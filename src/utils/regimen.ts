@@ -222,10 +222,10 @@ const planDayStartH = (day: string) => new Date(`${day}T00:00:00`).getTime() / 3
 
 const isSyntheticStart = (r: Regimen, timeH: number) => timeH === r.lastH && r.sinceH > r.lastH;
 
-function recordedBefore(r: Regimen, endH: number) {
+function doseAnchorsBefore(r: Regimen, endH: number, doseHours = r.scheduledH) {
     let last = r.lastH;
     let prior = r.priorH;
-    for (const timeH of r.scheduledH) {
+    for (const timeH of doseHours) {
         if (!(timeH < endH)) continue;
         if (timeH > last) {
             prior = isSyntheticStart(r, last) ? undefined : last;
@@ -258,7 +258,15 @@ function continuation(r: Regimen, untilH: number, fromH: number, overview = fals
         extras: r.extras,
     });
     const appendUntimed = (intervalH: number, startH: number, endH: number) => {
-        let [last, prior] = recordedBefore(r, endH);
+        let [last, prior] = doseAnchorsBefore(r, endH);
+        if (overview && startH > fromH && isSyntheticStart(r, last)) {
+            // A projected dose under the outgoing revision still sets the next interval.
+            [last, prior] = doseAnchorsBefore(
+                r,
+                startH,
+                out.map(dose => dose.timeH),
+            );
+        }
         const nextHour = Math.floor(fromH) + 1;
         const firstH = startH > fromH ? startH : nextHour < endH ? nextHour : fromH;
         for (
@@ -310,7 +318,7 @@ export const dosesAhead = (regimens: Regimen[], nowH: number, untilH: number): D
         if (revisions && (!active || active.clockTimes.length)) return out;
         const pending = revisions?.find(revision => planDayStartH(revision.effectiveOn) > nowH);
         const endH = pending ? planDayStartH(pending.effectiveOn) : Infinity;
-        const [last, prior] = recordedBefore(r, endH);
+        const [last, prior] = doseAnchorsBefore(r, endH);
         if (isSyntheticStart(r, last)) return out;
         const dueH = advanceUntimed(r, r.intervalH, last, prior);
         const atH = Math.min(Math.ceil(nowH), endH);

@@ -901,10 +901,14 @@ const Home: React.FC<HomeProps> = ({
                 ) : (
                     <div className="flex flex-col gap-5 xl:flex-row xl:items-start xl:gap-6">
                         <div className="glass-lens min-w-0 p-4 sm:p-5 xl:flex-2">
-                            <ModelBoundary status={chartStatus} snapshot={modelSnapshot}>
+                            <ModelBoundary
+                                status={events.length > 0 ? modelStatus : chartStatus}
+                                snapshot={modelSnapshot}
+                            >
                                 <ResultChart
                                     sim={simulation}
-                                    showAhead={showPrediction}
+                                    showAhead={showPrediction && chartStatus === 'ready'}
+                                    historyOnly={showPrediction && chartStatus !== 'ready'}
                                     ahead={simulationAhead}
                                     predictionE2={predictionE2}
                                     aheadBasis={simulationAhead ? (plan.length ? 'plan' : 'rhythm') : 'none'}

@@ -5,7 +5,7 @@ import { formatDate, formatTime } from '../utils/helpers';
 import { overviewPredictionEndH } from '../utils/regimen';
 import { fill } from '../utils/regimenText';
 import { labVsModelPct } from '../utils/labReport';
-import { chartValueAt } from '../utils/chartSampling';
+import { chartWindowExtent } from '../utils/chartSampling';
 import {
     SimulationResult,
     DoseEvent,
@@ -243,6 +243,7 @@ let entrancePlayed = false;
 const ResultChart = ({
     sim,
     showAhead = false,
+    historyOnly = false,
     ahead = null,
     predictionE2,
     aheadBasis = 'none',
@@ -258,8 +259,10 @@ const ResultChart = ({
     fillShort = false,
 }: {
     sim: SimulationResult | null;
-    /** Past "now", draw `ahead` dashed. Off, the chart is as it always was: `sim` throughout, solid. */
+    /** Draw future samples as a dashed line. */
     showAhead?: boolean;
+    /** End the baseline at the readout time while the forecast is unavailable. */
+    historyOnly?: boolean;
     /** `sim` run on with the doses `aheadBasis` expects; drawn in its place after "now". */
     ahead?: SimulationResult | null;
     /** Calibrated E2 samples for the combined schedule. */
@@ -398,7 +401,7 @@ const ResultChart = ({
         const out: Pt[] = [];
         if (sim) {
             for (let i = 0; i < sim.timeH.length; i++) {
-                if (projection && sim.timeH[i] > nowH) break;
+                if ((projection || historyOnly) && sim.timeH[i] > nowH) break;
                 out.push(point(sim, i, false));
             }
         }
@@ -412,6 +415,7 @@ const ResultChart = ({
         calibrationFn,
         endH,
         hasSecondary,
+        historyOnly,
         isTransmasc,
         loggedCPA,
         loggedE2,
@@ -424,7 +428,7 @@ const ResultChart = ({
     ]);
 
     const fullMin = data.length ? data[0].t : now;
-    const fullMax = data.length ? data[data.length - 1].t : now;
+    const fullMax = historyOnly || data.length === 0 ? now : data[data.length - 1].t;
 
     // Base window (before drag) — centered on "now" for 7d/30d, full span for "all".
     const baseWindow = useMemo<[number, number]>(() => {
@@ -526,40 +530,38 @@ const ResultChart = ({
     const labPoints = allLabPoints.filter(l => onScreen(l.t));
     const markers = allMarkers.filter(m => onScreen(m.t));
 
-    // Y domains scale to the window being shown, and only that: the samples
-    // inside it, its two edges read off exactly, and the labs and doses in it.
-    // Not to whatever is mid-stretch on screen, which kept re-aiming the axis
-    // every frame of a range change, and not to the neighbouring sample just
-    // outside the window, which could stretch the axis to a peak off-screen.
-    // Both ends follow the window, not just the top: pinned to zero, a level
-    // swinging between 250 and 300 was a flat line along the top of the plot.
-    const windowExtent = useMemo(() => {
-        const e = { pLo: Infinity, pHi: -Infinity, sLo: Infinity, sHi: -Infinity };
-        const take = (key: 'p' | 's', v: number | null | undefined) => {
-            if (v == null || !Number.isFinite(v)) return;
-            if (key === 'p') {
-                e.pLo = Math.min(e.pLo, v);
-                e.pHi = Math.max(e.pHi, v);
-            } else {
-                e.sLo = Math.min(e.sLo, v);
-                e.sHi = Math.max(e.sHi, v);
-            }
-        };
-        const fittedStart = fittedE2AtNow === null ? undefined : { t: now, p: fittedE2AtNow };
-        for (const time of [t0, t1]) {
-            take('p', chartValueAt(data, 'p', time, fittedStart));
-            take('s', chartValueAt(data, 's', time));
-        }
-        if (now >= t0 && now <= t1) take('p', fittedE2AtNow);
-        for (const d of data) {
-            if (d.t < t0 || d.t > t1) continue;
-            take('p', d.p);
-            take('s', d.s);
-        }
-        for (const l of allLabPoints) if (l.t >= t0 && l.t <= t1) take('p', l.v);
-        for (const m of allMarkers) if (m.t >= t0 && m.t <= t1) take(m.axis, m.v);
-        return e;
-    }, [data, allLabPoints, allMarkers, fittedE2AtNow, now, t0, t1]);
+    // "Now" positions on the baseline curves.
+    const nowVal = useMemo(() => {
+        if (!sim) return null;
+        const h = now / HOUR;
+        if (primaryIsCPA) return loggedCPA ? interpolateConcentration_CPA(sim, h) : null;
+        if (!isTransmasc && !loggedE2) return null;
+        const v = isTransmasc
+            ? interpolateConcentration_T(sim, h)
+            : (() => {
+                  const e = interpolateConcentration_E2(sim, h);
+                  return e == null ? null : e * calibrationFn(h);
+              })();
+        return v != null && Number.isFinite(v) ? v : null;
+    }, [sim, now, isTransmasc, primaryIsCPA, loggedCPA, loggedE2, calibrationFn]);
+    const nowValS = useMemo(
+        () => (sim && hasSecondary && loggedCPA ? interpolateConcentration_CPA(sim, now / HOUR) : null),
+        [sim, now, hasSecondary, loggedCPA],
+    );
+
+    // Use the target time window so the axes stay stable during its animation.
+    const windowExtent = useMemo(
+        () =>
+            chartWindowExtent(
+                data,
+                [t0, t1],
+                { t: now, p: nowVal, s: nowValS },
+                fittedE2AtNow,
+                allLabPoints,
+                allMarkers,
+            ),
+        [data, allLabPoints, allMarkers, fittedE2AtNow, now, nowVal, nowValS, t0, t1],
+    );
 
     // With cyproterone beside estradiol the chart splits in two, estradiol
     // above and cyproterone below, each on its own axis: on one shared plot
@@ -761,27 +763,6 @@ const ResultChart = ({
     // read; the numbers wait until there is room to hold them.
     const roomFor = (vals: number[], y: (v: number) => number, gap = 26) =>
         vals.length < 2 || Math.abs(y(vals[0]) - y(vals[1])) >= gap * ui;
-
-    // "Now" position on the primary curve.
-    const nowVal = useMemo(() => {
-        if (!sim) return null;
-        const h = now / HOUR;
-        if (primaryIsCPA) return loggedCPA ? interpolateConcentration_CPA(sim, h) : null;
-        if (!isTransmasc && !loggedE2) return null;
-        const v = isTransmasc
-            ? interpolateConcentration_T(sim, h)
-            : (() => {
-                  const e = interpolateConcentration_E2(sim, h);
-                  return e == null ? null : e * calibrationFn(h);
-              })();
-        return v != null && Number.isFinite(v) ? v : null;
-    }, [sim, now, isTransmasc, primaryIsCPA, loggedCPA, loggedE2, calibrationFn]);
-
-    // "Now" position on the secondary (CPA) curve.
-    const nowValS = useMemo(
-        () => (sim && hasSecondary && loggedCPA ? interpolateConcentration_CPA(sim, now / HOUR) : null),
-        [sim, now, hasSecondary, loggedCPA],
-    );
 
     // Hover lookup — nearest sample to the pointer.
     const updateHover = (clientX: number) => {

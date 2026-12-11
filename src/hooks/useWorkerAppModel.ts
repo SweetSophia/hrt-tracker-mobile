@@ -44,10 +44,11 @@ export function useWorkerAppModel(props: AppModelInput): AppModelState {
     const historyKey = useMemo(() => reportHistoryKey(historyInputs), [historyInputs]);
     const scopeKey = JSON.stringify([scope.backend, scope.owner, scope.mode]);
     const [attempt, setAttempt] = useState(0);
-    const retryModel = useCallback(() => setAttempt(value => value + 1), []);
+    const retryReadout = useCallback(() => setAttempt(value => value + 1), []);
     const readout = useMemo(() => ({ historyInputs, nowMs, scope, attempt }), [historyInputs, nowMs, scope, attempt]);
-    const projectionRegimens = withPrediction ? regimens : null;
+    const projectionRegimens = withPrediction && regimens.length > 0 ? regimens : null;
     const [request, setRequest] = useState(() => ({ readout, regimens: projectionRegimens }));
+    const retryProjection = useCallback(() => setRequest(current => ({ ...current })), []);
     const acceptedReadout = useRef<typeof readout | null>(null);
     // Leaving Overview lets the existing job finish. The next readout skips
     // its optional projection until the chart needs a fresh result again.
@@ -197,7 +198,7 @@ export function useWorkerAppModel(props: AppModelInput): AppModelState {
                         ? 'ready'
                         : 'pending',
             reportModel,
-            retryModel,
+            retryModel: projectionFailed && projectionRegimens !== null ? retryProjection : retryReadout,
             runForecast,
             runDemo,
         };
@@ -219,7 +220,7 @@ export function useWorkerAppModel(props: AppModelInput): AppModelState {
         },
         modelStatus: failed ? 'error' : 'pending',
         reportModel,
-        retryModel,
+        retryModel: retryReadout,
         runForecast,
         runDemo,
     };

@@ -30,6 +30,8 @@ test('Overview starts a fitted patch forecast on its own falling curve', async (
         { sampleTimesH: labTimes },
     )!;
     const firstDay = localPlanDay((nowH + 3 * 24) * 3_600_000);
+    await observeWorkers(page);
+    await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.clock.install({ time: nowMs });
     await seedStorage(
         context,
@@ -64,25 +66,70 @@ test('Overview starts a fitted patch forecast on its own falling curve', async (
     );
     await page.goto('/');
     await expect(page.getByRole('heading', { name: 'Hormone level timeline', exact: true })).toBeVisible();
+    await page.getByRole('tab', { name: 'All', exact: true }).click();
+    await expect(page.locator('[data-dose-marker]')).toBeVisible();
     const dashed = page.locator('path[stroke="var(--chart-line)"][stroke-dasharray="5 4"][d^="M"]');
     await expect(dashed).toBeVisible();
-    const observed = await dashed.evaluate(path => {
-        const forecast = path as SVGPathElement;
-        const history = forecast.parentElement!.querySelector<SVGPathElement>('path:not([stroke-dasharray])')!;
-        const start = forecast.getPointAtLength(0);
-        const nowLabel = [...forecast.ownerSVGElement!.querySelectorAll('text')].find(
-            label => label.textContent === 'Now',
-        )!;
-        return {
-            separation: history.getPointAtLength(history.getTotalLength()).y - start.y,
-            startX: start.x,
-            nowX: nowLabel.x.baseVal[0].value,
-            earlyDecline: forecast.getPointAtLength(12).y - start.y,
-        };
-    });
+    const result = await page.evaluate(() => window.screenWorkerTest.results.at(-1)!);
+    const cutoffH = result.screen!.nowMs / 3_600_000;
+    const { kMul, scale } = result.calibration;
+    const offsets = [1, 3];
+    const reference = runSimulationWithParams(
+        [patch],
+        70,
+        { ...DEFAULT_PK_PARAMS, e2_kClear: DEFAULT_PK_PARAMS.e2_kClear * kMul },
+        null,
+        { sampleTimesH: offsets.map(offset => cutoffH + offset) },
+    )!;
+    const observed = await dashed.evaluate(
+        (path, { offsets, hoursSinceDose }) => {
+            const forecast = path as SVGPathElement;
+            const svg = forecast.ownerSVGElement!;
+            const history = forecast.parentElement!.querySelector<SVGPathElement>('path:not([stroke-dasharray])')!;
+            const start = forecast.getPointAtLength(0);
+            const nowLine = [...svg.querySelectorAll<SVGLineElement>('line[stroke-dasharray="2 4"]')].find(
+                line => line.x1.baseVal.value === line.x2.baseVal.value,
+            )!;
+            const nowX = nowLine.x1.baseVal.value;
+            const doseX = svg.querySelector<SVGCircleElement>('[data-dose-marker] circle')!.cx.baseVal.value;
+            const pixelsPerHour = (nowX - doseX) / hoursSinceDose;
+            const ticks = [...svg.querySelectorAll<SVGLineElement>('line[stroke="var(--chart-grid)"]')]
+                .flatMap(line => {
+                    const label = line.nextElementSibling?.textContent;
+                    return label ? [{ y: line.y1.baseVal.value, value: Number(label) }] : [];
+                })
+                .filter(tick => Number.isFinite(tick.value))
+                .sort((a, b) => a.y - b.y);
+            const top = ticks[0];
+            const bottom = ticks.at(-1)!;
+            const levels = offsets.map(offset => {
+                const x = nowX + offset * pixelsPerHour;
+                let lo = 0;
+                let hi = forecast.getTotalLength();
+                for (let i = 0; i < 24; i++) {
+                    const mid = (lo + hi) / 2;
+                    if (forecast.getPointAtLength(mid).x < x) lo = mid;
+                    else hi = mid;
+                }
+                const { y } = forecast.getPointAtLength((lo + hi) / 2);
+                return top.value + ((y - top.y) / (bottom.y - top.y)) * (bottom.value - top.value);
+            });
+            return {
+                separation: history.getPointAtLength(history.getTotalLength()).y - start.y,
+                startX: start.x,
+                nowX,
+                levels,
+            };
+        },
+        { offsets, hoursSinceDose: cutoffH - timeH },
+    );
     expect(observed.separation).toBeGreaterThan(1);
     expect(Math.abs(observed.startX - observed.nowX)).toBeLessThan(0.1);
-    expect(observed.earlyDecline).toBeGreaterThan(0.1);
+    for (const [i, level] of observed.levels.entries()) {
+        const expected = reference.concPGmL_E2[i] * scale;
+        expect(expected).toBeGreaterThan(3);
+        expect(Math.abs(level - expected), `Rendered ${level} pg/mL, reference ${expected} pg/mL`).toBeLessThan(1);
+    }
 });
 
 test('Overview keeps the modeled curve when another logged dose has no model', async ({ page, context }) => {

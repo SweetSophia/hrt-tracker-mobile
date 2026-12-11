@@ -847,6 +847,21 @@ describe('timed medication plan', () => {
         ]);
     });
 
+    it('uses the last projected dose as the first weekly revision anchor with an empty log', () => {
+        process.env.TZ = 'UTC';
+        const untimed = afterDisablingTimes();
+        const now = at('2026-03-03', '23:15');
+        const weekly = draftToItem({ ...itemToDraft(untimed), freq: 'e7' }, untimed.id, untimed, now)!;
+        const from = now / 3600000;
+        const until = clock('2026-03-11', '00:00');
+        const logged = [planEvent(weekly, 'last-dose', now)];
+        const projectedTimes = (events: typeof logged) =>
+            dosesAhead(regimensFromPlan([weekly], events, from), from, until).map(dose => dose.timeH);
+
+        expect(projectedTimes(logged)).toEqual([clock('2026-03-10', '23:15')]);
+        expect(projectedTimes([])).toEqual([from, ...projectedTimes(logged)]);
+    });
+
     it.each([
         ['UTC', 'd1'],
         ['Asia/Kolkata', 'd1'],
