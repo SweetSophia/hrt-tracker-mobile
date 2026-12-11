@@ -706,9 +706,22 @@ test('successive row actions keep each unreviewed discard until its row is acted
     await expect(secondDiscard).toBeVisible();
     await expect(firstDiscard).toBeVisible();
 
+    await wizard.getByTestId('past-dose-back').click();
+    await wizard.getByTestId('past-dose-review').click();
+    await expect(firstDiscard).toBeVisible();
+    await expect(secondDiscard).toBeVisible();
+    await wizard.getByTestId('past-dose-occurrences').click();
+
     await first.getByTestId('past-dose-include').click();
     await expect(firstDiscard).toHaveCount(0);
     await expect(secondDiscard).toBeVisible();
+
+    await page.evaluate(() => localStorage.setItem('hrt-weight', '72'));
+    await wizard.getByTestId('past-dose-save').click();
+    await wizard.getByTestId('past-dose-refresh').click();
+    await expect(firstDiscard).toBeVisible();
+    await expect(secondDiscard).toBeVisible();
+    await first.getByTestId('past-dose-include').click();
     await second.getByTestId('past-dose-include').click();
     await expect(discarded).toHaveCount(0);
 });
@@ -761,6 +774,8 @@ test('row choices discard a removal linked to a patch whose conflict approval is
 
     await second.getByTestId('past-dose-include').click();
     await expect(second.getByTestId('past-dose-known-removal')).toHaveCount(0);
+    await expect(discarded).toContainText('Jun 2, 2024');
+    await expect(discarded).not.toContainText('Include anyway');
     await wizard.getByTestId('past-dose-save').click();
     await expect(wizard.getByRole('heading', { name: 'Past doses saved' })).toBeVisible();
     const added = (await doseLog(page)).filter(entry => entry.reconstructedBatchId);

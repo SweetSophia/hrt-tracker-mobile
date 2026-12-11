@@ -55,8 +55,11 @@ type PreviewError = Extract<HistoricalDosePreview, { ok: false }>['reason'];
 type ScheduleError = PreviewError | 'interval' | 'clock_required' | 'clock_distinct';
 type Notice = 'changed' | 'save_failed' | 'undo_failed' | 'undo_changed' | 'undone';
 type Step = 'medication' | 'schedule' | 'review' | 'saved';
+type RowAction = 'omit' | 'restore' | 'include' | 'skip_conflict';
+type ChoiceAction = { key: string; kind: RowAction | 'removal' };
 
 interface DiscardedChoices {
+    scope: string;
     zone: string;
     entries: { row: HistoricalDoseRow; omit: boolean; include: boolean; removal?: number }[];
 }
@@ -220,16 +223,26 @@ function discardedChoices(
     previous: ReviewedSelection | null,
     retained: HistoricalDoseChoices,
     next: HistoricalDoseReview,
-    actedOnKey?: string,
+    action?: ChoiceAction,
 ) {
     if (!previous) return;
-    const pending = new Map(
-        actedOnKey === undefined ? undefined : previous.discarded?.entries.map(entry => [entry.row.key, entry]),
-    );
-    if (actedOnKey !== undefined) pending.delete(actedOnKey);
+    const { omitted, allowConflicts, removals } = previous.choices;
+    const detectDiscards = previous.choices !== retained && (omitted?.size || allowConflicts?.size || removals?.size);
+    if (!previous.discarded && !detectDiscards) return;
 
-    if (previous.choices !== retained) {
-        const { omitted, allowConflicts, removals } = previous.choices;
+    const currentRows =
+        next.preview.ok && previous.zone === next.zone && previous.scope === next.scope
+            ? new Map(next.preview.rows.map(row => [row.key, row]))
+            : undefined;
+    const pending = new Map<string, DiscardedChoices['entries'][number]>();
+    if (previous.discarded?.scope === next.scope && previous.discarded.zone === next.zone) {
+        for (const entry of previous.discarded.entries) {
+            const current = currentRows?.get(entry.row.key);
+            if (current && sameOccurrence(entry.row, current)) pending.set(entry.row.key, entry);
+        }
+    }
+
+    if (detectDiscards) {
         for (const row of previous.preview.rows) {
             const { key } = row;
             const omit = omitted?.has(key) === true && !retained.omitted?.has(key);
@@ -246,20 +259,24 @@ function discardedChoices(
             });
         }
     }
-    if (!pending.size) return;
-
-    const currentRows =
-        next.preview.ok && previous.zone === next.zone && previous.scope === next.scope
-            ? new Map(next.preview.rows.map(row => [row.key, row]))
-            : undefined;
     const entries: DiscardedChoices['entries'] = [];
     for (const entry of pending.values()) {
-        const current = currentRows?.get(entry.row.key);
-        // A resolved overlap still adds the same dose without using its earlier approval.
-        const include = entry.include && !(current?.status === 'ready' && sameOccurrence(entry.row, current));
-        if (entry.omit || include || entry.removal !== undefined) entries.push({ ...entry, include });
+        const { key } = entry.row;
+        const current = currentRows?.get(key);
+        if (!current || !sameOccurrence(entry.row, current)) {
+            // Report a newly discarded choice even if its original occurrence was edited or removed.
+            entries.push(entry);
+            continue;
+        }
+        if (current.status === 'omitted') continue;
+
+        const kind = action?.key === key ? action.kind : undefined;
+        const omit = entry.omit && kind !== 'restore';
+        const include = entry.include && current.status !== 'ready' && !retained.allowConflicts?.has(key);
+        const removal = kind === 'removal' || retained.removals?.has(key) ? undefined : entry.removal;
+        if (omit || include || removal !== undefined) entries.push({ row: entry.row, omit, include, removal });
     }
-    if (entries.length) return { zone: previous.zone, entries };
+    if (entries.length) return { scope: previous.scope, zone: previous.zone, entries };
 }
 
 const visibleTimes = (draft: PeriodDraft, everyDays: number) =>
@@ -499,8 +516,6 @@ function RemovalEditor({
     );
 }
 
-type RowAction = 'omit' | 'restore' | 'include' | 'skip_conflict';
-
 function ReviewRow({
     row,
     reviewedAtMs,
@@ -664,7 +679,7 @@ function ReviewDetails({
     selection: ReviewedSelection;
     locale: string;
     locked: boolean;
-    onChoices: (choices: HistoricalDoseChoices, actedOnKey: string, omissionsChanged?: boolean) => ChoiceResult;
+    onChoices: (choices: HistoricalDoseChoices, action: ChoiceAction) => ChoiceResult;
 }) {
     const { t } = useTranslation();
     const {
@@ -742,7 +757,7 @@ function ReviewDetails({
         } else {
             allowConflicts.add(key);
         }
-        const outcome = onChoices({ omitted, allowConflicts, removals }, key, action !== 'include');
+        const outcome = onChoices({ omitted, allowConflicts, removals }, { key, kind: action });
         setChoiceError(outcome === 'applied' || outcome === 'changed' ? null : outcome);
     };
 
@@ -842,7 +857,7 @@ function ReviewDetails({
                                         const removals = new Map(choices.removals);
                                         if (ms === undefined) removals.delete(row.key);
                                         else removals.set(row.key, ms);
-                                        return onChoices({ ...choices, removals }, row.key);
+                                        return onChoices({ ...choices, removals }, { key: row.key, kind: 'removal' });
                                     }}
                                 />
                             ))}
@@ -991,15 +1006,12 @@ export default function PastDoseWizard({ actions, onCancel, onOpenHistory, onBus
         setStep('review');
     };
 
-    const updateChoices = (
-        requested: HistoricalDoseChoices,
-        actedOnKey: string,
-        omissionsChanged = false,
-    ): ChoiceResult => {
+    const updateChoices = (requested: HistoricalDoseChoices, action: ChoiceAction): ChoiceResult => {
         if (busy.current || notice === 'changed' || notice === 'save_failed' || !selection) return 'changed';
         const { periods, reviewedAtMs } = selection;
         const reviewChoices = (choices: HistoricalDoseChoices) => actions.review(periods, choices, reviewedAtMs);
         let choices = requested;
+        const omissionsChanged = action.kind !== 'include' && action.kind !== 'removal';
         const recheck = omissionsChanged && (choices.allowConflicts?.size || choices.removals?.size);
         let next = reviewChoices(recheck ? { omitted: choices.omitted } : choices);
         if (recheck && sameSource(selection, next) && next.preview.ok) {
@@ -1013,7 +1025,7 @@ export default function PastDoseWizard({ actions, onCancel, onOpenHistory, onBus
             return 'changed';
         }
         if (next.preview.ok === false) return next.preview.reason;
-        const discarded = discardedChoices({ ...selection, choices: requested }, choices, next, actedOnKey);
+        const discarded = discardedChoices({ ...selection, choices: requested }, choices, next, action);
         setSelection({ ...selection, ...next, preview: next.preview, choices, discarded });
         setNotice(null);
         return 'applied';
