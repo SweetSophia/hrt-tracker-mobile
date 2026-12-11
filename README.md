@@ -36,6 +36,7 @@ English · [简体中文](./README.zh-CN.md)
 
 ### Records and exports
 
+- **Add past doses.** Rebuild earlier treatment periods by entering the medication, date range, frequency, and dose times. Review overlaps and patch removals before saving. Reconstructed entries are labelled in History and can inform the model.
 - **On-device records.** Log doses and lab results in feminizing and masculinizing modes. Records are encrypted at rest in a local SQLCipher database with a key protected by Android Keystore.
 - **Decimal entry.** Enter a dose or lab result as `1,5` or `1.5`. Both save the same value. Ambiguous entries such as `1,234` in English show a format hint.
 - **Complete backups.** Use Android's file picker to save records from both modes, plans, supplies, calibration, and portable settings as readable JSON or a password-protected backup. Choose to merge or replace when restoring. Losing the password makes the protected backup unrecoverable. You can also import compatible backups from the web tracker and earlier Android previews.
@@ -49,7 +50,7 @@ English · [简体中文](./README.zh-CN.md)
 
 ## Download for Android
 
-[Download the signed Android APK (MiaoTracker 2.1.0)](https://github.com/SweetSophia/miaotracker/releases/download/android-v2.1.0/hrt-tracker-2.1.0.apk) · [Release notes](https://github.com/SweetSophia/miaotracker/releases/tag/android-v2.1.0)
+[Download the signed Android APK (MiaoTracker 2.2.0)](https://github.com/SweetSophia/miaotracker/releases/download/android-v2.2.0/hrt-tracker-2.2.0.apk) · [Release notes](https://github.com/SweetSophia/miaotracker/releases/tag/android-v2.2.0)
 
 The app runs on Android 7.0 or newer. The shortcut requires Android 7.1 or newer and a compatible launcher. To update an earlier signed release or the private **HRT Tracker** beta, open the APK and choose **Update**. MiaoTracker uses the same Android package ID, `org.askarys.hrttracker`. An iPhone version is planned.
 
