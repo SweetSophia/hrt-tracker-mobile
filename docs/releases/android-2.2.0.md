@@ -1,5 +1,7 @@
 # MiaoTracker / 喵值 2.2.0 for Android
 
+**APK SHA-256** `4841111b612e299474b3e95bcbeb48a85f317c045e94e4eccc900039ac3e1b3b`
+
 ## English
 
 - **Add past doses.** Open **Add past doses** from History or Quick Log. Enter the medication, date range, interval, and dose times for each period. You can add several periods to cover changes such as switching from gel to patches.
