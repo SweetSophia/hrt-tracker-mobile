@@ -43,20 +43,29 @@ export function useWorkerAppModel(props: AppModelInput): AppModelState {
     // A storage commit can reparse unchanged events and labs into new arrays.
     const historyKey = useMemo(() => reportHistoryKey(historyInputs), [historyInputs]);
     const scopeKey = JSON.stringify([scope.backend, scope.owner, scope.mode]);
+    const [attempt, setAttempt] = useState(0);
+    const retryReadout = useCallback(() => setAttempt(value => value + 1), []);
+    const readout = useMemo(() => ({ historyInputs, nowMs, scope, attempt }), [historyInputs, nowMs, scope, attempt]);
+    const clearPredictionCache = regimens.length === 0;
+    const projectionRegimens = withPrediction && !clearPredictionCache ? regimens : null;
+    const [request, setRequest] = useState(() => ({ readout, regimens: projectionRegimens, clearPredictionCache }));
+    const retryProjection = useCallback(() => setRequest(current => ({ ...current })), []);
+    const acceptedReadout = useRef<typeof readout | null>(null);
+    // Leaving Overview lets the existing job finish. The next readout skips
+    // its optional projection until the chart needs a fresh result again.
+    if (
+        request.readout !== readout ||
+        (projectionRegimens !== null && request.regimens !== projectionRegimens) ||
+        (clearPredictionCache && !request.clearPredictionCache)
+    ) {
+        setRequest({ readout, regimens: projectionRegimens, clearPredictionCache });
+    }
     const gridClock = useRef<{
         baseline: typeof baseline;
         scope: AppModelInput['scope'];
         nowMs: number;
         endH?: number;
     } | null>(null);
-    const input = useMemo<Omit<EngineInput, 'nowMs'>>(
-        () => ({
-            ...historyInputs,
-            sampleTimesH: [],
-            screen: { nowMs, regimens: withPrediction ? regimens : null },
-        }),
-        [historyInputs, nowMs, regimens, withPrediction],
-    );
     const runnerRef = useRef<EngineRunner | null>(null);
     const runnerScope = useRef<AppModelInput['scope'] | null>(null);
     const runForecast = useCallback<ForecastCompute>(
@@ -77,16 +86,13 @@ export function useWorkerAppModel(props: AppModelInput): AppModelState {
         },
         [scope, pkParams],
     );
-    const [attempt, setAttempt] = useState(0);
-    const retryModel = useCallback(() => setAttempt(value => value + 1), []);
     const [result, setResult] = useState<{
-        input: typeof input;
-        scope: AppModelInput['scope'];
-        attempt: number;
+        request: typeof request;
         historyKey: string;
         scopeKey: string;
-        lastSuccess?: AppModelView;
+        lastSuccess?: { request: typeof request; view: AppModelView };
         failed: boolean;
+        projectionFailed?: boolean;
     } | null>(null);
     useEffect(() => {
         const runner = createBundledEngineRunner();
@@ -117,42 +123,92 @@ export function useWorkerAppModel(props: AppModelInput): AppModelState {
             grid = { baseline, scope, nowMs: Date.now() };
             gridClock.current = grid;
         }
-        void runner
-            .calculate({ ...input, nowMs: grid.nowMs }, { signal: abort.signal })
-            .then(output => {
-                if (!active) return;
-                const view = screenModelView(output);
+        const gridNowMs = grid.nowMs;
+        const calculate = (regimens: typeof request.regimens) => {
+            const input: EngineInput = {
+                ...request.readout.historyInputs,
+                nowMs: gridNowMs,
+                sampleTimesH: [],
+                screen: { nowMs: request.readout.nowMs, regimens, clearPredictionCache: request.clearPredictionCache },
+            };
+            return runner.calculate(input, { signal: abort.signal }).then(screenModelView);
+        };
+        const finish = async () => {
+            let view: AppModelView | undefined;
+            let projectionFailed = false;
+            try {
+                view = await calculate(request.regimens);
+            } catch (error) {
+                if (!active || request.regimens === null) throw error;
+                projectionFailed = true;
+                if (acceptedReadout.current !== request.readout) view = await calculate(null);
+            }
+            if (!active) return;
+            if (view) {
                 grid.endH = view.simulation?.timeH.at(-1);
-                setResult({ input, scope, attempt, historyKey, scopeKey, lastSuccess: view, failed: false });
-            })
-            .catch(() => {
-                if (active)
-                    setResult(previous => ({
-                        input,
-                        scope,
-                        attempt,
-                        historyKey,
-                        scopeKey,
-                        lastSuccess:
-                            previous?.scopeKey === scopeKey && previous.historyKey === historyKey
-                                ? recentReportView(previous.lastSuccess, nowMs)
-                                : undefined,
-                        failed: true,
-                    }));
-            });
+                acceptedReadout.current = request.readout;
+            }
+            const success = view && { request: projectionFailed ? { ...request, regimens: null } : request, view };
+            setResult(previous => ({
+                request,
+                historyKey,
+                scopeKey,
+                lastSuccess: success ?? previous?.lastSuccess,
+                failed: false,
+                projectionFailed,
+            }));
+        };
+        void finish().catch(() => {
+            if (active)
+                setResult(previous => ({
+                    request,
+                    historyKey,
+                    scopeKey,
+                    lastSuccess:
+                        previous?.scopeKey === scopeKey &&
+                        previous.historyKey === historyKey &&
+                        recentReportView(previous.lastSuccess?.view, nowMs)
+                            ? previous.lastSuccess
+                            : undefined,
+                    failed: true,
+                }));
+        });
         return () => {
             active = false;
             abort.abort();
         };
-    }, [input, baseline, scope, attempt, historyKey, scopeKey, nowMs]);
-    const matching = result?.input === input && result.scope === scope && result.attempt === attempt;
+    }, [request, baseline, scope, historyKey, scopeKey, nowMs]);
+    const accepted = result?.lastSuccess;
+    const readoutReady = accepted?.request.readout === readout;
+    const failed = !!result?.failed && result.request === request;
     // Retry starts a new request but does not change what the accepted report estimated.
     const reportModel =
         result?.scopeKey === scopeKey && result.historyKey === historyKey
-            ? recentReportView(result.lastSuccess, nowMs)
+            ? recentReportView(accepted?.view, nowMs)
             : undefined;
-    if (matching && !result.failed && result.lastSuccess)
-        return { ...result.lastSuccess, modelStatus: 'ready', reportModel, retryModel, runForecast, runDemo };
+    if (readoutReady && !failed) {
+        const showProjection = projectionRegimens !== null && accepted.request.regimens === projectionRegimens;
+        const projectionFailed = result?.request === request && result.projectionFailed;
+        return {
+            ...accepted.view,
+            simulationAhead: showProjection ? accepted.view.simulationAhead : null,
+            predictionE2: showProjection ? accepted.view.predictionE2 : undefined,
+            modelStatus: 'ready',
+            projectionStatus:
+                projectionRegimens === null
+                    ? undefined
+                    : projectionFailed
+                      ? 'error'
+                      : showProjection
+                        ? 'ready'
+                        : 'pending',
+            reportModel,
+            retryModel: projectionFailed && projectionRegimens !== null ? retryProjection : retryReadout,
+            runForecast,
+            runDemo,
+        };
+    }
+    const modelStatus = failed ? 'error' : 'pending';
     return {
         simulation: null,
         simulationAhead: null,
@@ -168,9 +224,10 @@ export function useWorkerAppModel(props: AppModelInput): AppModelState {
                 throw new Error('Model sample unavailable.');
             },
         },
-        modelStatus: matching && result.failed ? 'error' : 'pending',
+        modelStatus,
+        projectionStatus: projectionRegimens === null ? undefined : modelStatus,
         reportModel,
-        retryModel,
+        retryModel: retryReadout,
         runForecast,
         runDemo,
     };

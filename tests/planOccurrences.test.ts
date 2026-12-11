@@ -830,6 +830,64 @@ describe('timed medication plan', () => {
         expect(projected('00:00')).toEqual([midnight]);
     });
 
+    it('keeps the first untimed dose before a midnight revision when the log is empty', () => {
+        const untimed = afterDisablingTimes();
+        const now = at('2026-03-03', '23:15');
+        const pending = draftToItem(
+            { ...itemToDraft(untimed), freq: 'd1', clockTimes: ['08:00'] },
+            untimed.id,
+            untimed,
+            now,
+        )!;
+        const from = now / 3600000;
+        const regimens = regimensFromPlan([pending], [], from);
+        expect(dosesAhead(regimens, from, clock('2026-03-04', '12:00')).map(dose => dose.timeH)).toEqual([
+            from,
+            clock('2026-03-04', '08:00'),
+        ]);
+    });
+
+    it('uses the last projected dose as the first weekly revision anchor with an empty log', () => {
+        process.env.TZ = 'UTC';
+        const untimed = afterDisablingTimes();
+        const now = at('2026-03-03', '23:15');
+        const weekly = draftToItem({ ...itemToDraft(untimed), freq: 'e7' }, untimed.id, untimed, now)!;
+        const from = now / 3600000;
+        const until = clock('2026-03-11', '00:00');
+        const logged = [planEvent(weekly, 'last-dose', now)];
+        const projectedTimes = (events: typeof logged) =>
+            dosesAhead(regimensFromPlan([weekly], events, from), from, until).map(dose => dose.timeH);
+
+        expect(projectedTimes(logged)).toEqual([clock('2026-03-10', '23:15')]);
+        expect(projectedTimes([])).toEqual([from, ...projectedTimes(logged)]);
+    });
+
+    it.each([
+        ['UTC', 'd1'],
+        ['Asia/Kolkata', 'd1'],
+        ['UTC', 'e7'],
+    ] as const)('starts the incoming %s untimed %s regimen at local midnight', (timezone, freq) => {
+        process.env.TZ = timezone;
+        const original = draftToItem(
+            { ...oral, freq: 'd1', clockTimes: ['08:00'] },
+            'daily',
+            undefined,
+            at('2026-03-03', '06:30'),
+        )!;
+        const now = at('2026-03-03', '23:15');
+        const pending = draftToItem(
+            { ...itemToDraft(original), freq, clockTimes: undefined },
+            original.id,
+            original,
+            now,
+        )!;
+        const from = now / 3600000;
+        const regimens = regimensFromPlan([pending], [], from);
+        expect(dosesAhead(regimens, from, clock('2026-03-04', '12:00')).map(dose => dose.timeH)).toEqual([
+            clock('2026-03-04', '00:00'),
+        ]);
+    });
+
     it('exports the last slot of the day once before tomorrow’s edited schedule', () => {
         const now = at('2026-03-03', '14:00');
         const original = timed();

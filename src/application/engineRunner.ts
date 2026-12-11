@@ -1,5 +1,6 @@
 import { validDemoOutput } from './demoOutput';
 import type { DemoTaskInput, DemoOutput } from './demoProtocol';
+import { finiteNumberArray } from './engineProtocol';
 import type {
     EngineInput,
     EngineOutput,
@@ -35,23 +36,21 @@ interface Job {
 const cancelled = () => Object.assign(new Error('Model computation cancelled.'), { name: 'AbortError' });
 const failed = () => new Error('Model computation failed.');
 const object = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object';
-const finiteArray = (value: unknown, length: number): value is number[] =>
-    Array.isArray(value) && value.length === length && value.every(n => typeof n === 'number' && Number.isFinite(n));
 const validSimulation = (value: unknown): boolean => {
     if (value === null) return true;
     if (!object(value) || !Array.isArray(value.timeH)) return false;
     const size = value.timeH.length;
-    return ['timeH', 'concPGmL_E2', 'concPGmL_CPA', 'concNGdL_T'].every(key => finiteArray(value[key], size));
+    return ['timeH', 'concPGmL_E2', 'concPGmL_CPA', 'concNGdL_T'].every(key => finiteNumberArray(value[key], size));
 };
 function validOutput(value: unknown, input: EngineInput): value is EngineOutput {
     if (!object(value) || !object(value.calibration)) return false;
     const n = input.sampleTimesH.length;
     const c = value.calibration;
     if (
-        !finiteArray(value.sampleTimesH, n) ||
+        !finiteNumberArray(value.sampleTimesH, n) ||
         value.sampleTimesH.some((time, i) => time !== input.sampleTimesH[i]) ||
-        !finiteArray(value.factors, n) ||
-        (value.factorSDs !== null && !finiteArray(value.factorSDs, n)) ||
+        !finiteNumberArray(value.factors, n) ||
+        (value.factorSDs !== null && !finiteNumberArray(value.factorSDs, n)) ||
         c.method !== input.calibrationMethod ||
         !Array.isArray(c.points) ||
         !['scale', 'kMul', 'halfLifeDeltaPct', 'n'].every(
@@ -65,17 +64,16 @@ function validOutput(value: unknown, input: EngineInput): value is EngineOutput 
     const screen = value.screen;
     if (!object(screen) || screen.nowMs !== input.screen.nowMs || !validSimulation(screen.simulationAhead))
         return false;
+    const ahead = screen.simulationAhead as EngineOutput['simulation'];
+    if (screen.predictionE2 !== undefined && (!ahead || !finiteNumberArray(screen.predictionE2, ahead.timeH.length)))
+        return false;
     // Only consume the typed shapes after checking their complete numeric arrays.
-    const expected = screenSampleTimes(
-        input,
-        value.simulation as EngineOutput['simulation'],
-        screen.simulationAhead as EngineOutput['simulation'],
-    );
+    const expected = screenSampleTimes(input, value.simulation as EngineOutput['simulation'], ahead);
     if (
-        !finiteArray(screen.sampleTimesH, expected.length) ||
+        !finiteNumberArray(screen.sampleTimesH, expected.length) ||
         screen.sampleTimesH.some((time, i) => time !== expected[i]) ||
-        !finiteArray(screen.factors, expected.length) ||
-        (screen.factorSDs !== null && !finiteArray(screen.factorSDs, expected.length))
+        !finiteNumberArray(screen.factors, expected.length) ||
+        (screen.factorSDs !== null && !finiteNumberArray(screen.factorSDs, expected.length))
     )
         return false;
     const times = new Set(expected);

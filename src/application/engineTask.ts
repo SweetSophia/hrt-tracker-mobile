@@ -1,11 +1,11 @@
 import {
     applyPKOverrides,
-    computeCalibration,
     getActivePKParams,
     isPlausibleBirthYear,
     isPlausibleBodyWeightKG,
     runSimulation,
 } from '../domain/engine';
+import { fitCalibration } from '../domain/calibration';
 import type { EngineInput, EngineOutput } from './engineProtocol';
 import { projectEngineScreen } from './engineScreen';
 import type { EngineTaskCache } from './engineTaskCache';
@@ -30,7 +30,10 @@ export function executeEngineTask(input: EngineInput, cache?: EngineTaskCache): 
             (!input.screen ||
                 !Number.isSafeInteger(input.screen.nowMs) ||
                 input.screen.nowMs <= 0 ||
-                (input.screen.regimens !== null && !Array.isArray(input.screen.regimens))))
+                (input.screen.regimens !== null && !Array.isArray(input.screen.regimens)) ||
+                (input.screen.clearPredictionCache !== undefined &&
+                    (typeof input.screen.clearPredictionCache !== 'boolean' ||
+                        (input.screen.clearPredictionCache && input.screen.regimens !== null)))))
     )
         throw new Error('Invalid model task.');
     const originalParams = getActivePKParams();
@@ -42,17 +45,17 @@ export function executeEngineTask(input: EngineInput, cache?: EngineTaskCache): 
         const simulation = prepared
             ? prepared.simulation
             : runSimulation(input.events, input.weightKG, input.birthYear);
-        const fitted = prepared
-            ? prepared.calibration
-            : computeCalibration(
-                  simulation,
-                  input.events,
-                  input.weightKG,
-                  input.labs,
-                  input.calibrationMethod,
-                  input.historyMode,
-                  input.birthYear,
-              );
+        const { calibration: fitted, projectE2 } =
+            prepared ??
+            fitCalibration(
+                simulation,
+                input.events,
+                input.weightKG,
+                input.labs,
+                input.calibrationMethod,
+                input.historyMode,
+                input.birthYear,
+            );
         const { factorFn, factorSdFn, ...calibration } = fitted;
         return {
             simulation,
@@ -60,7 +63,9 @@ export function executeEngineTask(input: EngineInput, cache?: EngineTaskCache): 
             sampleTimesH: [...input.sampleTimesH],
             factors: input.sampleTimesH.map(factorFn),
             factorSDs: factorSdFn ? input.sampleTimesH.map(factorSdFn) : null,
-            ...(input.screen ? { screen: projectEngineScreen(input, simulation, fitted, cache?.screen) } : {}),
+            ...(input.screen
+                ? { screen: projectEngineScreen(input, simulation, fitted, cache?.screen, projectE2) }
+                : {}),
         };
     } catch {
         throw new Error('Model computation failed.');

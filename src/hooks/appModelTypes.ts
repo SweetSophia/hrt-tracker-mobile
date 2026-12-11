@@ -21,6 +21,8 @@ export interface AppModelInput {
 }
 export interface AppModelState extends AppModelView {
     modelStatus: AppModelStatus;
+    /** Status of a requested Overview projection, including while its readout is loading. */
+    projectionStatus?: AppModelStatus;
     /** Recent view for the same record scope and model inputs during a worker refresh or failure. */
     reportModel?: AppModelView;
     retryModel(): void;

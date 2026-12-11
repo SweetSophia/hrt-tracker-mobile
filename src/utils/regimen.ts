@@ -222,10 +222,10 @@ const planDayStartH = (day: string) => new Date(`${day}T00:00:00`).getTime() / 3
 
 const isSyntheticStart = (r: Regimen, timeH: number) => timeH === r.lastH && r.sinceH > r.lastH;
 
-function recordedBefore(r: Regimen, endH: number) {
+function doseAnchorsBefore(r: Regimen, endH: number, doseHours = r.scheduledH) {
     let last = r.lastH;
     let prior = r.priorH;
-    for (const timeH of r.scheduledH) {
+    for (const timeH of doseHours) {
         if (!(timeH < endH)) continue;
         if (timeH > last) {
             prior = isSyntheticStart(r, last) ? undefined : last;
@@ -247,7 +247,7 @@ function advanceUntimed(r: Regimen, intervalH: number, last: number, prior?: num
  * Project pending clock slots in the requested window. Untimed regimens
  * anchor their interval to the last dose in the log, including scheduled doses.
  */
-function continuation(r: Regimen, untilH: number, fromH: number): DoseEvent[] {
+function continuation(r: Regimen, untilH: number, fromH: number, overview = false): DoseEvent[] {
     const out: DoseEvent[] = [];
     const asDose = (timeH: number, suffix: string | number): DoseEvent => ({
         id: `proj-${r.key}-${suffix}`,
@@ -258,9 +258,19 @@ function continuation(r: Regimen, untilH: number, fromH: number): DoseEvent[] {
         extras: r.extras,
     });
     const appendUntimed = (intervalH: number, startH: number, endH: number) => {
-        let [last, prior] = recordedBefore(r, endH);
+        let [last, prior] = doseAnchorsBefore(r, endH);
+        if (overview && startH > fromH && isSyntheticStart(r, last)) {
+            // A projected dose under the outgoing revision still sets the next interval.
+            [last, prior] = doseAnchorsBefore(
+                r,
+                startH,
+                out.map(dose => dose.timeH),
+            );
+        }
+        const nextHour = Math.floor(fromH) + 1;
+        const firstH = startH > fromH ? startH : nextHour < endH ? nextHour : fromH;
         for (
-            let timeH = advanceUntimed(r, intervalH, last, prior);
+            let timeH = overview && isSyntheticStart(r, last) ? firstH : advanceUntimed(r, intervalH, last, prior);
             timeH > last && timeH <= untilH && timeH < endH;
             timeH = advanceUntimed(r, intervalH, last, prior)
         ) {
@@ -296,19 +306,20 @@ function continuation(r: Regimen, untilH: number, fromH: number): DoseEvent[] {
  *
  * Untimed regimens can include an overdue dose at the next whole hour,
  * capped at the next schedule revision's start. A projected dose within
- * half an interval stands in for it.
+ * half an interval stands in for it. With no logged anchor, use an hourly
+ * start within the active revision so a readout refresh does not shift
+ * every projected dose.
  */
 export const dosesAhead = (regimens: Regimen[], nowH: number, untilH: number): DoseEvent[] =>
     regimens.flatMap(r => {
-        const out = continuation(r, untilH, nowH);
+        const out = continuation(r, untilH, nowH, true);
         const revisions = r.planSchedule?.revisions;
-        if (revisions) {
-            const active = planScheduleOn(revisions, localPlanDay(nowH * 3600000));
-            if (!active || active.clockTimes.length) return out;
-        }
+        const active = revisions && planScheduleOn(revisions, localPlanDay(nowH * 3600000));
+        if (revisions && (!active || active.clockTimes.length)) return out;
         const pending = revisions?.find(revision => planDayStartH(revision.effectiveOn) > nowH);
         const endH = pending ? planDayStartH(pending.effectiveOn) : Infinity;
-        const [last, prior] = recordedBefore(r, endH);
+        const [last, prior] = doseAnchorsBefore(r, endH);
+        if (isSyntheticStart(r, last)) return out;
         const dueH = advanceUntimed(r, r.intervalH, last, prior);
         const atH = Math.min(Math.ceil(nowH), endH);
         if (dueH < nowH && atH <= untilH && !(out.length && out[0].timeH - atH < r.intervalH / 2)) {

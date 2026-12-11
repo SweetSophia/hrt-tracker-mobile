@@ -1,6 +1,6 @@
 import type { CalibrationHistoryMode, CalibrationPoint } from './types';
 import { logRmsePct } from './types';
-import type { DoseEvent, SimulationResult } from '../types';
+import type { DoseEvent, PKCustomParams, SimulationResult } from '../types';
 import { getActivePKParams } from '../shared/activeParams';
 import { runSimulationWithParams } from '../simulation/runSimulation';
 import { interpolateConcentration_E2 } from '../simulation/interpolate';
@@ -63,7 +63,7 @@ export function clearanceIdentifiable(labTimes: number[], count: number): boolea
  */
 export interface ClearanceField {
     logK: number[]; // grid knots (ascending), log clearance-mult
-    sims: (SimulationResult | null)[]; // sim per knot (baseline reused at k≈0)
+    simulationAt: (knot: number) => SimulationResult | null;
     gLog: number[][]; // gLog[knot][lab] = log model E2 at lab time
     baselineSim: SimulationResult;
 }
@@ -74,46 +74,36 @@ export function buildClearanceField(
     bodyWeightKG: number,
     labTimes: number[],
     birthYear: number | null,
+    options?: { pkParams: PKCustomParams; sampleTimesH: readonly number[] },
 ): ClearanceField {
-    const baseParams = getActivePKParams();
+    const baseParams = options?.pkParams ?? getActivePKParams();
     const throughH = baselineSim.timeH.at(-1);
     const logKmin = Math.log(KMUL_MIN);
     const logKmax = Math.log(KMUL_MAX);
-    const logK: number[] = [];
-    const sims: (SimulationResult | null)[] = [];
-    const gLog: number[][] = [];
-
-    for (let j = 0; j < KMUL_STEPS; j++) {
-        const lk = logKmin + (logKmax - logKmin) * (j / (KMUL_STEPS - 1));
-        const kMul = Math.exp(lk);
-        const atUnity = Math.abs(kMul - 1) < 1e-3;
-        const sim = atUnity
-            ? baselineSim
-            : runSimulationWithParams(
-                  events,
-                  bodyWeightKG,
-                  {
-                      ...baseParams,
-                      e2_kClear: baseParams.e2_kClear * kMul,
-                      e2_kClearInj: baseParams.e2_kClearInj * kMul,
-                  },
-                  birthYear,
-                  { throughH },
-              );
-        logK.push(lk);
-        sims.push(sim);
-        const row: number[] = [];
-        for (const t of labTimes) {
-            let c = sim ? interpolateConcentration_E2(sim, t) : null;
-            if (c === null || Number.isNaN(c) || c < 1e-6) {
-                const b = interpolateConcentration_E2(baselineSim, t);
-                c = b === null || b < 1e-6 ? 1e-6 : b; // fall back to baseline shape
-            }
-            row.push(Math.log(c));
+    const logK = Array.from({ length: KMUL_STEPS }, (_, j) => logKmin + (logKmax - logKmin) * (j / (KMUL_STEPS - 1)));
+    const sims: (SimulationResult | null | undefined)[] = [];
+    // Applying a fit to a new schedule only needs the knots used by that fit.
+    const simulationAt = (j: number) => {
+        const kMul = Math.exp(logK[j]);
+        if (Math.abs(kMul - 1) < 1e-3) return baselineSim;
+        if (sims[j] === undefined) {
+            sims[j] = runSimulationWithParams(
+                events,
+                bodyWeightKG,
+                {
+                    ...baseParams,
+                    e2_kClear: baseParams.e2_kClear * kMul,
+                    e2_kClearInj: baseParams.e2_kClearInj * kMul,
+                },
+                birthYear,
+                { throughH, sampleTimesH: options?.sampleTimesH },
+            );
         }
-        gLog.push(row);
-    }
-    return { logK, sims, gLog, baselineSim };
+        return sims[j];
+    };
+    const field: ClearanceField = { logK, simulationAt, gLog: [], baselineSim };
+    field.gLog = logK.map((_, j) => labTimes.map(timeH => knotLogConc(field, j, timeH)));
+    return field;
 }
 
 /** Model log-E2 at lab i for log-clearance k (linear interpolation across grid). */
@@ -143,7 +133,7 @@ export function fieldGSlope(field: ClearanceField, i: number, k: number): number
 
 /** Log E2 at `timeH` of the knot-`j` simulation, with fieldG's fallbacks. */
 export function knotLogConc(field: ClearanceField, j: number, timeH: number): number {
-    const sim = field.sims[j];
+    const sim = field.simulationAt(j);
     let c = sim ? interpolateConcentration_E2(sim, timeH) : null;
     if (c === null || Number.isNaN(c) || c < 1e-6) {
         const b = interpolateConcentration_E2(field.baselineSim, timeH);
@@ -152,21 +142,38 @@ export function knotLogConc(field: ClearanceField, j: number, timeH: number): nu
     return Math.log(c);
 }
 
-/**
- * Log E2 at any time for log-clearance k, interpolated across the knots exactly
- * as fieldG does at the lab times. Snapping to the nearest knot instead drew a
- * curve up to about 5% away from the one that was fitted.
- */
+function upperClearanceKnot(logK: number[], k: number): number {
+    let j = 1;
+    while (j < logK.length - 1 && logK[j] < k) j++;
+    return j;
+}
+
+/** Log E2 at any time, using the same clearance interpolation as in the fit. */
 export function fieldLogConcAt(field: ClearanceField, k: number, timeH: number): number {
     const { logK } = field;
-    const n = logK.length;
     const kc = clampLogK(k);
-    let j = 1;
-    while (j < n - 1 && logK[j] < kc) j++;
+    const j = upperClearanceKnot(logK, kc);
     const w = (kc - logK[j - 1]) / (logK[j] - logK[j - 1]);
     if (w <= 0) return knotLogConc(field, j - 1, timeH);
     if (w >= 1) return knotLogConc(field, j, timeH);
     return knotLogConc(field, j - 1, timeH) * (1 - w) + knotLogConc(field, j, timeH) * w;
+}
+
+/** E2 on a projection field sampled on one common grid, including its washout tail. */
+export function projectedE2At(field: ClearanceField, k: number, i: number): number {
+    const baseline = field.baselineSim.concPGmL_E2[i];
+    if (Math.abs(k) < 1e-9) return baseline;
+    const { logK } = field;
+    const kc = clampLogK(k);
+    const j = upperClearanceKnot(logK, kc);
+    const w = (kc - logK[j - 1]) / (logK[j] - logK[j - 1]);
+    if (w <= 0) return field.simulationAt(j - 1)?.concPGmL_E2[i] ?? baseline;
+    if (w >= 1) return field.simulationAt(j)?.concPGmL_E2[i] ?? baseline;
+    const low = field.simulationAt(j - 1)?.concPGmL_E2[i] ?? baseline;
+    const high = field.simulationAt(j)?.concPGmL_E2[i] ?? baseline;
+    // Interpolate in log space where possible. At a zero endpoint, preserve
+    // actual washout and blend without introducing a concentration floor.
+    return low > 0 && high > 0 ? Math.exp(Math.log(low) * (1 - w) + Math.log(high) * w) : low * (1 - w) + high * w;
 }
 
 /** Constant-parameter factor: calibrated = model · scale · (curve_k / baseline). */

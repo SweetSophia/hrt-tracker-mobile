@@ -16,6 +16,7 @@ interface WorkerScreenState {
     fail: boolean;
     failForecast: boolean;
     failDemo: boolean;
+    failProjection: boolean;
     failMethod?: EngineInput['calibrationMethod'];
     requests: { input: EngineInput }[];
     results: EngineOutput[];
@@ -45,6 +46,7 @@ export async function observeWorkers(
         fail?: boolean;
         failForecast?: boolean;
         failDemo?: boolean;
+        failProjection?: boolean;
         failMethod?: EngineInput['calibrationMethod'];
     } = {},
 ) {
@@ -56,6 +58,7 @@ export async function observeWorkers(
             fail: controls.fail ?? false,
             failForecast: controls.failForecast ?? false,
             failDemo: controls.failDemo ?? false,
+            failProjection: controls.failProjection ?? false,
             failMethod: controls.failMethod,
             requests: [],
             results: [],
@@ -103,6 +106,8 @@ export async function observeWorkers(
                         state.modelWorkerIds.push(workerId);
                         if (state.failMethod !== undefined && state.failMethod === request.input.calibrationMethod)
                             throw new Error('synthetic method failure');
+                        if (state.failProjection && request.input.screen?.regimens)
+                            throw new Error('synthetic projection failure');
                     } else if (request.kind === 'forecast') {
                         state.forecastRequests.push(request.input);
                         state.forecastWorkerIds.push(workerId);

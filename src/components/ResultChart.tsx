@@ -5,6 +5,7 @@ import { formatDate, formatTime } from '../utils/helpers';
 import { overviewPredictionEndH } from '../utils/regimen';
 import { fill } from '../utils/regimenText';
 import { labVsModelPct } from '../utils/labReport';
+import { chartWindowExtent } from '../utils/chartSampling';
 import {
     SimulationResult,
     DoseEvent,
@@ -27,6 +28,8 @@ import Segmented from './Segmented';
 
 const HOUR = 3600000;
 const DAY = 24 * HOUR;
+const SINGLE_PLOT_HEIGHT = 'h-72 md:h-96';
+const SHORT_PLOT_HEIGHT = 'touch-short:h-[max(14rem,calc(100dvh-7rem))]';
 
 type RangeKey = '7d' | '30d' | 'all';
 
@@ -221,30 +224,6 @@ const fmtAxis = (v: number) => (v >= 100 || v % 1 === 0 ? String(Math.round(v)) 
 // (see CPA_MIN_NGML). The curve itself is always drawn in full, down to zero.
 const cpaMeaningful = (v: number | null | undefined) => v != null && v >= CPA_MIN_NGML;
 
-// Linear read-off of a sampled series at an arbitrary time, so the edges of a
-// window can be valued exactly rather than by the nearest sample outside it.
-const valueAt = (
-    data: { t: number; p: number | null; s: number | null }[],
-    key: 'p' | 's',
-    time: number,
-): number | null => {
-    if (!data.length) return null;
-    let lo = 0,
-        hi = data.length - 1;
-    if (time <= data[0].t) return data[0][key];
-    if (time >= data[hi].t) return data[hi][key];
-    while (hi - lo > 1) {
-        const mid = (lo + hi) >> 1;
-        if (data[mid].t <= time) lo = mid;
-        else hi = mid;
-    }
-    const a = data[lo][key],
-        b = data[hi][key];
-    if (a == null || b == null) return a ?? b;
-    const f = (time - data[lo].t) / (data[hi].t - data[lo].t || 1);
-    return a + (b - a) * f;
-};
-
 // The cyproterone axis never spans less than this (ng/mL). Autoscaled to the
 // tail of a dose washing out, the curve would otherwise fill the plot.
 const CPA_AXIS_MIN = 1;
@@ -263,10 +242,16 @@ export type AheadBasis = 'plan' | 'rhythm' | 'none';
 // again there made the returning page arrive half drawn and fill in after.
 let entrancePlayed = false;
 
+export function ResultChartPlaceholder({ fillShort = false }: { fillShort?: boolean }) {
+    return <div className={`${SINGLE_PLOT_HEIGHT} ${fillShort ? SHORT_PLOT_HEIGHT : ''}`} aria-hidden="true" />;
+}
+
 const ResultChart = ({
     sim,
     showAhead = false,
+    historyOnly = false,
     ahead = null,
+    predictionE2,
     aheadBasis = 'none',
     events,
     labResults = [],
@@ -280,10 +265,14 @@ const ResultChart = ({
     fillShort = false,
 }: {
     sim: SimulationResult | null;
-    /** Past "now", draw `ahead` dashed. Off, the chart is as it always was: `sim` throughout, solid. */
+    /** Draw future samples as a dashed line. */
     showAhead?: boolean;
+    /** End the baseline at the readout time while the forecast is unavailable. */
+    historyOnly?: boolean;
     /** `sim` run on with the doses `aheadBasis` expects; drawn in its place after "now". */
     ahead?: SimulationResult | null;
+    /** Calibrated E2 samples for the combined schedule. */
+    predictionE2?: number[];
     aheadBasis?: AheadBasis;
     events: DoseEvent[];
     labResults?: LabResult[];
@@ -371,12 +360,37 @@ const ResultChart = ({
         const hasProjectedLevel = (values: number[]) =>
             projection.timeH.some((h, i) => h > nowH && h <= endH && values[i] > 0);
         return {
-            hasE2: loggedE2 || hasProjectedLevel(projection.concPGmL_E2),
+            hasE2: loggedE2 || hasProjectedLevel(predictionE2 ?? projection.concPGmL_E2),
             hasCPA: loggedCPA || hasProjectedLevel(projection.concPGmL_CPA),
         };
-    }, [endH, isTransmasc, loggedCPA, loggedE2, nowH, projection]);
+    }, [endH, isTransmasc, loggedCPA, loggedE2, nowH, predictionE2, projection]);
     const primaryIsCPA = hasCPA && !hasE2;
     const hasSecondary = hasE2 && hasCPA;
+    const hasFittedE2Projection = !!projection && !!predictionE2 && !isTransmasc && !primaryIsCPA;
+    const fittedE2AtNow = useMemo(() => {
+        if (!hasFittedE2Projection || !projection || !predictionE2) return null;
+        const { timeH } = projection;
+        if (!timeH.length || nowH < timeH[0] || nowH > timeH[timeH.length - 1]) return null;
+        return interpolateConcentration_E2({ ...projection, concPGmL_E2: predictionE2 }, nowH);
+    }, [hasFittedE2Projection, nowH, predictionE2, projection]);
+
+    // Share the baseline cutoff values between the solid path and the markers.
+    const nowVal = useMemo(() => {
+        if (!sim) return null;
+        if (primaryIsCPA) return loggedCPA ? interpolateConcentration_CPA(sim, nowH) : null;
+        if (!isTransmasc && !loggedE2) return null;
+        const v = isTransmasc
+            ? interpolateConcentration_T(sim, nowH)
+            : (() => {
+                  const e = interpolateConcentration_E2(sim, nowH);
+                  return e == null ? null : e * calibrationFn(nowH);
+              })();
+        return v != null && Number.isFinite(v) ? v : null;
+    }, [sim, nowH, isTransmasc, primaryIsCPA, loggedCPA, loggedE2, calibrationFn]);
+    const nowValS = useMemo(
+        () => (sim && hasSecondary && loggedCPA ? interpolateConcentration_CPA(sim, nowH) : null),
+        [sim, nowH, hasSecondary, loggedCPA],
+    );
 
     const primaryMeta = isTransmasc
         ? { label: t('label.total_t'), unit: 'ng/dL', decimals: 0 }
@@ -404,13 +418,17 @@ const ResultChart = ({
             if (isTransmasc) return { t: time, p: src.concNGdL_T?.[i] ?? 0, s: null, f };
             const cpa = loggedCPA || projected ? (src.concPGmL_CPA[i] ?? 0) : null;
             if (primaryIsCPA) return { t: time, p: cpa, s: null, f };
-            const e2 = loggedE2 || projected ? src.concPGmL_E2[i] * calibrationFn(h) : null;
+            const fittedE2 = projected ? predictionE2?.[i] : undefined;
+            const e2 = loggedE2 || projected ? (fittedE2 ?? src.concPGmL_E2[i] * calibrationFn(h)) : null;
             return { t: time, p: e2, s: hasSecondary ? cpa : null, f };
         };
         const out: Pt[] = [];
         if (sim) {
             for (let i = 0; i < sim.timeH.length; i++) {
-                if (projection && sim.timeH[i] > nowH) break;
+                if ((projection || historyOnly) && sim.timeH[i] >= nowH) {
+                    if (sim.timeH[0] <= nowH) out.push({ t: now, p: nowVal, s: nowValS, f: false });
+                    break;
+                }
                 out.push(point(sim, i, false));
             }
         }
@@ -424,10 +442,15 @@ const ResultChart = ({
         calibrationFn,
         endH,
         hasSecondary,
+        historyOnly,
         isTransmasc,
         loggedCPA,
         loggedE2,
+        now,
         nowH,
+        nowVal,
+        nowValS,
+        predictionE2,
         primaryIsCPA,
         projection,
         showAhead,
@@ -435,7 +458,7 @@ const ResultChart = ({
     ]);
 
     const fullMin = data.length ? data[0].t : now;
-    const fullMax = data.length ? data[data.length - 1].t : now;
+    const fullMax = historyOnly || data.length === 0 ? now : data[data.length - 1].t;
 
     // Base window (before drag) — centered on "now" for 7d/30d, full span for "all".
     const baseWindow = useMemo<[number, number]>(() => {
@@ -537,38 +560,19 @@ const ResultChart = ({
     const labPoints = allLabPoints.filter(l => onScreen(l.t));
     const markers = allMarkers.filter(m => onScreen(m.t));
 
-    // Y domains scale to the window being shown, and only that: the samples
-    // inside it, its two edges read off exactly, and the labs and doses in it.
-    // Not to whatever is mid-stretch on screen, which kept re-aiming the axis
-    // every frame of a range change, and not to the neighbouring sample just
-    // outside the window, which could stretch the axis to a peak off-screen.
-    // Both ends follow the window, not just the top: pinned to zero, a level
-    // swinging between 250 and 300 was a flat line along the top of the plot.
-    const windowExtent = useMemo(() => {
-        const e = { pLo: Infinity, pHi: -Infinity, sLo: Infinity, sHi: -Infinity };
-        const take = (key: 'p' | 's', v: number | null | undefined) => {
-            if (v == null || !Number.isFinite(v)) return;
-            if (key === 'p') {
-                e.pLo = Math.min(e.pLo, v);
-                e.pHi = Math.max(e.pHi, v);
-            } else {
-                e.sLo = Math.min(e.sLo, v);
-                e.sHi = Math.max(e.sHi, v);
-            }
-        };
-        for (const time of [t0, t1]) {
-            take('p', valueAt(data, 'p', time));
-            take('s', valueAt(data, 's', time));
-        }
-        for (const d of data) {
-            if (d.t < t0 || d.t > t1) continue;
-            take('p', d.p);
-            take('s', d.s);
-        }
-        for (const l of allLabPoints) if (l.t >= t0 && l.t <= t1) take('p', l.v);
-        for (const m of allMarkers) if (m.t >= t0 && m.t <= t1) take(m.axis, m.v);
-        return e;
-    }, [data, allLabPoints, allMarkers, t0, t1]);
+    // Use the target time window so the axes stay stable during its animation.
+    const windowExtent = useMemo(
+        () =>
+            chartWindowExtent(
+                data,
+                [t0, t1],
+                { t: now, p: nowVal, s: nowValS },
+                fittedE2AtNow,
+                allLabPoints,
+                allMarkers,
+            ),
+        [data, allLabPoints, allMarkers, fittedE2AtNow, now, nowVal, nowValS, t0, t1],
+    );
 
     // With cyproterone beside estradiol the chart splits in two, estradiol
     // above and cyproterone below, each on its own axis: on one shared plot
@@ -693,9 +697,10 @@ const ResultChart = ({
         return out;
     };
 
-    // One series, either the run up to "now" or the run after it. The run
-    // after starts from the last sample before, so the two meet at the line.
+    // One series before or after "now". A fitted E2 projection starts at its
+    // own estimate at the cutoff, where the historical estimate can differ.
     const linePath = (key: 'p' | 's', after: boolean) => {
+        const fittedRun = after && key === 'p' && hasFittedE2Projection;
         let d = '';
         let xs: number[] = [];
         let ys: number[] = [];
@@ -706,7 +711,13 @@ const ResultChart = ({
         };
         for (let i = 0; i < slice.length; i++) {
             const pt = slice[i];
-            const inRun = after ? pt.f || !!slice[i + 1]?.f : !pt.f;
+            const lastBefore = !pt.f && !!slice[i + 1]?.f;
+            if (fittedRun && lastBefore && fittedE2AtNow !== null) {
+                xs.push(X(now));
+                ys.push(YP(fittedE2AtNow));
+                continue;
+            }
+            const inRun = after ? pt.f || (lastBefore && !fittedRun) : !pt.f;
             const val = pt[key];
             if (!inRun || val == null || !Number.isFinite(val)) {
                 flush();
@@ -763,27 +774,6 @@ const ResultChart = ({
     // read; the numbers wait until there is room to hold them.
     const roomFor = (vals: number[], y: (v: number) => number, gap = 26) =>
         vals.length < 2 || Math.abs(y(vals[0]) - y(vals[1])) >= gap * ui;
-
-    // "Now" position on the primary curve.
-    const nowVal = useMemo(() => {
-        if (!sim) return null;
-        const h = now / HOUR;
-        if (primaryIsCPA) return loggedCPA ? interpolateConcentration_CPA(sim, h) : null;
-        if (!isTransmasc && !loggedE2) return null;
-        const v = isTransmasc
-            ? interpolateConcentration_T(sim, h)
-            : (() => {
-                  const e = interpolateConcentration_E2(sim, h);
-                  return e == null ? null : e * calibrationFn(h);
-              })();
-        return v != null && Number.isFinite(v) ? v : null;
-    }, [sim, now, isTransmasc, primaryIsCPA, loggedCPA, loggedE2, calibrationFn]);
-
-    // "Now" position on the secondary (CPA) curve.
-    const nowValS = useMemo(
-        () => (sim && hasSecondary && loggedCPA ? interpolateConcentration_CPA(sim, now / HOUR) : null),
-        [sim, now, hasSecondary, loggedCPA],
-    );
 
     // Hover lookup — nearest sample to the pointer.
     const updateHover = (clientX: number) => {
@@ -954,7 +944,7 @@ const ResultChart = ({
     // Keep room for the chart while its data is unavailable, or show the
     // explanation when the recorded doses are outside the model's coverage.
     if (data.length === 0) {
-        return modelNote ?? <div className="h-72 md:h-96" aria-hidden="true" />;
+        return modelNote ?? <ResultChartPlaceholder fillShort={fillShort} />;
     }
 
     // Each plot names its line above itself, starting where the page column
@@ -1018,7 +1008,7 @@ const ResultChart = ({
             {/* Taller when split, so neither plot is squeezed thinner than a glance can read. */}
             <div
                 ref={setPlotEl}
-                className={`relative ${hasSecondary ? 'h-[22rem] md:h-[28rem]' : 'h-72 md:h-96'} ${fillShort ? 'touch-short:h-[max(14rem,calc(100dvh-7rem))]' : ''} -mx-4 md:-mx-6 select-none touch-pan-y`}
+                className={`relative ${hasSecondary ? 'h-[22rem] md:h-[28rem]' : SINGLE_PLOT_HEIGHT} ${fillShort ? SHORT_PLOT_HEIGHT : ''} -mx-4 md:-mx-6 select-none touch-pan-y`}
             >
                 {width > 0 && (
                     <svg

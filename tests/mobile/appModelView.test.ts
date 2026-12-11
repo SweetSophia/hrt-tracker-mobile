@@ -40,6 +40,22 @@ it('does not invent an uncertainty function when the model supplies none', () =>
     raw.screen!.factorSDs = null;
     expect(screenModelView(raw).calibration.factorSdFn).toBeUndefined();
 });
+it('rejects a missing projected E2 sample and accepts an explicit zero', () => {
+    const raw = output();
+    raw.screen!.simulationAhead = {
+        timeH: [1, 2],
+        concPGmL: [0, 0],
+        concPGmL_E2: [0, 0],
+        concPGmL_CPA: [0, 0],
+        concPGmL_BICA: [0, 0],
+        concNGdL_T: [0, 0],
+        auc: 0,
+    };
+    raw.screen!.predictionE2 = [0, 2];
+    expect(screenModelView(raw).predictionE2).toEqual([0, 2]);
+    delete raw.screen!.predictionE2[0];
+    expect(() => screenModelView(raw)).toThrow('Invalid model screen.');
+});
 it('rejects incomplete, conflicting and nonfinite tables rather than showing default estimates', () => {
     for (const mutate of [
         (v: EngineOutput) => {

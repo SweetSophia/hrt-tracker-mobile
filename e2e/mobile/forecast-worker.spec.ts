@@ -10,6 +10,29 @@ for (const mode of ['transfem', 'transmasc']) {
         page.on('pageerror', error => errors.push(error.message));
         await seedStorage(context, {
             ...seed(),
+            'app-show-prediction': 'true',
+            'hrt-plan': JSON.stringify([
+                {
+                    id: 'synthetic-plan-f',
+                    route: 'injection',
+                    ester: 'EV',
+                    doseMG: 4,
+                    everyDays: 7,
+                    timesPerDay: 1,
+                    extras: {},
+                },
+            ]),
+            'hrt-masc-plan': JSON.stringify([
+                {
+                    id: 'synthetic-plan-m',
+                    route: 'injection',
+                    ester: 'TE',
+                    doseMG: 50,
+                    everyDays: 7,
+                    timesPerDay: 1,
+                    extras: {},
+                },
+            ]),
             'hrt-pk-params': JSON.stringify({ ...DEFAULT_PK_PARAMS, e2_oral_bio: 0.08 }),
         });
         await observeWorkers(page);
@@ -21,9 +44,36 @@ for (const mode of ['transfem', 'transmasc']) {
             await page.getByRole('button', { name: /Masculinizing HRT/i }).click();
             await page.getByRole('button', { name: 'Overview', exact: true }).click();
         }
-        await expect.poll(() => resultCount(page)).toBeGreaterThan(0);
+        await expect
+            .poll(() =>
+                page.evaluate(mode => {
+                    const state = window.screenWorkerTest;
+                    const request = state.requests.at(-1)?.input;
+                    const result = state.results.at(-1);
+                    const eventId = mode === 'transmasc' ? 'synthetic-m' : 'synthetic-f';
+                    const levels =
+                        mode === 'transmasc' ? result?.simulation?.concNGdL_T : result?.simulation?.concPGmL_E2;
+                    return Boolean(
+                        request?.screen?.regimens &&
+                        request.events.some(event => event.id === eventId) &&
+                        result?.screen?.nowMs === request.screen.nowMs &&
+                        result.screen.simulationAhead &&
+                        levels?.some(value => value > 0),
+                    );
+                }, mode),
+            )
+            .toBe(true);
         await expect(page.getByText('Updating estimates…', { exact: true })).toHaveCount(0);
+        const modelRequests = await page.evaluate(() => {
+            window.screenWorkerTest.hold = true;
+            return window.screenWorkerTest.requests.length;
+        });
         await page.getByRole('button', { name: 'What-if', exact: true }).click();
+        await expect
+            .poll(() => page.evaluate(() => window.screenWorkerTest.forecastRequests.length))
+            .toBeGreaterThan(0);
+        expect(await page.evaluate(() => window.screenWorkerTest.requests.length)).toBe(modelRequests);
+        await page.evaluate(() => window.screenWorkerTest.release());
         await expect.poll(() => page.evaluate(() => window.screenWorkerTest.forecastResults.length)).toBeGreaterThan(0);
         await expect(page.locator('section[aria-busy]')).toHaveAttribute('aria-busy', 'false');
         const observed = await page.evaluate(() => window.screenWorkerTest.forecastResults[0]);

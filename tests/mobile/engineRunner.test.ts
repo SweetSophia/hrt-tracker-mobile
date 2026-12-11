@@ -194,7 +194,16 @@ it('requires a complete exact screen table, a matching clock and valid predictio
         ...output(),
         screen: {
             nowMs: request.screen.nowMs,
-            simulationAhead: null,
+            simulationAhead: {
+                timeH: [1, 2],
+                concPGmL: [0, 0],
+                concPGmL_E2: [0, 0],
+                concPGmL_CPA: [0, 0],
+                concPGmL_BICA: [0, 0],
+                concNGdL_T: [0, 0],
+                auc: 0,
+            },
+            predictionE2: [1, 2],
             sampleTimesH: [1, 2, request.screen.nowMs / 3_600_000],
             factors: [1, 1, 1],
             factorSDs: null,
@@ -216,6 +225,9 @@ it('requires a complete exact screen table, a matching clock and valid predictio
         },
         (value: EngineOutput) => {
             value.screen!.simulationAhead = { timeH: [1] } as never;
+        },
+        (value: EngineOutput) => {
+            delete value.screen!.predictionE2![0];
         },
     ]) {
         const { runner, ports } = setup();

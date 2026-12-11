@@ -11,7 +11,7 @@ import {
     isT_LabUnit,
     CPA_MIN_NGML,
 } from '../../logic';
-import ResultChart from '../components/ResultChart';
+import ResultChart, { ResultChartPlaceholder } from '../components/ResultChart';
 import { ModelBoundary } from '../components/ModelBoundary';
 import type { AppModelStatus } from '../hooks/appModelTypes';
 
@@ -59,6 +59,7 @@ interface HomeProps {
     simulation: SimulationResult | null;
     /** The same model with the regimens' next doses added: what the chart draws, dashed, after "now". */
     simulationAhead: SimulationResult | null;
+    predictionE2?: number[];
     /** Whether the chart carries on past "now" at all (Settings, off by default). */
     showPrediction: boolean;
     labResults: LabResult[];
@@ -67,6 +68,7 @@ interface HomeProps {
     /** Clock covered by the exact mobile calibration table. */
     modelNowMs?: number;
     modelStatus?: AppModelStatus;
+    projectionStatus?: AppModelStatus;
     modelSnapshot?: object;
     theme: AppTheme;
     onNavigateToHistory: () => void;
@@ -104,12 +106,14 @@ const Home: React.FC<HomeProps> = ({
     events,
     simulation,
     simulationAhead,
+    predictionE2,
     showPrediction,
     labResults,
     onEditEvent,
     calibrationFn,
     modelNowMs,
     modelStatus = 'ready',
+    projectionStatus,
     modelSnapshot = EMPTY_MODEL_SNAPSHOT,
     theme,
     onNavigateToHistory,
@@ -323,11 +327,26 @@ const Home: React.FC<HomeProps> = ({
             }
           : null;
 
-    // Keep the plan-only timeline mounted while the same record snapshot refreshes.
-    const [acceptedPlanTimeline, setAcceptedPlanTimeline] = React.useState<object | null>(null);
-    const readyPlanTimeline = events.length === 0 && showPrediction && simulationAhead ? modelSnapshot : null;
-    if (modelStatus === 'ready' && readyPlanTimeline !== acceptedPlanTimeline) {
-        setAcceptedPlanTimeline(readyPlanTimeline);
+    // Keep the last forecast-only layout while the same record snapshot refreshes.
+    const hasBaseline = simulation !== null;
+    const hasAhead = simulationAhead !== null;
+    const chartStatus = projectionStatus ?? modelStatus;
+    const [acceptedPlanOutcome, setAcceptedPlanOutcome] = React.useState<{
+        snapshot: object;
+        hasAhead: boolean;
+    } | null>(null);
+    const acceptedPlanHasAhead =
+        acceptedPlanOutcome?.snapshot === modelSnapshot ? acceptedPlanOutcome.hasAhead : undefined;
+    const awaitingProjection =
+        projectionStatus === 'error' || (projectionStatus === 'pending' && acceptedPlanHasAhead !== false);
+    if (chartStatus === 'ready') {
+        if (!hasBaseline && showPrediction) {
+            if (acceptedPlanHasAhead !== hasAhead) setAcceptedPlanOutcome({ snapshot: modelSnapshot, hasAhead });
+        } else if (acceptedPlanOutcome !== null) {
+            setAcceptedPlanOutcome(null);
+        }
+    } else if (chartStatus === 'error' && acceptedPlanHasAhead === false) {
+        setAcceptedPlanOutcome(null);
     }
 
     // Once there's data the overview outgrows the reading column other pages
@@ -335,7 +354,7 @@ const Home: React.FC<HomeProps> = ({
     // with the rest of the pane empty either side. The empty state centres
     // itself on this column and stays narrow.
     const hasTimeline =
-        events.length > 0 || (showPrediction && (simulationAhead !== null || acceptedPlanTimeline === modelSnapshot));
+        events.length > 0 || (showPrediction && (hasAhead || acceptedPlanHasAhead || awaitingProjection));
     const overviewColumn = hasTimeline ? 'lg:max-w-[96rem]' : '';
 
     // A wide but short window (a phone turned sideways) has no height to stack
@@ -892,11 +911,21 @@ const Home: React.FC<HomeProps> = ({
                 ) : (
                     <div className="flex flex-col gap-5 xl:flex-row xl:items-start xl:gap-6">
                         <div className="glass-lens min-w-0 p-4 sm:p-5 xl:flex-2">
-                            <ModelBoundary status={modelStatus} snapshot={modelSnapshot}>
+                            <ModelBoundary
+                                status={hasBaseline ? modelStatus : chartStatus}
+                                snapshot={modelSnapshot}
+                                fallback={
+                                    !hasBaseline && awaitingProjection ? (
+                                        <ResultChartPlaceholder fillShort={chartFirst} />
+                                    ) : undefined
+                                }
+                            >
                                 <ResultChart
                                     sim={simulation}
-                                    showAhead={showPrediction}
+                                    showAhead={showPrediction && chartStatus === 'ready'}
+                                    historyOnly={showPrediction && chartStatus !== 'ready'}
                                     ahead={simulationAhead}
+                                    predictionE2={predictionE2}
                                     aheadBasis={simulationAhead ? (plan.length ? 'plan' : 'rhythm') : 'none'}
                                     events={events}
                                     onPointClick={onEditEvent}
