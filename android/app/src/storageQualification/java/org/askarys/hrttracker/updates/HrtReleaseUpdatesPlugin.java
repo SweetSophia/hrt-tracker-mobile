@@ -4,6 +4,7 @@ import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import androidx.activity.result.ActivityResult;
 import androidx.lifecycle.Lifecycle;
@@ -46,6 +47,7 @@ public final class HrtReleaseUpdatesPlugin extends Plugin {
         final ReleaseApkDownloads.Transfer transfer;
         final String version;
         boolean installerOpen;
+        Uri installerReadGrant;
 
         PendingDownload(PluginCall call, ReleaseApkDownloads.Transfer transfer, String version) {
             this.call = call;
@@ -166,6 +168,12 @@ public final class HrtReleaseUpdatesPlugin extends Plugin {
         if (installer != null && allowed() && bridge.getApp().isActive() && !getActivity().isFinishing()
             && getActivity().getLifecycle().getCurrentState().isAtLeast(Lifecycle.State.RESUMED)) {
             try {
+                // Older system installers can drop the temporary intent grant when staging the APK.
+                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+                    operation.installerReadGrant = installer.getData();
+                    getContext().grantUriPermission(installer.getComponent().getPackageName(),
+                        operation.installerReadGrant, Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                }
                 operation.installerOpen = true;
                 startActivityForResult(operation.call, installer, "installerClosed");
                 return;
@@ -201,6 +209,13 @@ public final class HrtReleaseUpdatesPlugin extends Plugin {
     private void finishDownload(PendingDownload operation, String outcome) {
         if (pendingDownload != operation) return;
         pendingDownload = null;
+        if (!operation.installerOpen && operation.installerReadGrant != null) {
+            try {
+                getContext().revokeUriPermission(operation.installerReadGrant, Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            } catch (RuntimeException ignored) {
+                // The cache file is removed below even if the grant is already gone.
+            }
+        }
         operation.transfer.close(operation.installerOpen);
         try {
             if (outcome != null && allowed()) operation.call.resolve(new JSObject().put("outcome", outcome));

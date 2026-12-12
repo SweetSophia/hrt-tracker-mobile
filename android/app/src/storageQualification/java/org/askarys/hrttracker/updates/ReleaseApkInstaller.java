@@ -24,18 +24,12 @@ final class ReleaseApkInstaller {
         this.context = context.getApplicationContext();
     }
 
-    @SuppressWarnings("deprecation") // Android 7 and 8 report certificates via GET_SIGNATURES.
     Intent prepare(File apk, String version) {
         try {
             PackageManager packages = context.getPackageManager();
-            int signing = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
-                ? PackageManager.GET_SIGNING_CERTIFICATES : PackageManager.GET_SIGNATURES;
-            PackageInfo installed = packages.getPackageInfo(context.getPackageName(), signing);
-            PackageInfo candidate = packages.getPackageArchiveInfo(apk.getAbsolutePath(), signing);
-            if (candidate == null || !installed.packageName.equals(candidate.packageName)
-                || !version.equals(candidate.versionName)
-                || PackageInfoCompat.getLongVersionCode(candidate) <= PackageInfoCompat.getLongVersionCode(installed)
-                || !sameSigners(installed, candidate)) return null;
+            PackageInfo installed = packages.getPackageInfo(context.getPackageName(), certificateFlags());
+            PackageInfo candidate = readArchive(packages, apk);
+            if (!matchesUpdate(installed, candidate, version)) return null;
 
             Intent intent = viewIntent(context, apk);
             int flags = PackageManager.MATCH_DEFAULT_ONLY | PackageManager.MATCH_SYSTEM_ONLY;
@@ -49,6 +43,24 @@ final class ReleaseApkInstaller {
             // The verified download can still be saved when the device cannot hand it off.
         }
         return null;
+    }
+
+    static PackageInfo readArchive(PackageManager packages, File apk) {
+        return packages.getPackageArchiveInfo(apk.getAbsolutePath(), certificateFlags());
+    }
+
+    @SuppressWarnings("deprecation")
+    private static int certificateFlags() {
+        // Older archive parsers collect certificates only with GET_SIGNATURES.
+        return PackageManager.GET_SIGNATURES
+            | (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P ? PackageManager.GET_SIGNING_CERTIFICATES : 0);
+    }
+
+    static boolean matchesUpdate(PackageInfo installed, PackageInfo candidate, String version) {
+        return candidate != null && installed.packageName.equals(candidate.packageName)
+            && version.equals(candidate.versionName)
+            && PackageInfoCompat.getLongVersionCode(candidate) > PackageInfoCompat.getLongVersionCode(installed)
+            && sameSigners(installed, candidate);
     }
 
     static Intent viewIntent(Context context, File apk) {
