@@ -36,7 +36,7 @@
 
 ### 记录与导出
 
-- **补录历史用药。** 按每段用药填写药物、日期范围、频率和用药时间，保存前可以核对重叠的记录和贴片移除时间。补录的条目会在「记录」里标注，也可以用于激素水平估算。
+- **补录历史用药。** 按每段用药填写药物、日期范围、频率和用药时间，保存前可以核对重叠的记录和贴片移除时间。补录的条目会在「记录」里标注，也可以用于激素水平估算。在「设置 → 帮助」里可以离线查看图文教程。
 - **本机记录。** 女性化和男性化模式都能记录用药和化验结果。记录加密保存在本机的 SQLCipher 数据库中，密钥由 Android Keystore 保护。
 - **小数输入。** 记录用药或填写化验结果时，`1,5` 和 `1.5` 都会保存为 `1.5`。英文界面遇到 `1,234` 这类有歧义的写法时会提示调整格式。
 - **完整备份。** 通过 Android 系统文件选择器保存两种模式的记录，以及用药方案、药品库存、校准数据和可恢复的设置。可以保存为明文 JSON，也可以用密码保护。恢复时可合并或替换本机数据。丢失密码后就无法恢复受保护的备份。也支持导入网页版和早期 Android 预览版导出的兼容备份。
@@ -50,7 +50,7 @@
 
 ## 下载 Android 版
 
-[下载已签名的 Android 安装包（喵值 2.2.0）](https://github.com/SweetSophia/miaotracker/releases/download/android-v2.2.0/hrt-tracker-2.2.0.apk) · [查看更新说明](https://github.com/SweetSophia/miaotracker/releases/tag/android-v2.2.0)
+[下载已签名的 Android 安装包（喵值 2.3.0）](https://github.com/SweetSophia/miaotracker/releases/download/android-v2.3.0/hrt-tracker-2.3.0.apk) · [查看更新说明](https://github.com/SweetSophia/miaotracker/releases/tag/android-v2.3.0)
 
 应用支持 Android 7.0 及以上版本。桌面快捷方式需要 Android 7.1 及以上版本，且手机桌面需支持应用快捷方式。如果已经装过正式版或 **HRT Tracker** 签名测试版，打开安装包，点「更新」即可。喵值沿用 Android 包名 `org.askarys.hrttracker`。iPhone 版计划在后续阶段推出。
 
