@@ -7,7 +7,7 @@ export interface HelpAsset {
 /** widgets.zh-TW.png stays zh-TW. widgets.zh-CN.png is the Simplified Chinese crop. */
 export function parseHelpAssetPath(path: string): { topic: string; lang: string } | null {
     const file = path.split('/').pop() ?? '';
-    const suffix = /\.([a-z]{2}(?:-[a-z0-9]+)?)\.(?:png|webp|jpe?g)$/i.exec(file);
+    const suffix = /\.([a-z]{2,3}(?:-[a-z0-9]+)?)\.(?:png|webp|jpe?g)$/i.exec(file);
     if (!suffix || suffix.index === 0) return null;
     const lang = suffix[1] === 'zh-CN' ? 'zh' : suffix[1];
     return { topic: file.slice(0, suffix.index), lang };
