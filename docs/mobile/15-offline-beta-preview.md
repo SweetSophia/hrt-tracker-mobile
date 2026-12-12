@@ -32,6 +32,8 @@ npm run android:sync:storage
 
 Gradle writes the connected test report under `android/app/build/reports/androidTests/connected/`.
 
+After saving a verified download, the native updater opens Android’s package installer with a read-only URI for its private APK copy. The APK must match the installed package and signing certificates, match the release version, and have a higher version code. Android handles permission to install from this source and asks the user to confirm. The file from the save picker remains available for manual installation.
+
 ## Build and sign the release APK
 
 **MiaoTracker** (**喵值** in Chinese) installs as `org.askarys.hrttracker`. Keep this ID and the same Android signing key for future updates. APKs signed with the same certificate as the earlier private beta builds install in place. Use `mobile/version.json` to set the version name and increase the version code, and name the signed file `hrt-tracker-<version>.apk`. To move records from the debug preview, export a complete backup there and import it from Settings in MiaoTracker.
