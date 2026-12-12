@@ -1,3 +1,4 @@
+import { readdirSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
     HELP_CATEGORIES,
@@ -9,6 +10,7 @@ import {
 import { parseHelpAssetPath, selectHelpScreenshot } from '../src/content/help/screenshots';
 import { HELP_COPY, HELP_COPY_KEYS } from '../src/i18n/helpCopy';
 import { LANG_CODES } from '../src/i18n/languages';
+import { PAST_DOSES_HELP_COPY } from '../src/i18n/pastDosesHelpCopy';
 import { TRANSLATIONS } from '../src/i18n/translations';
 
 const placeholders = (value: string) => (value.match(/\{\w+\}/g) ?? []).sort();
@@ -45,11 +47,12 @@ describe('widget help', () => {
             helpPlatformFromRuntime({ buildTarget: 'mobile', nativePlatform: true, os: 'android', widgetPlugin: false })
                 .androidWidgets,
         ).toBe(false);
-        expect(visibleHelpCategories(HELP_CATEGORIES, { androidWidgets: false }).map(category => category.id)).toEqual(
-            [],
-        );
+        expect(visibleHelpCategories(HELP_CATEGORIES, { androidWidgets: false }).map(category => category.id)).toEqual([
+            'past-doses',
+        ]);
         expect(visibleHelpCategories(HELP_CATEGORIES, { androidWidgets: true }).map(category => category.id)).toEqual([
             'widgets',
+            'past-doses',
         ]);
     });
 
@@ -64,10 +67,10 @@ describe('widget help', () => {
         };
         expect(
             visibleHelpCategories([...HELP_CATEGORIES, later], { androidWidgets: false }).map(category => category.id),
-        ).toEqual(['later']);
+        ).toEqual(['past-doses', 'later']);
         expect(
             visibleHelpCategories([...HELP_CATEGORIES, later], { androidWidgets: true }).map(category => category.id),
-        ).toEqual(['widgets', 'later']);
+        ).toEqual(['widgets', 'past-doses', 'later']);
     });
 
     it('chooses an English or Simplified Chinese crop and falls back to English', () => {
@@ -108,7 +111,8 @@ describe('widget help', () => {
             if (category.screenshot) used.add(category.screenshot.altKey);
             for (const section of category.sections) {
                 used.add(section.titleKey);
-                used.add(section.bodyKey);
+                for (const bodyKey of section.bodyKeys) used.add(bodyKey);
+                if (section.screenshot) used.add(section.screenshot.altKey);
             }
         }
         expect(HELP_COPY_KEYS.filter(key => !used.has(key))).toEqual([]);
@@ -132,6 +136,78 @@ describe('widget help', () => {
                 if (key.endsWith('.title') || key === 'help.title') {
                     expect(value, locale + ' ' + key).not.toMatch(/[.。！!？?]$/);
                 }
+            }
+        }
+    });
+});
+
+describe('Add Past Doses help', () => {
+    const article = HELP_CATEGORIES.find(category => category.id === 'past-doses')!;
+
+    it('uses the wizard’s title and provides a translated article in every supported language', () => {
+        expect(article.titleKey).toBe('history.past.title');
+        const used = new Set([
+            article.introKey,
+            ...article.sections.flatMap(section => [
+                section.titleKey,
+                ...section.bodyKeys,
+                ...(section.screenshot ? [section.screenshot.altKey] : []),
+            ]),
+        ]);
+        expect([...used].sort()).toEqual(Object.keys(PAST_DOSES_HELP_COPY.en).sort());
+        for (const lang of LANG_CODES) {
+            const copy = PAST_DOSES_HELP_COPY[lang];
+            expect(Object.keys(copy).sort()).toEqual([...used].sort());
+            for (const [key, value] of Object.entries(copy)) {
+                expect(value.trim(), `${lang} ${key}`).toBeTruthy();
+            }
+        }
+    });
+
+    it('provides a screenshot for each featured step in every supported language', () => {
+        const assets = readdirSync('src/assets/help').flatMap(src => {
+            const parsed = parseHelpAssetPath(src);
+            return parsed ? [{ ...parsed, src }] : [];
+        });
+        const topics = article.sections.flatMap(section => (section.screenshot ? [section.screenshot.topic] : []));
+        expect(topics).toEqual(['past-doses-open', 'past-doses-schedule', 'past-doses-review', 'past-doses-save']);
+        for (const topic of topics) {
+            for (const lang of LANG_CODES) {
+                expect(selectHelpScreenshot(assets, topic, lang)).toBe(`${topic}.${lang}.webp`);
+            }
+        }
+    });
+
+    it.each(LANG_CODES)('names the controls that users see in %s', lang => {
+        const labels = [
+            ['help.past-doses.open.body', 'nav.history', 'btn.add', 'history.past.title', 'field.time'],
+            ['help.past-doses.medication.body', 'onboarding.next'],
+            ['help.past-doses.schedule.dates', 'history.past.start', 'history.past.end'],
+            ['help.past-doses.schedule.frequency', 'history.past.interval'],
+            ['help.past-doses.schedule.periods', 'history.past.add_period'],
+            ['help.past-doses.review.occurrences', 'history.past.review_button', 'history.past.occurrences'],
+            [
+                'help.past-doses.review.overlaps',
+                'history.past.skip_conflict',
+                'history.past.include',
+                'history.past.omit',
+            ],
+            ['help.past-doses.review.patches', 'history.past.set_removal'],
+            [
+                'help.past-doses.save.body',
+                'history.past.save',
+                'history.past.view_history',
+                'history.past.reconstructed',
+            ],
+            ['help.past-doses.save.undo', 'plan.undo'],
+            ['help.past-doses.reference.troubleshoot', 'history.past.refresh'],
+        ] as const;
+        // Cantonese shares some controls with the Traditional Chinese pack.
+        const pack: Record<string, string> = TRANSLATIONS[lang];
+        const fallback: Record<string, string> = lang === 'yue' ? TRANSLATIONS['zh-TW'] : TRANSLATIONS.en;
+        for (const [key, ...controls] of labels) {
+            for (const control of controls) {
+                expect(PAST_DOSES_HELP_COPY[lang][key], key).toContain(pack[control] ?? fallback[control]);
             }
         }
     });

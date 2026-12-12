@@ -95,6 +95,20 @@ test('the skip link moves focus without changing the route used by Android Back'
     expect(await leaves(page)).toBe(0);
 });
 
+test('Android Back returns from the past-dose guide to Help and then Settings', async ({ page }) => {
+    await page.getByRole('button', { name: 'Settings', exact: true }).click();
+    const help = page.getByRole('button', { name: 'Help Add past doses', exact: true });
+    await help.click();
+    const guide = page.getByRole('button', { name: 'Add past doses', exact: true });
+    await guide.click();
+    await expect(page.getByRole('heading', { level: 1 })).toContainText('Add past doses');
+    await back(page);
+    await expect(guide).toBeVisible();
+    await back(page);
+    await expect(help).toBeVisible();
+    expect(await leaves(page)).toBe(0);
+});
+
 test('wizard Back steps, cancels without writing, then leaves only at the root', async ({ page }) => {
     await page.getByRole('button', { name: 'Medication plan', exact: true }).click();
     await page.getByRole('button', { name: 'Oral', exact: true }).click();
