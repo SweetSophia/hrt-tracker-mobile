@@ -1,11 +1,12 @@
 import { expect, test } from '@playwright/test';
+import { LANG_CODES } from '../../src/i18n/languages';
 import { PAST_DOSES_HELP_COPY } from '../../src/i18n/pastDosesHelpCopy';
 import { TRANSLATIONS } from '../../src/i18n/translations';
 import { baseStorage, seedStorage } from '../helpers';
 
 test.use({ viewport: { width: 360, height: 760 } });
 
-for (const lang of ['en', 'zh-TW'] as const) {
+for (const lang of LANG_CODES) {
     test(`opens the Add Past Doses help article in ${lang}`, async ({ context, page }) => {
         await seedStorage(context, baseStorage({ 'hrt-lang': lang }));
         const copy = TRANSLATIONS[lang];
@@ -23,9 +24,14 @@ for (const lang of ['en', 'zh-TW'] as const) {
         await expect(images).toHaveCount(4);
         for (const image of await images.all()) {
             await image.scrollIntoViewIfNeeded();
-            await expect.poll(() => image.evaluate(img => (img as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
             await expect(image).toHaveAttribute('src', new RegExp(`\\.${lang}(?:-[^/]+)?\\.webp$`));
             await expect(image).not.toHaveAttribute('alt', '');
+            const dimensions = await image.evaluate(async (img: HTMLImageElement) => {
+                await img.decode();
+                return { width: img.naturalWidth, height: img.naturalHeight };
+            });
+            await expect(image).toHaveAttribute('width', String(dimensions.width));
+            await expect(image).toHaveAttribute('height', String(dimensions.height));
         }
 
         const back = page.getByRole('heading', { level: 1 }).getByRole('button');

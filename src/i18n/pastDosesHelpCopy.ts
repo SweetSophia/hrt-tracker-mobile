@@ -5,7 +5,7 @@ const EN_PAST_DOSES_HELP_COPY = {
         'Use this wizard to fill gaps in History from a schedule you followed. You can check each entry before saving. The screenshots use example records.',
     'help.past-doses.open.title': 'Open the wizard',
     'help.past-doses.open.body':
-        'In History, tap Add dose, then Add past doses above the Time field. You can also tap the floating + button and choose Add past doses there.',
+        'In History, choose Add dose, then Add past doses above the Time field. You can also open Quick log dose (+) and choose Add past doses there.',
     'help.past-doses.open.alt': 'The History form, with Add past doses just above Time.',
     'help.past-doses.medication.title': 'Enter the medication',
     'help.past-doses.medication.body':
@@ -22,7 +22,7 @@ const EN_PAST_DOSES_HELP_COPY = {
     'help.past-doses.review.occurrences':
         'Tap Review doses, then Inspect occurrences. Check the count and dates. Matching doses already in History are skipped, as are dose times still in the future.',
     'help.past-doses.review.overlaps':
-        'A possible conflict means the dose overlaps a record or another period. Use Skip conflict if it is the same dose. Use Include anyway only if both doses were taken. Use Omit dose to leave out an individual entry.',
+        'Possible conflict means the dose overlaps an existing record or another period. The wizard skips it by default. Choose Include anyway only if you took two separate doses. Choose Skip conflict to undo that choice. To leave out a dose that is ready to add, choose Omit dose.',
     'help.past-doses.review.patches':
         'For patches, use Set removal time if you know when a patch came off. Each patch needs a wear duration or a removal time before it can be saved. If a warning says earlier choices were cleared, check those entries again before saving.',
     'help.past-doses.review.alt': 'The review shows the dose count, a possible conflict, and Inspect occurrences.',
@@ -49,7 +49,7 @@ export const PAST_DOSES_HELP_COPY = {
             'Mit diesem Assistenten kannst du Lücken im Verlauf anhand des Zeitplans füllen, nach dem du dein Medikament angewendet hast. Du kannst jeden Eintrag vor dem Speichern prüfen. Die Screenshots zeigen Beispieleinträge.',
         'help.past-doses.open.title': 'Assistenten öffnen',
         'help.past-doses.open.body':
-            'Tippe im „Verlauf“ auf „Dosis hinzufügen“ und dann auf „Frühere Einnahmen nachtragen“ über dem Feld „Zeitpunkt“. Du kannst auch auf die schwebende Schaltfläche mit dem Pluszeichen (+) tippen und dort „Frühere Einnahmen nachtragen“ wählen.',
+            'Wähle im „Verlauf“ zuerst „Dosis hinzufügen“ und dann „Frühere Einnahmen nachtragen“ über dem Feld „Zeitpunkt“. Du kannst auch „Dosis schnell eintragen“ (+) öffnen und dort „Frühere Einnahmen nachtragen“ wählen.',
         'help.past-doses.open.alt': 'Formular im Verlauf mit „Frühere Einnahmen nachtragen“ direkt über „Zeitpunkt“.',
         'help.past-doses.medication.title': 'Medikament eingeben',
         'help.past-doses.medication.body':
@@ -66,7 +66,7 @@ export const PAST_DOSES_HELP_COPY = {
         'help.past-doses.review.occurrences':
             'Tippe auf „Anwendungen prüfen“ und dann auf „Einzelne Einträge ansehen“. Prüfe die Anzahl und die Daten. Der Assistent überspringt Anwendungen, die bereits so im Verlauf stehen oder deren Zeitpunkt noch in der Zukunft liegt.',
         'help.past-doses.review.overlaps':
-            'Bei „Möglicher Konflikt“ überschneidet sich die Anwendung mit einem Eintrag oder einem anderen Zeitraum. Wähle „Konflikt überspringen“, wenn es dieselbe Anwendung ist. Wähle „Trotzdem hinzufügen“ nur, wenn beide Anwendungen tatsächlich stattgefunden haben. Mit „Anwendung auslassen“ kannst du einen einzelnen Eintrag weglassen.',
+            '„Möglicher Konflikt“ bedeutet, dass sich die Anwendung mit einem vorhandenen Eintrag oder einem anderen Zeitraum überschneidet. Die App überspringt diesen Eintrag automatisch. Wähle „Trotzdem hinzufügen“ nur, wenn du das Medikament tatsächlich zweimal angewendet hast. Mit „Konflikt überspringen“ machst du diese Auswahl rückgängig. Mit „Anwendung auslassen“ kannst du einen Eintrag weglassen, der sonst hinzugefügt würde.',
         'help.past-doses.review.patches':
             'Wenn du weißt, wann das Pflaster entfernt wurde, wähle „Entfernungszeit festlegen“. Zum Speichern braucht jedes Pflaster eine Tragedauer oder eine Entfernungszeit. Wenn eine Warnung meldet, dass deine Auswahl zurückgesetzt wurde, prüfe die betroffenen Einträge erneut.',
         'help.past-doses.review.alt':
@@ -88,7 +88,7 @@ export const PAST_DOSES_HELP_COPY = {
             'Bu sihirbazla, ilacınızı daha önce kullandığınız düzene göre “Geçmiş” bölümündeki eksik kayıtları tamamlayabilirsiniz. Kaydetmeden önce her kaydı kontrol edebilirsiniz. Ekran görüntülerinde örnek kayıtlar yer alır.',
         'help.past-doses.open.title': 'Sihirbazı açma',
         'help.past-doses.open.body':
-            '“Geçmiş” bölümünde “Doz ekle”ye dokunun. Ardından “Saat” alanının üstündeki “Geçmiş dozları ekle”ye dokunun. Yüzen + düğmesine dokunup “Geçmiş dozları ekle” seçeneğini oradan da açabilirsiniz.',
+            '“Geçmiş” bölümünde “Doz ekle”yi, ardından “Saat” alanının üstündeki “Geçmiş dozları ekle”yi seçin. “Hızlı doz ekle” (+) düğmesini kullanıp oradan da “Geçmiş dozları ekle”yi seçebilirsiniz.',
         'help.past-doses.open.alt': 'Geçmiş formunda “Saat” alanının hemen üstünde “Geçmiş dozları ekle” seçeneği.',
         'help.past-doses.medication.title': 'İlaç bilgilerini girme',
         'help.past-doses.medication.body':
@@ -105,7 +105,7 @@ export const PAST_DOSES_HELP_COPY = {
         'help.past-doses.review.occurrences':
             '“Dozları gözden geçir”e, ardından “Dozları tek tek incele”ye dokunun. Doz sayısını ve tarihleri kontrol edin. Geçmişte zaten kayıtlı olan aynı dozlar ve zamanı henüz gelmemiş dozlar atlanır.',
         'help.past-doses.review.overlaps':
-            '“Olası çakışma”, dozun bir kayıtla veya başka bir dönemle çakıştığını gösterir. Aynı dozsa “Çakışan dozu atla”yı seçin. Yalnızca iki dozu da aldıysanız “Yine de ekle”yi seçin. Tek bir kaydı atlamak için “Bu dozu atla”yı seçin.',
+            '“Olası çakışma”, dozun bir kayıtla veya başka bir dönemle çakıştığını gösterir. Uygulama bu kaydı varsayılan olarak atlar. Gerçekten iki ayrı doz aldıysanız “Yine de ekle”yi seçin. Bu seçimi geri almak için “Çakışan dozu atla”yı seçin. Normalde eklenecek bir dozu atlamak için “Bu dozu atla”yı seçin.',
         'help.past-doses.review.patches':
             'Bandın ne zaman çıkarıldığını biliyorsanız “Çıkarma zamanı belirle”yi seçin. Her bant için takılı kaldığı süreyi veya çıkarma zamanını girmeniz gerekir. Bir uyarı önceki seçimlerin sıfırlandığını bildirirse kaydetmeden önce bu kayıtları tekrar kontrol edin.',
         'help.past-doses.review.alt':
@@ -127,7 +127,7 @@ export const PAST_DOSES_HELP_COPY = {
             'С помощью мастера можно заполнить пропуски в разделе «История» по графику, которого вы придерживались. Перед сохранением можно проверить каждую запись. На снимках экрана показаны примеры записей.',
         'help.past-doses.open.title': 'Открыть мастер',
         'help.past-doses.open.body':
-            'В разделе «История» нажмите «Добавить дозу», затем «Добавить прошлые дозы» над полем «Время». Можно также нажать плавающую кнопку «+» и выбрать «Добавить прошлые дозы».',
+            'В разделе «История» нажмите «Добавить дозу», затем «Добавить прошлые дозы» над полем «Время». Можно также открыть «Быстро записать дозу» (+) и выбрать там «Добавить прошлые дозы».',
         'help.past-doses.open.alt':
             'Форма в разделе «История» с кнопкой «Добавить прошлые дозы» прямо над полем «Время».',
         'help.past-doses.medication.title': 'Указать препарат',
@@ -145,7 +145,7 @@ export const PAST_DOSES_HELP_COPY = {
         'help.past-doses.review.occurrences':
             'Нажмите «Проверить дозы», затем «Посмотреть отдельные дозы». Проверьте количество доз и даты. Мастер пропустит дозы, которые уже есть в истории, и дозы, время которых ещё не наступило.',
         'help.past-doses.review.overlaps':
-            'Пометка «Возможное совпадение» означает, что доза пересекается с записью или с другим периодом. Если это одна и та же доза, выберите «Пропустить совпадающую дозу». Выберите «Всё равно включить», только если вы действительно приняли обе дозы. Чтобы исключить отдельную запись, выберите «Пропустить дозу».',
+            'Пометка «Возможное совпадение» означает, что доза пересекается с записью или с другим периодом. По умолчанию такая доза пропускается. Выберите «Всё равно включить», только если вы действительно приняли две отдельные дозы. Чтобы отменить этот выбор, нажмите «Пропустить совпадающую дозу». Чтобы исключить дозу, которая иначе была бы добавлена, выберите «Пропустить дозу».',
         'help.past-doses.review.patches':
             'Если знаете, когда сняли пластырь, выберите «Указать время снятия». Чтобы сохранить запись о пластыре, укажите длительность ношения или время снятия. Если появилось предупреждение о сбросе прежнего выбора, проверьте эти записи ещё раз перед сохранением.',
         'help.past-doses.review.alt':
@@ -167,7 +167,7 @@ export const PAST_DOSES_HELP_COPY = {
             'Цей майстер допоможе заповнити пропуски в розділі «Історія» за графіком, якого ви дотримувалися. Перед збереженням можна перевірити кожен запис. На знімках екрана показано приклади записів.',
         'help.past-doses.open.title': 'Відкрити майстер',
         'help.past-doses.open.body':
-            'У розділі «Історія» натисніть «Додати дозу», а тоді «Додати минулі дози» над полем «Час». Також можна натиснути плаваючу кнопку «+» й вибрати «Додати минулі дози».',
+            'У розділі «Історія» натисніть «Додати дозу», а тоді «Додати минулі дози» над полем «Час». Також можна відкрити «Швидко записати дозу» (+) й вибрати там «Додати минулі дози».',
         'help.past-doses.open.alt': 'Форма в розділі «Історія» з кнопкою «Додати минулі дози» над полем «Час».',
         'help.past-doses.medication.title': 'Ввести дані про препарат',
         'help.past-doses.medication.body':
@@ -184,7 +184,7 @@ export const PAST_DOSES_HELP_COPY = {
         'help.past-doses.review.occurrences':
             'Натисніть «Перевірити дози», а потім «Переглянути окремі дози». Перевірте кількість доз і дати. Майстер пропускає дози, які вже є в історії, і дози, час яких іще не настав.',
         'help.past-doses.review.overlaps':
-            'Позначка «Можливий збіг» означає, що доза перетинається із записом або з іншим періодом. Якщо це та сама доза, виберіть «Пропустити дозу зі збігом». Вибирайте «Усе одно включити», лише якщо ви справді прийняли обидві дози. Щоб не додавати окремий запис, виберіть «Пропустити дозу».',
+            'Позначка «Можливий збіг» означає, що доза перетинається із записом або з іншим періодом. За замовчуванням застосунок пропускає таку дозу. Вибирайте «Усе одно включити», лише якщо ви справді прийняли дві окремі дози. Щоб скасувати цей вибір, натисніть «Пропустити дозу зі збігом». Щоб не додавати дозу, яка інакше потрапила б до записів, виберіть «Пропустити дозу».',
         'help.past-doses.review.patches':
             'Якщо знаєте, коли зняли пластир, виберіть «Указати час зняття». Щоб зберегти запис про пластир, укажіть тривалість носіння або час зняття. Якщо побачите попередження, що попередній вибір скинуто, перевірте ці записи ще раз перед збереженням.',
         'help.past-doses.review.alt':
@@ -206,7 +206,7 @@ export const PAST_DOSES_HELP_COPY = {
             '用这个向导，可以按当时实际的用药安排，补上「记录」里遗漏的用药。保存前可以逐条核对。截图里显示的是示例记录。',
         'help.past-doses.open.title': '打开向导',
         'help.past-doses.open.body':
-            '在「记录」里点「新增用药」，再点「给药时间」上方的「补录历史用药」。也可以点悬浮的 + 按钮，再选「补录历史用药」。',
+            '在「记录」里点「新增用药」，再点「给药时间」上方的「补录历史用药」。也可以点「快速记录用药」（+），再选「补录历史用药」。',
         'help.past-doses.open.alt': '「记录」里的表单，「补录历史用药」在「给药时间」正上方。',
         'help.past-doses.medication.title': '填写用药信息',
         'help.past-doses.medication.body':
@@ -223,7 +223,7 @@ export const PAST_DOSES_HELP_COPY = {
         'help.past-doses.review.occurrences':
             '点按「核对用药记录」，再点按「查看每条记录」。核对记录条数和日期。「记录」里已有的相同用药，以及时间还没到的用药，都会自动跳过。',
         'help.past-doses.review.overlaps':
-            '「可能冲突」表示这次用药与已有记录或另一段用药重叠。如果是同一次用药，就选「跳过冲突记录」。只有两次都确实用过药，才选「仍然纳入」。想单独排除一条记录，可以选「略过这次用药」。',
+            '「可能冲突」表示这次用药与已有记录或另一段用药重叠。系统会自动跳过这条记录。只有确实用了两次药，才选「仍然纳入」。想撤回这个选择，就点「跳过冲突记录」。想排除原本会添加的一条记录，就点「略过这次用药」。',
         'help.past-doses.review.patches':
             '如果记得贴片是什么时候取下的，点「设置取下时间」。每片贴片要填佩戴时长或取下时间，才能保存。如果提示说之前的选择已重置，保存前再核对一遍这些记录。',
         'help.past-doses.review.alt': '核对界面显示待添加的用药条数、可能冲突和「查看每条记录」按钮。',
@@ -244,7 +244,7 @@ export const PAST_DOSES_HELP_COPY = {
             '你可以用這個精靈，依照當時實際的用藥時程，補齊「紀錄」中遺漏的用藥。儲存前可以逐筆核對。截圖裡顯示的是範例紀錄。',
         'help.past-doses.open.title': '開啟補登精靈',
         'help.past-doses.open.body':
-            '在「紀錄」點選「新增用藥」，再點選「用藥時間」上方的「補登歷史用藥」。你也可以點一下浮動的 + 按鈕，再選「補登歷史用藥」。',
+            '在「紀錄」點選「新增用藥」，再點選「用藥時間」上方的「補登歷史用藥」。也可以點選「快速記錄用藥」（+），再選「補登歷史用藥」。',
         'help.past-doses.open.alt': '「紀錄」裡的表單，「補登歷史用藥」在「用藥時間」正上方。',
         'help.past-doses.medication.title': '填寫用藥資料',
         'help.past-doses.medication.body':
@@ -261,7 +261,7 @@ export const PAST_DOSES_HELP_COPY = {
         'help.past-doses.review.occurrences':
             '點選「核對用藥紀錄」，再點選「查看每筆紀錄」。核對筆數和日期。「紀錄」裡已經有的相同用藥，以及時間還沒到的用藥，都會自動略過。',
         'help.past-doses.review.overlaps':
-            '「可能衝突」表示這次用藥和已有的紀錄或另一段用藥重疊。如果是同一次用藥，請選「略過衝突紀錄」。只有兩次都確實有用藥時，才選「仍然納入」。如果想略過單筆紀錄，請選「略過這次用藥」。',
+            '「可能衝突」表示這次用藥和已有的紀錄或另一段用藥重疊。系統預設會略過這筆紀錄。只有確實用了兩次藥，才選「仍然納入」。要取消納入，請選「略過衝突紀錄」。想排除一筆原本會新增的紀錄，請選「略過這次用藥」。',
         'help.past-doses.review.patches':
             '如果記得貼片是什麼時候取下的，請選「設定取下時間」。每片貼片要有佩戴時長或取下時間才能儲存。如果畫面提示先前的選擇已重設，請在儲存前重新核對這些紀錄。',
         'help.past-doses.review.alt': '核對畫面顯示待新增的用藥筆數、可能衝突和「查看每筆紀錄」。',
@@ -282,7 +282,7 @@ export const PAST_DOSES_HELP_COPY = {
             '用呢個補記精靈，可以跟返你嗰陣實際嘅用藥安排，補返「記錄」入面漏咗嘅用藥紀錄。儲存之前可以逐項核對。截圖入面用嘅係示範紀錄。',
         'help.past-doses.open.title': '開補記精靈',
         'help.past-doses.open.body':
-            '喺「記錄」撳「新增記錄」，再撳「給藥時間」上面嘅「補記以往用藥」。你亦可以撳個浮動 + 掣，再揀「補記以往用藥」。',
+            '喺「記錄」撳「新增記錄」，再撳「給藥時間」上面嘅「補記以往用藥」。你亦可以撳「快速記錄用藥」（+），再揀「補記以往用藥」。',
         'help.past-doses.open.alt': '「記錄」嘅輸入畫面，「補記以往用藥」就喺「給藥時間」上面。',
         'help.past-doses.medication.title': '填用藥資料',
         'help.past-doses.medication.body':
@@ -299,7 +299,7 @@ export const PAST_DOSES_HELP_COPY = {
         'help.past-doses.review.occurrences':
             '撳「核對用藥紀錄」，跟住撳「睇每項紀錄」。核對項目數目同日期。「記錄」入面已經有嘅相同用藥紀錄，同埋未到時間嘅用藥，都會自動跳過。',
         'help.past-doses.review.overlaps':
-            '「可能撞期」即係今次用藥同已有紀錄或者另一段用藥重疊。如果係同一次用藥，就揀「跳過撞期紀錄」。兩次都真係有用藥先好揀「照樣加入」。想略過其中一項，就揀「略過今次用藥」。',
+            '「可能撞期」即係今次用藥同已有紀錄或者另一段用藥重疊。程式預設會跳過呢項。確實用咗兩次藥先揀「照樣加入」。揀咗加入之後想改返，就撳「跳過撞期紀錄」。如果想略過一項本身會加嘅紀錄，就揀「略過今次用藥」。',
         'help.past-doses.review.patches':
             '如果記得塊貼片係幾時除低嘅，就撳「設定除貼片時間」。每塊貼片要填佩戴時長或者除低嘅時間先可以儲存。如果畫面話之前嘅選擇已經重設，儲存之前再核對返嗰啲紀錄。',
         'help.past-doses.review.alt': '核對畫面有準備加嘅用藥數目、可能撞期，同「睇每項紀錄」個掣。',
@@ -320,7 +320,7 @@ export const PAST_DOSES_HELP_COPY = {
             'このウィザードでは、当時の実際の投薬スケジュールに沿って、「記録」の抜けを補えます。保存前に1件ずつ確認できます。スクリーンショットには記録の例が表示されています。',
         'help.past-doses.open.title': 'ウィザードを開く',
         'help.past-doses.open.body':
-            '「記録」で「投薬を追加」をタップし、「投与時刻」の上にある「過去の投薬を追加」をタップします。画面に浮かぶ「+」ボタンをタップして「過去の投薬を追加」を選ぶこともできます。',
+            '「記録」で「投薬を追加」を選び、「投与時刻」の上にある「過去の投薬を追加」を選びます。「素早く服薬を記録」（+）を開いて「過去の投薬を追加」を選ぶこともできます。',
         'help.past-doses.open.alt': '「記録」の入力フォーム。「投与時刻」のすぐ上に「過去の投薬を追加」があります。',
         'help.past-doses.medication.title': '薬の情報を入力する',
         'help.past-doses.medication.body':
@@ -337,7 +337,7 @@ export const PAST_DOSES_HELP_COPY = {
         'help.past-doses.review.occurrences':
             '「投薬を確認」をタップし、次に「投薬を1件ずつ表示」をタップします。件数と日付を確認してください。「記録」にすでにある同じ投薬や、現在より後の時刻の投薬はスキップされます。',
         'help.past-doses.review.overlaps':
-            '「重複の可能性あり」は、その投薬が既存の記録や別の期間の投薬と重なっている場合に表示されます。同じ1回の投薬なら「重複の可能性がある投薬を除外」を選びます。実際に2回とも薬を使った場合にだけ「そのまま追加」を選びます。個別に外したい項目は「この投薬を除外」を選びます。',
+            '「重複の可能性あり」は、その投薬が既存の記録や別の期間の投薬と重なっている場合に表示されます。そのまま進むと、その項目はスキップされます。実際に薬を2回使った場合にだけ「そのまま追加」を選びます。追加の選択を取り消すには「重複の可能性がある投薬を除外」を選びます。通常なら追加される項目を外したい場合は「この投薬を除外」を選びます。',
         'help.past-doses.review.patches':
             'パッチをはがした時刻が分かっている場合は、「取り外し時刻を設定」を使います。パッチの記録を保存するには、貼付期間か取り外し時刻が必要です。前の選択がリセットされたとの警告が出たら、保存前に該当する項目を確認し直します。',
         'help.past-doses.review.alt': '確認画面に表示された追加件数、重複の可能性、「投薬を1件ずつ表示」ボタン。',
@@ -358,7 +358,7 @@ export const PAST_DOSES_HELP_COPY = {
             '‘지난 투약 추가’ 기능을 사용하면 당시 실제 투약 일정에 맞춰 ‘기록’에서 빠진 내역을 채울 수 있어요. 저장하기 전에 항목을 하나씩 확인할 수 있어요. 스크린샷에 나온 기록은 예시예요.',
         'help.past-doses.open.title': '지난 투약 추가 화면 열기',
         'help.past-doses.open.body':
-            '‘기록’에서 ‘용량 추가’를 누른 뒤 ‘시간’ 위에 있는 ‘지난 투약 추가’를 누르세요. 화면에 떠 있는 + 버튼을 누른 뒤 ‘지난 투약 추가’를 선택해도 돼요.',
+            '‘기록’에서 ‘용량 추가’를 누른 뒤 ‘시간’ 위에 있는 ‘지난 투약 추가’를 누르세요. ‘빠른 복약 기록’(+)을 눌러 ‘지난 투약 추가’를 선택해도 돼요.',
         'help.past-doses.open.alt': '‘시간’ 바로 위에 ‘지난 투약 추가’가 있는 ‘기록’ 입력 화면.',
         'help.past-doses.medication.title': '약 정보 입력하기',
         'help.past-doses.medication.body':
@@ -375,7 +375,7 @@ export const PAST_DOSES_HELP_COPY = {
         'help.past-doses.review.occurrences':
             '‘투약 검토’를 누른 뒤 ‘투약 항목별로 보기’를 누르세요. 항목 수와 날짜를 확인하세요. ‘기록’에 같은 투약 내역이 있는 항목과 아직 투약 시각이 오지 않은 항목은 자동으로 건너뛰어요.',
         'help.past-doses.review.overlaps':
-            '‘중복 가능성’은 기존 기록이나 다른 기간의 투약과 겹친다는 뜻이에요. 같은 투약을 가리킨다면 ‘중복 가능 항목 제외’를 선택하세요. 실제로 두 번 모두 약을 사용했을 때만 ‘그래도 포함’을 선택하세요. 특정 항목 하나를 빼려면 ‘이 투약 제외’를 선택하세요.',
+            '‘중복 가능성’은 기존 기록이나 다른 기간의 투약과 겹친다는 뜻이에요. 이런 항목은 기본적으로 제외돼요. 실제로 두 번 따로 약을 사용했을 때만 ‘그래도 포함’을 선택하세요. 포함을 취소하려면 ‘중복 가능 항목 제외’를 누르세요. 원래 추가될 항목을 빼고 싶다면 ‘이 투약 제외’를 선택하세요.',
         'help.past-doses.review.patches':
             '패치를 뗀 시각을 알고 있다면 ‘제거 시각 설정’을 누르세요. 패치 기록을 저장하려면 착용 기간이나 제거 시각이 필요해요. 이전 선택이 초기화됐다는 경고가 나오면 저장하기 전에 해당 항목을 다시 확인하세요.',
         'help.past-doses.review.alt': '추가할 투약 수, 중복 가능성, ‘투약 항목별로 보기’ 버튼이 표시된 검토 화면.',

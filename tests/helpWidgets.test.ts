@@ -154,12 +154,18 @@ describe('Add Past Doses help', () => {
                 ...(section.screenshot ? [section.screenshot.altKey] : []),
             ]),
         ]);
-        expect([...used].sort()).toEqual(Object.keys(PAST_DOSES_HELP_COPY.en).sort());
+        const english = PAST_DOSES_HELP_COPY.en;
+        const keys = Object.keys(english) as (keyof typeof english)[];
+        expect([...used].sort()).toEqual([...keys].sort());
         for (const lang of LANG_CODES) {
             const copy = PAST_DOSES_HELP_COPY[lang];
             expect(Object.keys(copy).sort()).toEqual([...used].sort());
-            for (const [key, value] of Object.entries(copy)) {
-                expect(value.trim(), `${lang} ${key}`).toBeTruthy();
+            for (const key of keys) {
+                const value = copy[key];
+                const label = `${lang} ${key}`;
+                expect(value.trim(), label).toBeTruthy();
+                if (lang !== 'en') expect(value, label).not.toBe(english[key]);
+                if (key.endsWith('.title')) expect(value, label).not.toMatch(/[.。！!？?]$/);
             }
         }
     });
@@ -180,7 +186,14 @@ describe('Add Past Doses help', () => {
 
     it.each(LANG_CODES)('names the controls that users see in %s', lang => {
         const labels = [
-            ['help.past-doses.open.body', 'nav.history', 'btn.add', 'history.past.title', 'field.time'],
+            [
+                'help.past-doses.open.body',
+                'nav.history',
+                'btn.add',
+                'history.past.title',
+                'field.time',
+                'quick_log.aria',
+            ],
             ['help.past-doses.medication.body', 'onboarding.next'],
             ['help.past-doses.schedule.dates', 'history.past.start', 'history.past.end'],
             ['help.past-doses.schedule.frequency', 'history.past.interval'],
@@ -188,8 +201,9 @@ describe('Add Past Doses help', () => {
             ['help.past-doses.review.occurrences', 'history.past.review_button', 'history.past.occurrences'],
             [
                 'help.past-doses.review.overlaps',
-                'history.past.skip_conflict',
+                'history.past.conflict',
                 'history.past.include',
+                'history.past.skip_conflict',
                 'history.past.omit',
             ],
             ['help.past-doses.review.patches', 'history.past.set_removal'],
