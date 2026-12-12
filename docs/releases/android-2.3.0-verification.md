@@ -4,14 +4,14 @@ The signed APK installs as `org.askarys.hrttracker` with version code 23, up fro
 
 | Artifact                | SHA-256                                                            |
 | ----------------------- | ------------------------------------------------------------------ |
-| `hrt-tracker-2.3.0.apk` | `bee6df457938bc72b98bb9dd6ed5f340eb1c83b0be824e136a1c22a0940d4786` |
+| `hrt-tracker-2.3.0.apk` | `889b3dc0cd7ade0761cc499e11168f71116901a71d03e384a72fe27b10d261fb` |
 | Signing certificate     | `6200ccd2efe6120d78b386298729d98d88dd5c4db4acb5c3adb3bf1d8bd2dac5` |
 
 The APK passed v2 and v3 signature verification and `zipalign -c -P 16 4`. The certificate and all four SQLCipher libraries match 2.2.0. The APK includes all 40 Help screenshots.
 
 ## Android installer handoff
 
-On an Android 16 emulator, a synthetic APK signed for the test app went through the system save picker, the prompt to allow installs from this source, and Android’s **Update** confirmation. Cancelling and returning to MiaoTracker left the APK in Downloads. All 56 native updater tests and eight browser updater tests passed.
+An Android 16 emulator displayed the system save picker, the permission prompt, and Android’s **Update** confirmation for a synthetic APK signed for the test app. Cancelling and returning to MiaoTracker left the APK in Downloads. The final updater suite passed 57 native tests on Android 16 and eight browser tests. The certificate lookup test also passed on Android 10 using a real signed APK archive.
 
 ## Signed offline upgrade
 

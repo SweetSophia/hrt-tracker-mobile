@@ -1,6 +1,6 @@
 # MiaoTracker / 喵值 2.3.0 for Android
 
-**APK SHA-256** `bee6df457938bc72b98bb9dd6ed5f340eb1c83b0be824e136a1c22a0940d4786`
+**APK SHA-256** `889b3dc0cd7ade0761cc499e11168f71116901a71d03e384a72fe27b10d261fb`
 
 ## English
 
