@@ -4,8 +4,10 @@ import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import androidx.activity.result.ActivityResult;
+import androidx.lifecycle.Lifecycle;
 import androidx.webkit.WebViewFeature;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
@@ -13,11 +15,13 @@ import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.ActivityCallback;
 import com.getcapacitor.annotation.CapacitorPlugin;
+import java.io.File;
 import java.io.IOException;
 import java.util.Collections;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.RejectedExecutionException;
+import java.util.function.BiFunction;
 import org.json.JSONObject;
 
 /**
@@ -35,15 +39,20 @@ public final class HrtReleaseUpdatesPlugin extends Plugin {
     private boolean supported;
     private ReleaseUpdateEngine engine;
     private ReleaseApkDownloads downloads;
+    private BiFunction<File, String, Intent> prepareInstaller;
     private PendingDownload pendingDownload; // Owned by the main thread.
 
     private static final class PendingDownload {
         final PluginCall call;
         final ReleaseApkDownloads.Transfer transfer;
+        final String version;
+        boolean installerOpen;
+        Uri installerReadGrant;
 
-        PendingDownload(PluginCall call, ReleaseApkDownloads.Transfer transfer) {
+        PendingDownload(PluginCall call, ReleaseApkDownloads.Transfer transfer, String version) {
             this.call = call;
             this.transfer = transfer;
+            this.version = version;
         }
     }
 
@@ -57,6 +66,7 @@ public final class HrtReleaseUpdatesPlugin extends Plugin {
         engine = new ReleaseUpdateEngine(new AndroidReleasePreferences(getContext(), PREFS),
             System::currentTimeMillis, new GitHubReleaseFetcher(), installedVersion(getContext()));
         downloads = new ReleaseApkDownloads(getContext());
+        prepareInstaller = new ReleaseApkInstaller(getContext())::prepare;
     }
 
     private boolean allowed() {
@@ -109,7 +119,7 @@ public final class HrtReleaseUpdatesPlugin extends Plugin {
                 reject(call, DOWNLOAD_UNAVAILABLE);
                 return;
             }
-            PendingDownload operation = new PendingDownload(call, downloads.forVersion(version));
+            PendingDownload operation = new PendingDownload(call, downloads.forVersion(version), version);
             pendingDownload = operation;
             runDownload(operation, () -> {
                 if (!engine.canDownload(version)) throw new IOException("The requested release is unavailable.");
@@ -145,11 +155,41 @@ public final class HrtReleaseUpdatesPlugin extends Plugin {
             Uri uri = result.getData().getData();
             runDownload(operation, () -> {
                 operation.transfer.save(getContext().getContentResolver(), uri);
-                bridge.executeOnMainThread(() -> finishDownload(operation, "saved"));
+                Intent installer = prepareInstaller.apply(operation.transfer.stagedApk(), operation.version);
+                bridge.executeOnMainThread(() -> launchInstaller(operation, installer));
             });
         } else {
             finishDownload(operation, null);
         }
+    }
+
+    private void launchInstaller(PendingDownload operation, Intent installer) {
+        if (pendingDownload != operation) return;
+        if (installer != null && allowed() && bridge.getApp().isActive() && !getActivity().isFinishing()
+            && getActivity().getLifecycle().getCurrentState().isAtLeast(Lifecycle.State.RESUMED)) {
+            try {
+                // Older system installers can drop the temporary intent grant when staging the APK.
+                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+                    operation.installerReadGrant = installer.getData();
+                    getContext().grantUriPermission(installer.getComponent().getPackageName(),
+                        operation.installerReadGrant, Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                }
+                operation.installerOpen = true;
+                startActivityForResult(operation.call, installer, "installerClosed");
+                return;
+            } catch (RuntimeException | LinkageError unavailable) {
+                operation.installerOpen = false;
+            }
+        }
+        // The APK was saved even if the installer is unavailable or the app is in the background.
+        finishDownload(operation, "saved");
+    }
+
+    @ActivityCallback private void installerClosed(PluginCall call, ActivityResult result) {
+        PendingDownload operation = pendingDownload;
+        if (operation == null || operation.call != call || !operation.installerOpen) return;
+        operation.installerOpen = false;
+        finishDownload(operation, "saved");
     }
 
     private void runDownload(PendingDownload operation, DownloadWork work) {
@@ -169,7 +209,14 @@ public final class HrtReleaseUpdatesPlugin extends Plugin {
     private void finishDownload(PendingDownload operation, String outcome) {
         if (pendingDownload != operation) return;
         pendingDownload = null;
-        operation.transfer.close();
+        if (!operation.installerOpen && operation.installerReadGrant != null) {
+            try {
+                getContext().revokeUriPermission(operation.installerReadGrant, Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            } catch (RuntimeException ignored) {
+                // The cache file is removed below even if the grant is already gone.
+            }
+        }
+        operation.transfer.close(operation.installerOpen);
         try {
             if (outcome != null && allowed()) operation.call.resolve(new JSObject().put("outcome", outcome));
             else reject(operation.call, DOWNLOAD_UNAVAILABLE);

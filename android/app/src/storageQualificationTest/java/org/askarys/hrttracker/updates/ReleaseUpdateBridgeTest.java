@@ -19,7 +19,9 @@ import static org.junit.Assert.fail;
 
 import android.app.Activity;
 import android.app.Instrumentation;
+import android.content.ComponentName;
 import android.content.ContentResolver;
+import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.net.Uri;
@@ -31,6 +33,7 @@ import androidx.test.platform.app.InstrumentationRegistry;
 import androidx.webkit.WebViewFeature;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.PluginCall;
+import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.lang.reflect.Field;
@@ -41,6 +44,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.BiFunction;
 import okhttp3.Call;
 import okhttp3.Interceptor;
 import okhttp3.Response;
@@ -135,6 +139,73 @@ public final class ReleaseUpdateBridgeTest {
         } finally {
             instrumentation.removeMonitor(blockedPicker);
         }
+    }
+
+    @Test public void successfulSaveOpensThePrivateApkAndKeepsItUntilTheInstallerReturns() throws Exception {
+        Instrumentation instrumentation = InstrumentationRegistry.getInstrumentation();
+        Context context = instrumentation.getTargetContext();
+        Uri document = document("write");
+        AtomicReference<Intent> installIntent = new AtomicReference<>();
+        Instrumentation.ActivityMonitor installer = new Instrumentation.ActivityMonitor() {
+            @Override public Instrumentation.ActivityResult onStartActivity(Intent intent) {
+                if (Intent.ACTION_VIEW.equals(intent.getAction())
+                    && ReleaseApkDownloads.APK_MIME_TYPE.equals(intent.getType())) {
+                    installIntent.set(intent);
+                }
+                return null;
+            }
+        };
+        IntentFilter filter = new IntentFilter(Intent.ACTION_VIEW);
+        filter.addDataScheme(ContentResolver.SCHEME_CONTENT);
+        filter.addDataType(ReleaseApkDownloads.APK_MIME_TYPE);
+        instrumentation.addMonitor(installer);
+        Instrumentation.ActivityMonitor heldInstaller = instrumentation.addMonitor(filter, null, true);
+        try (ActivityScenario<MainActivity> activity = ActivityScenario.launch(MainActivity.class);
+             Picker picker = new Picker(Activity.RESULT_OK, document, null)) {
+            HrtReleaseUpdatesPlugin plugin = attachDownloader(activity, downloadEngine(() -> VERSION),
+                ReleaseUpdateBridgeTest::validRelease);
+            expectInstallableApk(plugin);
+            RecordingCall call = download(plugin);
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+            while (heldInstaller.getHits() == 0 && System.nanoTime() < deadline) Thread.sleep(25);
+            assertEquals(1, heldInstaller.getHits());
+            assertNotNull(picker.intent.get());
+            assertArrayEquals(APK, readDocument(document));
+            Intent launched = installIntent.get();
+            assertNotNull("The save must hand off the verified APK", launched);
+            assertEquals(context.getPackageName() + ".fileprovider", launched.getData().getAuthority());
+            assertEquals(Intent.FLAG_GRANT_READ_URI_PERMISSION, launched.getFlags());
+            assertTrue(launched.getBooleanExtra(Intent.EXTRA_RETURN_RESULT, false));
+            assertEquals(1, call.settled.getCount());
+            // The original launch has returned. Android can still read the verified copy.
+            assertArrayEquals(APK, readDocument(launched.getData()));
+
+            Method callback = HrtReleaseUpdatesPlugin.class.getDeclaredMethod("installerClosed",
+                PluginCall.class, ActivityResult.class);
+            callback.setAccessible(true);
+            activity.onActivity(a -> {
+                try {
+                    callback.invoke(plugin, call, new ActivityResult(Activity.RESULT_CANCELED, null));
+                } catch (ReflectiveOperationException failure) {
+                    throw new AssertionError(failure);
+                }
+            });
+            assertOutcome("saved", call);
+            assertStagingEmpty();
+        } finally {
+            instrumentation.removeMonitor(heldInstaller);
+            instrumentation.removeMonitor(installer);
+        }
+    }
+
+    private static void expectInstallableApk(HrtReleaseUpdatesPlugin plugin) throws Exception {
+        Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
+        BiFunction<File, String, Intent> prepareInstaller = (apk, version) -> {
+            assertEquals(VERSION, version);
+            return ReleaseApkInstaller.viewIntent(context, apk)
+                .setComponent(new ComponentName(context, MainActivity.class));
+        };
+        pluginField("prepareInstaller").set(plugin, prepareInstaller);
     }
 
     @Test public void cancellingTheSavePickerAllowsAFreshVerifiedSave() throws Exception {

@@ -27,7 +27,7 @@ import okhttp3.ResponseBody;
 
 /** Streams a verified release into private cache before offering it to the system save picker. */
 final class ReleaseApkDownloads {
-    private static final String APK_MIME_TYPE = "application/vnd.android.package-archive";
+    static final String APK_MIME_TYPE = "application/vnd.android.package-archive";
     private static final int MAX_REDIRECTS = 4;
     private static final String STAGING_PREFIX = "hrt-release-";
 
@@ -66,7 +66,8 @@ final class ReleaseApkDownloads {
         void stage() throws IOException {
             ReleaseCatalog.ApkAsset asset = readAsset();
             requireOpen();
-            File file = File.createTempFile(STAGING_PREFIX, ".part", cacheDir);
+            removeAbandonedStages();
+            File file = File.createTempFile(STAGING_PREFIX, ".apk", cacheDir);
             boolean retained = false;
             try {
                 download(asset, file);
@@ -86,6 +87,12 @@ final class ReleaseApkDownloads {
                 .addCategory(Intent.CATEGORY_OPENABLE)
                 .setType(APK_MIME_TYPE)
                 .putExtra(Intent.EXTRA_TITLE, ReleaseCatalog.apkName(version));
+        }
+
+        synchronized File stagedApk() throws IOException {
+            requireOpen();
+            if (stagedFile == null) throw new IOException("No verified release is staged.");
+            return stagedFile;
         }
 
         void save(ContentResolver resolver, Uri uri) throws IOException {
@@ -206,7 +213,9 @@ final class ReleaseApkDownloads {
             if (closed) throw new IOException("APK download was closed.");
         }
 
-        @Override public void close() {
+        @Override public void close() { close(false); }
+
+        void close(boolean installerStillUsingApk) {
             Call call;
             File file;
             synchronized (this) {
@@ -219,7 +228,18 @@ final class ReleaseApkDownloads {
             }
             if (call != null) call.cancel();
             documentCancellation.cancel();
-            if (file != null) file.delete();
+            if (file != null && !installerStillUsingApk) file.delete();
+        }
+    }
+
+    // Updating the app can kill its process before an activity result arrives.
+    private void removeAbandonedStages() {
+        long oldest = System.currentTimeMillis() - TimeUnit.DAYS.toMillis(1);
+        File[] files = cacheDir.listFiles((dir, name) -> name.startsWith(STAGING_PREFIX)
+            && (name.endsWith(".apk") || name.endsWith(".part")));
+        if (files == null) return;
+        for (File file : files) {
+            if (file.lastModified() < oldest) file.delete();
         }
     }
 

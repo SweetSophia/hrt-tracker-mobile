@@ -46,7 +46,7 @@ English · [简体中文](./README.zh-CN.md)
 
 - **Phone controls and ten languages.** On a narrow phone with text enlarged, History and Labs headings and the bottom tab labels wrap when needed. Logging buttons have 48 dp touch targets on touch screens. The app also supports Android Back. The interface offers Simplified Chinese, Traditional Chinese, Cantonese, English, German, Japanese, Korean, Turkish, Russian, and Ukrainian.
 - **Launcher shortcut.** After initial setup, long-press the app icon and choose **Add dose**. The shortcut uses your app language and opens the dose form. Tap **Save** to record the dose.
-- **Optional update checks.** Check for new Android releases in **Settings → About**. Automatic checks are off by default and use public release information from GitHub. When an update is available, tap **Download** to save the verified APK, then open it to install.
+- **Optional update checks.** Check for new Android releases in **Settings → About**. Automatic checks are off by default and use public release information from GitHub. Tap **Download** and choose where to save the APK. Once it’s saved, Android opens its installer so you can confirm the update.
 
 ## Download for Android
 
